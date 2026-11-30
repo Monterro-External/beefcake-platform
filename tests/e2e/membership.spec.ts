@@ -192,6 +192,44 @@ test.describe('front desk records a cancellation', () => {
   });
 });
 
+test.describe('a binding period that moves after notice', () => {
+  test('a freeze taken after notice pushes the last day of membership out with the binding period', async ({
+    page,
+    context,
+  }) => {
+    const persona = personaFor('front_desk', 'Puls Träning');
+    await signIn(context, persona.userId);
+    const member = boundMember(persona.tenantId);
+    const dates = () =>
+      withDb(
+        (db) =>
+          db
+            .prepare(
+              'select binding_until as bindingUntil, notice_ends_on as noticeEndsOn, ends_on as endsOn from subscriptions where id = ?',
+            )
+            .get(member.subscriptionId) as { bindingUntil: string; noticeEndsOn: string; endsOn: string },
+      );
+
+    await page.goto(`/app/members/${member.memberId}`);
+    await page.getByRole('button', { name: 'Give notice' }).click();
+    await expectMessage(page, /Notice recorded/);
+    const noticed = dates();
+
+    await page.reload();
+    await page.getByLabel('From').fill(seededToday());
+    await page.getByRole('button', { name: 'Freeze membership' }).click();
+    await expectMessage(page, /Frozen from .* Back on/);
+
+    const frozen = dates();
+    expect(frozen.bindingUntil > noticed.bindingUntil).toBe(true);
+    // The last day is the later of the notice period and the binding period, and
+    // never before the binding period ends.
+    expect(frozen.endsOn >= frozen.bindingUntil).toBe(true);
+    expect(frozen.endsOn >= noticed.endsOn).toBe(true);
+    expect(frozen.noticeEndsOn).toBe(noticed.noticeEndsOn);
+  });
+});
+
 test.describe('front desk blocks and unblocks a card', () => {
   test('unblocking is recorded as an unblock, not as a new member', async ({ page, context }) => {
     const persona = personaFor('front_desk', 'Puls Träning');

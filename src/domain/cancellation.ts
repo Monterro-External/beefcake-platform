@@ -65,6 +65,22 @@ export function endsOnFor(
   return billToEndOfPeriod ? lastDayOfMonth(rawEnd) : rawEnd;
 }
 
+/**
+ * `ends_on` is stored, so every move of the binding period after notice has to
+ * move it too. The new last day of membership, or `null` when there is nothing
+ * to move: no notice has been given, or the membership has already ended.
+ */
+export function endsOnAfterBindingMoved(
+  subscription: { readonly noticeEndsOn: PlainDate | null; readonly endsOn: PlainDate | null },
+  bindingUntil: PlainDate | null,
+  today: PlainDate,
+  billToEndOfPeriod: boolean,
+): PlainDate | null {
+  if (subscription.noticeEndsOn === null) return null;
+  if (subscription.endsOn !== null && subscription.endsOn < today) return null;
+  return endsOnFor(subscription.noticeEndsOn, bindingUntil, billToEndOfPeriod);
+}
+
 export function planCancellation(input: CancellationInput): CancellationPlan {
   const { requestedOn, bindingUntil, rules } = input;
   if (rules.noticePeriodDays < 0) {

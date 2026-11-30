@@ -37,7 +37,7 @@ import {
   releaseBinding,
 } from '@/domain/freezes';
 import { memberStatusChange } from '@/domain/members';
-import { endsOnFor, planCancellation } from '@/domain/cancellation';
+import { endsOnAfterBindingMoved, planCancellation } from '@/domain/cancellation';
 import { canChangePlan, effectiveStatus } from '@/domain/subscriptions';
 import { prorateFirstPeriod, proratePlanChange } from '@/domain/proration';
 import { createIntegrations } from '@/integrations';
@@ -92,6 +92,28 @@ function assertMayChange(
     return;
   }
   requirePermission(ctx.session, 'subscriptions.write');
+}
+
+/**
+ * Move the binding period, and the last day of membership with it when notice
+ * has been given. Every write of `binding_until` goes through here.
+ */
+function moveBinding(
+  ctx: Awaited<ReturnType<typeof context>>,
+  subscription: NonNullable<ReturnType<typeof subscriptionsRepo.getSubscription>>,
+  bindingUntil: PlainDate,
+): PlainDate | null {
+  const endsOn = endsOnAfterBindingMoved(
+    {
+      noticeEndsOn: subscription.noticeEndsOn as PlainDate | null,
+      endsOn: subscription.endsOn as PlainDate | null,
+    },
+    bindingUntil,
+    ctx.today,
+    ctx.settings.billToEndOfPeriod,
+  );
+  subscriptionsRepo.setBindingUntil(ctx.scope, subscription.id, bindingUntil, endsOn);
+  return endsOn;
 }
 
 const FREEZE_REJECTIONS: Record<string, string> = {
@@ -150,15 +172,7 @@ export async function freezeSubscription(
 
     // A frozen month is not a month of membership, so the binding period moves.
     const extended = extendBinding((subscription.bindingUntil as PlainDate | null) ?? null, period);
-    if (extended !== null) {
-      ctx.scope.db
-        .update(subscriptions)
-        .set({ bindingUntil: extended })
-        .where(
-          and(eq(subscriptions.tenantId, ctx.scope.tenantId), eq(subscriptions.id, subscriptionId)),
-        )
-        .run();
-    }
+    if (extended !== null) moveBinding(ctx, subscription, extended);
   });
 
   const member = membersRepo.getMember(ctx.scope, subscription.memberId);
@@ -227,20 +241,15 @@ export async function cancelFreeze(freezeId: string): Promise<ActionResult> {
     booked,
     ctx.today,
   );
-  // Notice given while the binding period was pushed out ends too late now.
-  const noticeEndsOn = frozenSubscription.noticeEndsOn as PlainDate | null;
-  const stillRunning =
-    frozenSubscription.endsOn === null || (frozenSubscription.endsOn as PlainDate) >= ctx.today;
-  const endsOn =
-    released !== null && noticeEndsOn !== null && stillRunning
-      ? endsOnFor(noticeEndsOn, released, ctx.settings.billToEndOfPeriod)
-      : undefined;
 
+  // Notice given while the binding period was pushed out ends too late now, so
+  // the last day of membership moves back with it.
+  let endsOn: PlainDate | null = null;
   ctx.scope.db.transaction(() => {
     if (kept === null) subscriptionsRepo.deleteFreeze(ctx.scope, freezeId);
     else subscriptionsRepo.endFreezeOn(ctx.scope, freezeId, kept.endsOn);
     if (released !== null && released !== frozenSubscription.bindingUntil) {
-      subscriptionsRepo.setBindingUntil(ctx.scope, freeze.subscriptionId, released, endsOn);
+      endsOn = moveBinding(ctx, frozenSubscription, released);
     }
   });
 
@@ -253,7 +262,7 @@ export async function cancelFreeze(freezeId: string): Promise<ActionResult> {
       ends_on: freeze.endsOn,
       kept_until: kept?.endsOn ?? null,
       binding_until: released,
-      ...(endsOn === undefined ? {} : { subscription_ends_on: endsOn }),
+      ...(endsOn === null ? {} : { subscription_ends_on: endsOn }),
     },
     at: ctx.now.toISOString(),
   });
@@ -309,11 +318,7 @@ export async function changePlan(subscriptionId: string, planId: string): Promis
       const freezes = subscriptionsRepo
         .listFreezes(ctx.scope, subscriptionId)
         .map((f) => ({ startsOn: f.startsOn as PlainDate, endsOn: f.endsOn as PlainDate }));
-      subscriptionsRepo.setBindingUntil(
-        ctx.scope,
-        subscriptionId,
-        bindingFrom(ctx.today, target.bindingMonths, freezes),
-      );
+      moveBinding(ctx, subscription, bindingFrom(ctx.today, target.bindingMonths, freezes));
     }
   });
 
