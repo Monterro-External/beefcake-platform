@@ -1,20 +1,23 @@
 /**
- * A member is `active` or `blocked`. Blocking stops the access card whatever the
- * subscription says; unblocking gives it back. Neither is the member joining.
+ * Blocking stops a member's access card whatever the subscription says;
+ * unblocking gives it back. Neither is the member joining.
  */
 
-export type MemberStatus = 'active' | 'blocked';
+import type { MemberStatus } from './access-rules';
 
 export type MemberStatusChange = 'blocked' | 'unblocked';
 
 /**
- * What a change of member status amounts to, or `null` when nothing changed.
- * Setting an active member to active is not an event.
+ * What moving a member from `previous` to `next` amounts to.
+ *
+ * `null` when it is neither a block nor an unblock: the status did not change,
+ * or a former member, who has no block to lift, was set active.
  */
 export function memberStatusChange(
-  previous: string,
-  next: MemberStatus,
+  previous: MemberStatus,
+  next: 'active' | 'blocked',
 ): MemberStatusChange | null {
   if (previous === next) return null;
-  return next === 'blocked' ? 'blocked' : 'unblocked';
+  if (next === 'blocked') return 'blocked';
+  return previous === 'blocked' ? 'unblocked' : null;
 }

@@ -29,7 +29,7 @@ import {
   firstDayOfMonth,
   lastDayOfMonth,
 } from '@/domain/dates';
-import { decideFreeze, extendBinding, releaseBinding } from '@/domain/freezes';
+import { bindingFrom, decideFreeze, extendBinding, releaseBinding } from '@/domain/freezes';
 import { memberStatusChange } from '@/domain/members';
 import { planCancellation } from '@/domain/cancellation';
 import { canChangePlan, effectiveStatus } from '@/domain/subscriptions';
@@ -216,31 +216,17 @@ export async function cancelFreeze(freezeId: string): Promise<ActionResult> {
   );
 
   ctx.scope.db.transaction(() => {
-    ctx.scope.db
-      .delete(freezesTable)
-      .where(and(eq(freezesTable.tenantId, ctx.scope.tenantId), eq(freezesTable.id, freezeId)))
-      .run();
-
+    subscriptionsRepo.deleteFreeze(ctx.scope, freezeId);
     if (released !== null && released !== frozenSubscription.bindingUntil) {
-      ctx.scope.db
-        .update(subscriptions)
-        .set({ bindingUntil: released })
-        .where(
-          and(
-            eq(subscriptions.tenantId, ctx.scope.tenantId),
-            eq(subscriptions.id, freeze.subscriptionId),
-          ),
-        )
-        .run();
+      subscriptionsRepo.setBindingUntil(ctx.scope, freeze.subscriptionId, released);
     }
   });
 
   recordEvent(ctx.scope, {
-    action: 'subscription.frozen',
+    action: 'subscription.freeze_removed',
     subjectType: 'subscription',
     subjectId: freeze.subscriptionId,
     payload: {
-      removed: true,
       starts_on: freeze.startsOn,
       ends_on: freeze.endsOn,
       binding_until: released,
@@ -290,14 +276,22 @@ export async function changePlan(subscriptionId: string, planId: string): Promis
   });
 
   const at = ctx.now.toISOString();
-  subscriptionsRepo.changePlan(ctx.scope, subscriptionId, planId);
-  if (target.bindingMonths > 0) {
-    ctx.scope.db
-      .update(subscriptions)
-      .set({ bindingUntil: addMonths(ctx.today, target.bindingMonths) })
-      .where(and(eq(subscriptions.tenantId, ctx.scope.tenantId), eq(subscriptions.id, subscriptionId)))
-      .run();
-  }
+  ctx.scope.db.transaction(() => {
+    subscriptionsRepo.changePlan(ctx.scope, subscriptionId, planId);
+    if (target.bindingMonths > 0) {
+      // A new binding period starts today. Frozen days are not days of
+      // membership, so a freeze running now or booked ahead pushes it out, which
+      // is also what removing that freeze later gives back.
+      const freezes = subscriptionsRepo
+        .listFreezes(ctx.scope, subscriptionId)
+        .map((f) => ({ startsOn: f.startsOn as PlainDate, endsOn: f.endsOn as PlainDate }));
+      subscriptionsRepo.setBindingUntil(
+        ctx.scope,
+        subscriptionId,
+        bindingFrom(ctx.today, target.bindingMonths, freezes),
+      );
+    }
+  });
 
   recordEvent(ctx.scope, {
     action: 'subscription.plan_changed',
@@ -438,9 +432,12 @@ export async function setMemberStatus(
   const member = membersRepo.getMember(ctx.scope, memberId);
   if (member === null) return { ok: false, message: 'No such member.' };
 
+  if (member.status === status) {
+    return { ok: true, message: status === 'blocked' ? 'Already blocked.' : 'Already active.' };
+  }
   const change = memberStatusChange(member.status, status);
   if (change === null) {
-    return { ok: true, message: status === 'blocked' ? 'Already blocked.' : 'Already active.' };
+    return { ok: false, message: 'A former member has no block to lift.' };
   }
 
   ctx.scope.db

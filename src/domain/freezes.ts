@@ -120,6 +120,22 @@ export function releaseBinding(
   return subDays(bindingUntil, unusedDays);
 }
 
+/**
+ * The end of a binding period of `months` that starts on `startsOn`, pushed out
+ * by every frozen day from `startsOn` on. A plan change starts a new binding
+ * period this way, so a freeze running at the time, or booked ahead, extends it
+ * exactly as it would have extended the old one.
+ */
+export function bindingFrom(
+  startsOn: PlainDate,
+  months: number,
+  freezes: readonly StoredFreeze[],
+): PlainDate {
+  const committedUntil = addMonths(startsOn, months);
+  const lastFrozenDay = freezes.reduce((latest, f) => maxPlainDate(latest, f.endsOn), startsOn);
+  return addDays(committedUntil, frozenDaysInPeriod(freezes, { from: startsOn, to: lastFrozenDay }));
+}
+
 export interface FreezeRequest {
   readonly startsOn: PlainDate;
   readonly months: number;

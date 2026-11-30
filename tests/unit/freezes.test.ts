@@ -3,6 +3,7 @@ import { plainDate } from '@/domain/dates';
 import {
   type StoredFreeze,
   activeFreezeOn,
+  bindingFrom,
   decideFreeze,
   extendBinding,
   freezePeriod,
@@ -133,6 +134,34 @@ describe('binding periods', () => {
     expect(releaseBinding(extended, period, plainDate(2028, 1, 30))).toBe(bound);
     // Removed on 29 February, a day after it ended anyway: nothing to give back.
     expect(releaseBinding(extended, period, plainDate(2028, 2, 29))).toBe(extended);
+  });
+
+  it('a binding period that starts during a freeze is pushed out by the frozen days left', () => {
+    const freeze = freezePeriod(plainDate(2026, 3, 15), 1);
+    // Six months from 20 March is 20 September; 20 March to 14 April is 26 frozen days.
+    expect(bindingFrom(plainDate(2026, 3, 20), 6, [freeze])).toBe('2026-10-16');
+  });
+
+  it('a binding period is pushed out by a freeze booked ahead, and not by one already over', () => {
+    const over = freezePeriod(plainDate(2025, 11, 1), 1);
+    const ahead = freezePeriod(plainDate(2026, 3, 15), 1);
+    expect(bindingFrom(plainDate(2026, 3, 1), 6, [over, ahead])).toBe('2026-10-02');
+    expect(bindingFrom(plainDate(2026, 3, 1), 6, [over])).toBe('2026-09-01');
+    expect(bindingFrom(plainDate(2026, 3, 1), 6, [])).toBe('2026-09-01');
+  });
+
+  it('upgrading while frozen and then removing the freeze leaves the new binding period whole', () => {
+    const freeze = freezePeriod(plainDate(2026, 3, 15), 1);
+    const changedOn = plainDate(2026, 3, 20);
+    const bound = bindingFrom(changedOn, 6, [freeze]);
+    // Removed the same day: that day stays frozen, so one day past 20 September.
+    expect(releaseBinding(bound, freeze, changedOn)).toBe('2026-09-21');
+  });
+
+  it('a plan change before a booked freeze, then removing it, gives the plain binding period', () => {
+    const ahead = freezePeriod(plainDate(2026, 3, 15), 1);
+    const bound = bindingFrom(plainDate(2026, 3, 1), 6, [ahead]);
+    expect(releaseBinding(bound, ahead, plainDate(2026, 3, 2))).toBe('2026-09-01');
   });
 
   it('removing a freeze leaves an unbound subscription alone', () => {

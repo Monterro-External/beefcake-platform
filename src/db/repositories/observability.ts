@@ -25,6 +25,7 @@ export type EventAction =
   | 'subscription.created'
   | 'subscription.plan_changed'
   | 'subscription.frozen'
+  | 'subscription.freeze_removed'
   | 'subscription.cancelled'
   | 'subscription.cancellation_withdrawn'
   | 'booking.created'

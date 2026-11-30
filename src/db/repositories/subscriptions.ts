@@ -186,6 +186,22 @@ export function changePlan(scope: TenantScope, id: string, planId: string): void
     .run();
 }
 
+/** The binding period moved: a freeze was removed, or a plan change started a new one. */
+export function setBindingUntil(scope: TenantScope, id: string, bindingUntil: PlainDate): void {
+  scope.db
+    .update(subscriptions)
+    .set({ bindingUntil })
+    .where(and(eq(subscriptions.tenantId, scope.tenantId), eq(subscriptions.id, id)))
+    .run();
+}
+
+export function deleteFreeze(scope: TenantScope, freezeId: string): void {
+  scope.db
+    .delete(freezes)
+    .where(and(eq(freezes.tenantId, scope.tenantId), eq(freezes.id, freezeId)))
+    .run();
+}
+
 export function insertFreeze(
   scope: TenantScope,
   values: Omit<Freeze, 'tenantId'> & { tenantId?: string },

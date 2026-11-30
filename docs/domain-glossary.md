@@ -91,7 +91,9 @@ notice was given, and stays after the subscription ends. The effective status is
 to stay. It blocks a **downgrade** and never blocks an **upgrade**. A freeze
 pushes it out by the length of the freeze, because a frozen month is not a month
 of membership. Removing a freeze gives back the days that will no longer be
-frozen; the day of removal still counts as frozen.
+frozen; the day of removal still counts as frozen. A plan change that starts a
+new binding period counts it from that day and pushes it out by the frozen days
+still ahead, so removing the freeze afterwards gives back only those.
 
 **Notice period** is the number of days between a member giving notice and their
 subscription ending. A tenant setting, 30 days by default, 60 at some operators.

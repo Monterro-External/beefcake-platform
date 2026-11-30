@@ -55,6 +55,7 @@ export const EXPORTED_ACTIONS = [
   'subscription.created',
   'subscription.plan_changed',
   'subscription.frozen',
+  'subscription.freeze_removed',
   'subscription.cancelled',
   'booking.created',
   'booking.waitlisted',

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { cleanMember, expectMessage, personaFor, seededToday, signIn, withDb } from './helpers';
+import { boundMember, cleanMember, expectMessage, personaFor, seededToday, signIn, withDb } from './helpers';
 
 /**
  * Freezing and cancelling, from the front desk.
@@ -51,6 +51,47 @@ test.describe('front desk freezes a membership', () => {
           .get(member.subscriptionId) as { n: number },
     );
     expect(remaining.n).toBe(0);
+  });
+
+  test('removing a freeze gives the binding period back, all but the day it was removed', async ({
+    page,
+    context,
+  }) => {
+    const persona = personaFor('front_desk', 'Puls Träning');
+    await signIn(context, persona.userId);
+    const member = boundMember(persona.tenantId);
+    const bindingUntil = () =>
+      withDb(
+        (db) =>
+          db
+            .prepare('select binding_until as bindingUntil from subscriptions where id = ?')
+            .get(member.subscriptionId) as { bindingUntil: string },
+      ).bindingUntil;
+
+    await page.goto(`/app/members/${member.memberId}`);
+    await page.getByLabel('From').fill(seededToday());
+    await page.getByRole('button', { name: 'Freeze membership' }).click();
+    await expectMessage(page, /Frozen from .* Back on/);
+    expect(bindingUntil() > member.bindingUntil).toBe(true);
+
+    await page.reload();
+    await page.getByRole('button', { name: 'Remove freeze' }).click();
+    await expectMessage(page, /Freeze removed/);
+
+    // Today stays frozen, so the binding period ends one day later than it did.
+    const dayAfter = new Date(`${member.bindingUntil}T00:00:00.000Z`);
+    dayAfter.setUTCDate(dayAfter.getUTCDate() + 1);
+    expect(bindingUntil()).toBe(dayAfter.toISOString().slice(0, 10));
+
+    const latest = withDb(
+      (db) =>
+        db
+          .prepare(
+            "select action from events where subject_id = ? and action like 'subscription.fr%' order by at desc, rowid desc limit 1",
+          )
+          .get(member.subscriptionId) as { action: string },
+    );
+    expect(latest.action).toBe('subscription.freeze_removed');
   });
 
   test('refuses a freeze that starts in the past', async ({ page, context }) => {
@@ -138,6 +179,30 @@ test.describe('front desk records a cancellation', () => {
     expect(restored.status).toBe('active');
     expect(restored.cancelledOn).toBeNull();
     expect(restored.endsOn).toBeNull();
+  });
+});
+
+test.describe('front desk blocks and unblocks a card', () => {
+  test('unblocking is recorded as an unblock, not as a new member', async ({ page, context }) => {
+    const persona = personaFor('front_desk', 'Puls Träning');
+    await signIn(context, persona.userId);
+    const member = cleanMember(persona.tenantId);
+    const actions = () =>
+      withDb(
+        (db) =>
+          db
+            .prepare("select action from events where subject_id = ? and action like 'member.%' order by at, rowid")
+            .all(member.memberId) as Array<{ action: string }>,
+      ).map((row) => row.action);
+    const before = actions();
+
+    await page.goto(`/app/members/${member.memberId}`);
+    await page.getByRole('button', { name: 'Block card' }).click();
+    await expect(page.getByRole('button', { name: 'Unblock member' })).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Unblock member' }).click();
+    await expect(page.getByRole('button', { name: 'Block card' })).toBeVisible({ timeout: 15_000 });
+
+    expect(actions().slice(before.length)).toEqual(['member.blocked', 'member.unblocked']);
   });
 });
 
