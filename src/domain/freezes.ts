@@ -121,6 +121,17 @@ export function releaseBinding(
 }
 
 /**
+ * What is left of a freeze removed on `removedOn`. The days already frozen
+ * happened: the member was not billed for them and they stay on the binding
+ * period, so a freeze that has started is cut short at `removedOn` and kept.
+ * `null` when it had not started, and nothing of it remains.
+ */
+export function freezeAfterRemoval(freeze: StoredFreeze, removedOn: PlainDate): StoredFreeze | null {
+  if (freeze.startsOn > removedOn) return null;
+  return { startsOn: freeze.startsOn, endsOn: freeze.endsOn < removedOn ? freeze.endsOn : removedOn };
+}
+
+/**
  * The end of a binding period of `months` that starts on `startsOn`, pushed out
  * by every frozen day from `startsOn` on. A plan change starts a new binding
  * period this way, so a freeze running at the time, or booked ahead, extends it

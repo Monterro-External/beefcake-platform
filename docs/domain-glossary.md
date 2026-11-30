@@ -91,7 +91,10 @@ notice was given, and stays after the subscription ends. The effective status is
 to stay. It blocks a **downgrade** and never blocks an **upgrade**. A freeze
 pushes it out by the length of the freeze, because a frozen month is not a month
 of membership. Removing a freeze gives back the days that will no longer be
-frozen; the day of removal still counts as frozen. A plan change that starts a
+frozen; the day of removal still counts as frozen. A freeze that has started is
+cut short, not deleted: the days already frozen stay unbilled and stay on the
+binding period. If notice has been given, `ends_on` is worked out again from the
+shorter binding period. A plan change that starts a
 new binding period counts it from that day and pushes it out by the frozen days
 still ahead, so removing the freeze afterwards gives back only those.
 

@@ -50,6 +50,21 @@ export interface CancellationPlan {
   readonly daysOfAccessLeft: number;
 }
 
+/**
+ * The last day of membership once notice has been given: the later of the end
+ * of the notice period and the end of the binding period, rounded up to the end
+ * of the billing period where the tenant bills that way. Worked out again
+ * whenever the binding period moves after notice.
+ */
+export function endsOnFor(
+  noticeEndsOn: PlainDate,
+  bindingUntil: PlainDate | null,
+  billToEndOfPeriod: boolean,
+): PlainDate {
+  const rawEnd = maxPlainDate(noticeEndsOn, bindingUntil ?? noticeEndsOn);
+  return billToEndOfPeriod ? lastDayOfMonth(rawEnd) : rawEnd;
+}
+
 export function planCancellation(input: CancellationInput): CancellationPlan {
   const { requestedOn, bindingUntil, rules } = input;
   if (rules.noticePeriodDays < 0) {
@@ -59,8 +74,7 @@ export function planCancellation(input: CancellationInput): CancellationPlan {
   const noticeEndsOn = addDays(requestedOn, rules.noticePeriodDays);
   const bindingEnd = bindingUntil ?? noticeEndsOn;
   const driver: CancellationDriver = bindingEnd > noticeEndsOn ? 'binding' : 'notice';
-  const rawEnd = maxPlainDate(noticeEndsOn, bindingEnd);
-  const endsOn = rules.billToEndOfPeriod ? lastDayOfMonth(rawEnd) : rawEnd;
+  const endsOn = endsOnFor(noticeEndsOn, bindingUntil, rules.billToEndOfPeriod);
 
   return {
     requestedOn,

@@ -41,16 +41,17 @@ test.describe('front desk freezes a membership', () => {
     await page.reload();
     await expect(page.getByText('Frozen').first()).toBeVisible();
 
-    // Removing it puts them back.
+    // Removing it cuts it short at today: the day already frozen stays a frozen
+    // day, and the member is back tomorrow.
     await page.getByRole('button', { name: 'Remove freeze' }).click();
     await expectMessage(page, /Freeze removed/);
     const remaining = withDb(
       (db) =>
         db
-          .prepare('select count(*) as n from freezes where subscription_id = ?')
-          .get(member.subscriptionId) as { n: number },
+          .prepare('select starts_on as startsOn, ends_on as endsOn from freezes where subscription_id = ?')
+          .all(member.subscriptionId) as Array<{ startsOn: string; endsOn: string }>,
     );
-    expect(remaining.n).toBe(0);
+    expect(remaining).toEqual([{ startsOn: today, endsOn: today }]);
   });
 
   test('removing a freeze gives the binding period back, all but the day it was removed', async ({
@@ -92,6 +93,15 @@ test.describe('front desk freezes a membership', () => {
           .get(member.subscriptionId) as { action: string },
     );
     expect(latest.action).toBe('subscription.freeze_removed');
+
+    // The one frozen day is kept, which is the day the binding period kept.
+    const kept = withDb(
+      (db) =>
+        db
+          .prepare('select starts_on as startsOn, ends_on as endsOn from freezes where subscription_id = ?')
+          .all(member.subscriptionId) as Array<{ startsOn: string; endsOn: string }>,
+    );
+    expect(kept).toEqual([{ startsOn: seededToday(), endsOn: seededToday() }]);
   });
 
   test('refuses a freeze that starts in the past', async ({ page, context }) => {

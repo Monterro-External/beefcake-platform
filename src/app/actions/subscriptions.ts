@@ -29,9 +29,15 @@ import {
   firstDayOfMonth,
   lastDayOfMonth,
 } from '@/domain/dates';
-import { bindingFrom, decideFreeze, extendBinding, releaseBinding } from '@/domain/freezes';
+import {
+  bindingFrom,
+  decideFreeze,
+  extendBinding,
+  freezeAfterRemoval,
+  releaseBinding,
+} from '@/domain/freezes';
 import { memberStatusChange } from '@/domain/members';
-import { planCancellation } from '@/domain/cancellation';
+import { endsOnFor, planCancellation } from '@/domain/cancellation';
 import { canChangePlan, effectiveStatus } from '@/domain/subscriptions';
 import { prorateFirstPeriod, proratePlanChange } from '@/domain/proration';
 import { createIntegrations } from '@/integrations';
@@ -206,19 +212,35 @@ export async function cancelFreeze(freezeId: string): Promise<ActionResult> {
   if (freeze.endsOn < ctx.today) {
     return { ok: false, message: 'That freeze has already finished.' };
   }
+  if (freeze.endsOn === ctx.today) {
+    return { ok: false, message: 'That freeze ends today. The card works again tonight.' };
+  }
 
+  const booked = { startsOn: freeze.startsOn as PlainDate, endsOn: freeze.endsOn as PlainDate };
+  // Days already frozen stay frozen: they were not billed and they stay on the
+  // binding period. Only a freeze that has not started goes entirely.
+  const kept = freezeAfterRemoval(booked, ctx.today);
   // The freeze pushed the binding period out by its whole length. Give back the
   // days that will now not be frozen.
   const released = releaseBinding(
     (frozenSubscription.bindingUntil as PlainDate | null) ?? null,
-    { startsOn: freeze.startsOn as PlainDate, endsOn: freeze.endsOn as PlainDate },
+    booked,
     ctx.today,
   );
+  // Notice given while the binding period was pushed out ends too late now.
+  const noticeEndsOn = frozenSubscription.noticeEndsOn as PlainDate | null;
+  const stillRunning =
+    frozenSubscription.endsOn === null || (frozenSubscription.endsOn as PlainDate) >= ctx.today;
+  const endsOn =
+    released !== null && noticeEndsOn !== null && stillRunning
+      ? endsOnFor(noticeEndsOn, released, ctx.settings.billToEndOfPeriod)
+      : undefined;
 
   ctx.scope.db.transaction(() => {
-    subscriptionsRepo.deleteFreeze(ctx.scope, freezeId);
+    if (kept === null) subscriptionsRepo.deleteFreeze(ctx.scope, freezeId);
+    else subscriptionsRepo.endFreezeOn(ctx.scope, freezeId, kept.endsOn);
     if (released !== null && released !== frozenSubscription.bindingUntil) {
-      subscriptionsRepo.setBindingUntil(ctx.scope, freeze.subscriptionId, released);
+      subscriptionsRepo.setBindingUntil(ctx.scope, freeze.subscriptionId, released, endsOn);
     }
   });
 
@@ -229,7 +251,9 @@ export async function cancelFreeze(freezeId: string): Promise<ActionResult> {
     payload: {
       starts_on: freeze.startsOn,
       ends_on: freeze.endsOn,
+      kept_until: kept?.endsOn ?? null,
       binding_until: released,
+      ...(endsOn === undefined ? {} : { subscription_ends_on: endsOn }),
     },
     at: ctx.now.toISOString(),
   });

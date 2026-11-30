@@ -4,6 +4,7 @@ import {
   canWithdrawCancellation,
   hasEnded,
   periodsStillBillable,
+  endsOnFor,
   planCancellation,
 } from '@/domain/cancellation';
 
@@ -139,5 +140,19 @@ describe('withdrawing a cancellation', () => {
         withdrawnOn: plainDate(2026, 10, 1),
       }),
     ).toBe(false);
+  });
+});
+
+describe('the last day of membership when the binding period moves after notice', () => {
+  it('follows a binding period that got shorter, down to the end of the notice period', () => {
+    const noticeEndsOn = plainDate(2026, 4, 14);
+    expect(endsOnFor(noticeEndsOn, plainDate(2026, 11, 1), false)).toBe('2026-11-01');
+    expect(endsOnFor(noticeEndsOn, plainDate(2026, 10, 2), false)).toBe('2026-10-02');
+    expect(endsOnFor(noticeEndsOn, plainDate(2026, 3, 1), false)).toBe('2026-04-14');
+    expect(endsOnFor(noticeEndsOn, null, false)).toBe('2026-04-14');
+  });
+
+  it('still rounds up to the month end where the tenant bills to the end of the period', () => {
+    expect(endsOnFor(plainDate(2028, 1, 10), plainDate(2028, 2, 3), true)).toBe('2028-02-29');
   });
 });

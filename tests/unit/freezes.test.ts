@@ -4,6 +4,7 @@ import {
   type StoredFreeze,
   activeFreezeOn,
   bindingFrom,
+  freezeAfterRemoval,
   decideFreeze,
   extendBinding,
   freezePeriod,
@@ -162,6 +163,30 @@ describe('binding periods', () => {
     const ahead = freezePeriod(plainDate(2026, 3, 15), 1);
     const bound = bindingFrom(plainDate(2026, 3, 1), 6, [ahead]);
     expect(releaseBinding(bound, ahead, plainDate(2026, 3, 2))).toBe('2026-09-01');
+  });
+
+  it('a freeze removed part-way is cut short at the day of removal, not deleted', () => {
+    const period = freezePeriod(plainDate(2026, 3, 15), 3);
+    expect(freezeAfterRemoval(period, plainDate(2026, 3, 16))).toEqual({
+      startsOn: '2026-03-15',
+      endsOn: '2026-03-16',
+    });
+  });
+
+  it('a freeze removed before it starts leaves nothing behind', () => {
+    const period = freezePeriod(plainDate(2026, 3, 15), 1);
+    expect(freezeAfterRemoval(period, plainDate(2026, 3, 14))).toBeNull();
+  });
+
+  it('the days a cut-short freeze keeps are the days the binding period keeps', () => {
+    const bound = plainDate(2028, 12, 31);
+    const period = freezePeriod(plainDate(2028, 2, 1), 2);
+    const removedOn = plainDate(2028, 2, 29);
+    const kept = freezeAfterRemoval(period, removedOn);
+    const released = releaseBinding(extendBinding(bound, period), period, removedOn);
+    // 1 to 29 February in a leap year: 29 days frozen, 29 days on the binding period.
+    expect(kept).toEqual({ startsOn: '2028-02-01', endsOn: '2028-02-29' });
+    expect(released).toBe('2029-01-29');
   });
 
   it('removing a freeze leaves an unbound subscription alone', () => {

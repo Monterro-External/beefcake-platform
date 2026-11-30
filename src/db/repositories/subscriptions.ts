@@ -186,12 +186,30 @@ export function changePlan(scope: TenantScope, id: string, planId: string): void
     .run();
 }
 
-/** The binding period moved: a freeze was removed, or a plan change started a new one. */
-export function setBindingUntil(scope: TenantScope, id: string, bindingUntil: PlainDate): void {
+/**
+ * The binding period moved: a freeze was removed, or a plan change started a
+ * new one. Pass `endsOn` when notice has been given, because the last day of
+ * membership follows the binding period.
+ */
+export function setBindingUntil(
+  scope: TenantScope,
+  id: string,
+  bindingUntil: PlainDate,
+  endsOn?: PlainDate,
+): void {
   scope.db
     .update(subscriptions)
-    .set({ bindingUntil })
+    .set(endsOn === undefined ? { bindingUntil } : { bindingUntil, endsOn })
     .where(and(eq(subscriptions.tenantId, scope.tenantId), eq(subscriptions.id, id)))
+    .run();
+}
+
+/** Cut a freeze short. It stays as the record of the days that were frozen. */
+export function endFreezeOn(scope: TenantScope, freezeId: string, endsOn: PlainDate): void {
+  scope.db
+    .update(freezes)
+    .set({ endsOn })
+    .where(and(eq(freezes.tenantId, scope.tenantId), eq(freezes.id, freezeId)))
     .run();
 }
 
