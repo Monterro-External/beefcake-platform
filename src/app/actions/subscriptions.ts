@@ -29,7 +29,8 @@ import {
   firstDayOfMonth,
   lastDayOfMonth,
 } from '@/domain/dates';
-import { decideFreeze, extendBinding } from '@/domain/freezes';
+import { decideFreeze, extendBinding, releaseBinding } from '@/domain/freezes';
+import { memberStatusChange } from '@/domain/members';
 import { planCancellation } from '@/domain/cancellation';
 import { canChangePlan, effectiveStatus } from '@/domain/subscriptions';
 import { prorateFirstPeriod, proratePlanChange } from '@/domain/proration';
@@ -206,16 +207,44 @@ export async function cancelFreeze(freezeId: string): Promise<ActionResult> {
     return { ok: false, message: 'That freeze has already finished.' };
   }
 
-  ctx.scope.db
-    .delete(freezesTable)
-    .where(and(eq(freezesTable.tenantId, ctx.scope.tenantId), eq(freezesTable.id, freezeId)))
-    .run();
+  // The freeze pushed the binding period out by its whole length. Give back the
+  // days that will now not be frozen.
+  const released = releaseBinding(
+    (frozenSubscription.bindingUntil as PlainDate | null) ?? null,
+    { startsOn: freeze.startsOn as PlainDate, endsOn: freeze.endsOn as PlainDate },
+    ctx.today,
+  );
+
+  ctx.scope.db.transaction(() => {
+    ctx.scope.db
+      .delete(freezesTable)
+      .where(and(eq(freezesTable.tenantId, ctx.scope.tenantId), eq(freezesTable.id, freezeId)))
+      .run();
+
+    if (released !== null && released !== frozenSubscription.bindingUntil) {
+      ctx.scope.db
+        .update(subscriptions)
+        .set({ bindingUntil: released })
+        .where(
+          and(
+            eq(subscriptions.tenantId, ctx.scope.tenantId),
+            eq(subscriptions.id, freeze.subscriptionId),
+          ),
+        )
+        .run();
+    }
+  });
 
   recordEvent(ctx.scope, {
     action: 'subscription.frozen',
     subjectType: 'subscription',
     subjectId: freeze.subscriptionId,
-    payload: { removed: true, starts_on: freeze.startsOn, ends_on: freeze.endsOn },
+    payload: {
+      removed: true,
+      starts_on: freeze.startsOn,
+      ends_on: freeze.endsOn,
+      binding_until: released,
+    },
     at: ctx.now.toISOString(),
   });
 
@@ -409,6 +438,11 @@ export async function setMemberStatus(
   const member = membersRepo.getMember(ctx.scope, memberId);
   if (member === null) return { ok: false, message: 'No such member.' };
 
+  const change = memberStatusChange(member.status, status);
+  if (change === null) {
+    return { ok: true, message: status === 'blocked' ? 'Already blocked.' : 'Already active.' };
+  }
+
   ctx.scope.db
     .update(members)
     .set({ status })
@@ -416,7 +450,7 @@ export async function setMemberStatus(
     .run();
 
   recordEvent(ctx.scope, {
-    action: status === 'blocked' ? 'member.blocked' : 'member.created',
+    action: `member.${change}`,
     subjectType: 'member',
     subjectId: memberId,
     payload: { status, previous: member.status },

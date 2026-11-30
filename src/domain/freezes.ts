@@ -101,6 +101,25 @@ export function extendBinding(
   return addDays(bindingUntil, freeze.days);
 }
 
+/**
+ * Removing a freeze gives back the binding days it will no longer use.
+ *
+ * `removedOn` itself stays frozen: the card only works again after the night's
+ * access sync. So a freeze removed before it starts gives back its whole length,
+ * one removed part-way keeps the days up to and including `removedOn`, and one
+ * removed on its last day gives back nothing.
+ */
+export function releaseBinding(
+  bindingUntil: PlainDate | null,
+  freeze: StoredFreeze,
+  removedOn: PlainDate,
+): PlainDate | null {
+  if (bindingUntil === null) return null;
+  const firstDayBack = maxPlainDate(freeze.startsOn, addDays(removedOn, 1));
+  const unusedDays = Math.max(0, differenceInDays(freeze.endsOn, firstDayBack) + 1);
+  return subDays(bindingUntil, unusedDays);
+}
+
 export interface FreezeRequest {
   readonly startsOn: PlainDate;
   readonly months: number;

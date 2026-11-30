@@ -15,7 +15,7 @@ import { bookings } from '@/db/schema';
 import * as classesRepo from '@/db/repositories/classes';
 import * as membersRepo from '@/db/repositories/members';
 import { enqueueOutbox, recordEvent } from '@/db/repositories/observability';
-import { placeBooking, renumberWaitlist } from '@/domain/waitlist';
+import { cancelReasonFor, placeBooking, renumberWaitlist } from '@/domain/waitlist';
 import { createIntegrations } from '@/integrations';
 import { clock } from '@/lib/clock';
 import { activeTenant, getSession, requirePermission, tenantScopeFor } from '@/lib/session';
@@ -163,7 +163,11 @@ export async function cancelBooking(bookingId: string): Promise<ActionResult> {
     action: 'booking.cancelled',
     subjectType: 'booking',
     subjectId: bookingId,
-    payload: { class_id: booking.classId, was: booking.status, reason: 'front_desk' },
+    payload: {
+      class_id: booking.classId,
+      was: booking.status,
+      reason: cancelReasonFor(ctx.session.user.role),
+    },
     at,
   });
 

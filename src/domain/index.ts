@@ -4,6 +4,7 @@ export * as proration from './proration';
 export * as freezes from './freezes';
 export * as cancellation from './cancellation';
 export * as waitlist from './waitlist';
+export * as members from './members';
 export * as accessRules from './access-rules';
 export * as retryPolicy from './retry-policy';
 export * as tenantSettings from './tenant-settings';

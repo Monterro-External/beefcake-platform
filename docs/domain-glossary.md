@@ -90,7 +90,8 @@ notice was given, and stays after the subscription ends. The effective status is
 **Binding period** (`binding_until`) is the date until which the member committed
 to stay. It blocks a **downgrade** and never blocks an **upgrade**. A freeze
 pushes it out by the length of the freeze, because a frozen month is not a month
-of membership.
+of membership. Removing a freeze gives back the days that will no longer be
+frozen; the day of removal still counts as frozen.
 
 **Notice period** is the number of days between a member giving notice and their
 subscription ending. A tenant setting, 30 days by default, 60 at some operators.

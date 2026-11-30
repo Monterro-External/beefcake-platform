@@ -8,6 +8,7 @@ import {
   freezePeriod,
   frozenDaysInPeriod,
   isFrozenOn,
+  releaseBinding,
 } from '@/domain/freezes';
 
 describe('freezePeriod inside a month', () => {
@@ -102,6 +103,41 @@ describe('binding periods', () => {
 
   it('leaves an unbound subscription alone', () => {
     expect(extendBinding(null, freezePeriod(plainDate(2026, 3, 15), 1))).toBeNull();
+  });
+
+  it('a freeze removed before it starts gives the whole extension back', () => {
+    const bound = plainDate(2026, 10, 1);
+    const period = freezePeriod(plainDate(2026, 3, 15), 1);
+    const extended = extendBinding(bound, period);
+    expect(releaseBinding(extended, period, plainDate(2026, 3, 1))).toBe(bound);
+  });
+
+  it('a freeze removed part-way keeps the days already frozen, the day of removal included', () => {
+    const period = freezePeriod(plainDate(2026, 3, 15), 3);
+    const extended = extendBinding(plainDate(2026, 10, 1), period);
+    // Frozen 15 and 16 March, removed on the 16th: two days stay on the binding period.
+    expect(releaseBinding(extended, period, plainDate(2026, 3, 16))).toBe('2026-10-03');
+  });
+
+  it('a freeze removed on its last day gives nothing back', () => {
+    const period = freezePeriod(plainDate(2026, 3, 15), 1);
+    const extended = extendBinding(plainDate(2026, 10, 1), period);
+    expect(releaseBinding(extended, period, period.endsOn)).toBe(extended);
+  });
+
+  it('a month-end freeze in a leap year gives back exactly what it took', () => {
+    const bound = plainDate(2028, 12, 31);
+    const period = freezePeriod(plainDate(2028, 1, 31), 1);
+    expect(period).toMatchObject({ endsOn: '2028-02-28', days: 29 });
+    const extended = extendBinding(bound, period);
+    expect(releaseBinding(extended, period, plainDate(2028, 1, 30))).toBe(bound);
+    // Removed on 29 February, a day after it ended anyway: nothing to give back.
+    expect(releaseBinding(extended, period, plainDate(2028, 2, 29))).toBe(extended);
+  });
+
+  it('removing a freeze leaves an unbound subscription alone', () => {
+    const period = freezePeriod(plainDate(2026, 3, 15), 1);
+    expect(releaseBinding(null, period, plainDate(2026, 3, 16))).toBeNull();
   });
 });
 
