@@ -15,6 +15,7 @@
  */
 
 import type { Currency } from '@/domain/money';
+import type { DecisionAnswers, DecisionQuestions } from '@/domain/intents';
 import type { FailureCode } from '@/domain/retry-policy';
 
 // ---------------------------------------------------------------------------
@@ -136,4 +137,52 @@ export type SendOutcome =
 export interface EmailSender {
   readonly name: string;
   send(message: Message): SendOutcome;
+}
+
+// ---------------------------------------------------------------------------
+// Intent engine (ADR-0010)
+// ---------------------------------------------------------------------------
+
+/**
+ * The two models behind the intent box. The decision model picks among fixed
+ * options and gives each a probability; the generative model copies typed
+ * details (a name, an email) out of the text.
+ */
+export const INTENT_MODELS = ['decide', 'read'] as const;
+export type IntentModel = (typeof INTENT_MODELS)[number];
+
+export interface DecideRequest {
+  /** What staff typed, as typed. */
+  readonly text: string;
+  readonly questions: DecisionQuestions;
+}
+
+/** Why a model gave no answer. `aborted` is the caller's own signal, never a failure. */
+export interface IntentEngineFailure {
+  readonly ok: false;
+  readonly reason: 'unavailable' | 'aborted';
+  readonly message: string;
+}
+
+export type DecideOutcome = { readonly ok: true; readonly answers: DecisionAnswers } | IntentEngineFailure;
+
+export interface ReadRequest {
+  readonly text: string;
+  /** Detail id to what to copy out of the text, such as `email: "an email address"`. */
+  readonly details: Readonly<Record<string, string>>;
+}
+
+export type ReadOutcome =
+  | { readonly ok: true; readonly values: Readonly<Record<string, string | null>> }
+  | IntentEngineFailure;
+
+/**
+ * Both calls are asynchronous, the only ones below a page that are, and
+ * neither throws: an outage is an outcome. `signal` is the request's own abort
+ * signal, passed on so a replaced ask stops at the vendor too.
+ */
+export interface IntentEngine {
+  readonly name: string;
+  decide(request: DecideRequest, signal?: AbortSignal): Promise<DecideOutcome>;
+  read(request: ReadRequest, signal?: AbortSignal): Promise<ReadOutcome>;
 }

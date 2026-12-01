@@ -1,0 +1,340 @@
+import Database from 'better-sqlite3';
+import { resolve } from 'node:path';
+import { type BrowserContext, type Locator, type Page, test as base } from '@playwright/test';
+import { expect } from '../evidence';
+import { type Persona, personaFor, seededToday, signIn, withDb } from '../helpers';
+
+/**
+ * Arrangements and shared steps for the intent box scenarios (Spec BCPLA-85).
+ *
+ * The Gherkin names people the seed does not have (Sara Lind, Anna Berg), a
+ * flag the owner normally sets, and answers of the intent engine. Each scenario
+ * arranges its own through the `intentBox` fixture of `test` below, and the
+ * fixture puts everything back when the test ends, pass or fail:
+ *
+ *  - `flag(tenantName, on)`: the tenant's `intent_box` flag, restored afterwards;
+ *  - `member({ name, ... })`: a member by that name with an active subscription
+ *    and exactly the freezes asked for, replaced if a run left one behind and
+ *    removed afterwards with whatever the test did to them;
+ *  - `fake(script)`: scripts the deterministic fake intent engine for this
+ *    browser context: an answer for one exact text, a model unavailable or slow.
+ *    It is a cookie the ask route reads outside production
+ *    (`src/app/(tenant)/app/_intent/fake-script.ts`); the script's shape is
+ *    `FakeIntentScript` in `src/integrations/intent/fake-engine.ts`.
+ *
+ * Black box like every e2e helper: SQL and the browser, nothing from `src`.
+ */
+
+const DB_PATH = resolve(process.env.BEEFCAKE_DB ?? 'data/beefcake.db');
+/** Every row this file adds has this in its id, which is how it is found again. */
+const PREFIX = 'e2eib';
+const FAKE_SCRIPT_COOKIE = 'beefcake_dev_intent_fake';
+
+function withWritableDb<T>(work: (db: Database.Database) => T): T {
+  const db = new Database(DB_PATH);
+  db.pragma('foreign_keys = ON');
+  db.pragma('busy_timeout = 5000');
+  try {
+    return db.transaction(() => work(db))();
+  } finally {
+    db.close();
+  }
+}
+
+function tenantIdOf(tenantName: string): string {
+  const row = withDb((db) => db.prepare('select id from tenants where name = ?').get(tenantName) as { id: string } | undefined);
+  if (row === undefined) throw new Error(`No tenant ${tenantName}; run npm run db:reset -- --scale small`);
+  return row.id;
+}
+
+/** 'YYYY-MM-DD' plus a number of days. */
+export function addDays(day: string, days: number): string {
+  const at = new Date(`${day}T00:00:00.000Z`);
+  at.setUTCDate(at.getUTCDate() + days);
+  return at.toISOString().slice(0, 10);
+}
+
+// ---------------------------------------------------------------------------
+// The flag
+// ---------------------------------------------------------------------------
+
+const FLAG_KEY = 'flag_intent_box';
+
+function readFlag(tenantId: string): string | null {
+  return withDb((db) => {
+    const row = db.prepare('select value from tenant_settings where tenant_id = ? and key = ?').get(tenantId, FLAG_KEY) as
+      | { value: string }
+      | undefined;
+    return row?.value ?? null;
+  });
+}
+
+function writeFlag(tenantId: string, value: string | null): void {
+  withWritableDb((db) => {
+    if (value === null) {
+      db.prepare('delete from tenant_settings where tenant_id = ? and key = ?').run(tenantId, FLAG_KEY);
+      return;
+    }
+    db.prepare(
+      `insert into tenant_settings (tenant_id, key, value, updated_at) values (?, ?, ?, ?)
+       on conflict (tenant_id, key) do update set value = excluded.value, updated_at = excluded.updated_at`,
+    ).run(tenantId, FLAG_KEY, value, `${seededToday()}T06:00:00.000Z`);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Members
+// ---------------------------------------------------------------------------
+
+export interface ArrangedFreeze {
+  /** Days from the seeded today to the first frozen day. Negative is in the past. */
+  readonly startsIn: number;
+  /** How many days the freeze lasts. */
+  readonly days: number;
+  readonly months?: number;
+  readonly reason?: string;
+}
+
+export interface ArrangedMemberOptions {
+  readonly name: string;
+  /** Defaults to Puls Träning. */
+  readonly tenantName?: string;
+  /** Defaults to the name as an address at example.se: sara.lind@example.se. */
+  readonly email?: string;
+  /** A plan by name. Defaults to the tenant's first plan without a binding period. */
+  readonly planName?: string;
+  /** A site by name. Defaults to the tenant's first site. */
+  readonly siteName?: string;
+  /** Days from the seeded today to the end of the binding period. Omit for none. */
+  readonly bindingEndsIn?: number;
+  /** Defaults to none: a subscription that has never been frozen. */
+  readonly freezes?: readonly ArrangedFreeze[];
+}
+
+export interface ArrangedMember {
+  readonly memberId: string;
+  readonly subscriptionId: string;
+  readonly tenantId: string;
+  readonly name: string;
+  readonly email: string;
+  readonly siteName: string;
+  readonly planName: string;
+}
+
+function slug(name: string): string {
+  return name
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[^a-z0-9]+/g, '.')
+    .replace(/^\.|\.$/g, '');
+}
+
+/**
+ * Add a member by this name with an active subscription. Replaces the member a
+ * previous run arranged under the same name, so it can be called again and again.
+ */
+export function arrangeMember(options: ArrangedMemberOptions): ArrangedMember {
+  const tenantId = tenantIdOf(options.tenantName ?? 'Puls Träning');
+  const key = slug(options.name).replace(/\./g, '');
+  const memberId = `mem_${PREFIX}_${tenantId.slice(-4)}_${key}`;
+  const subscriptionId = `sub_${PREFIX}_${tenantId.slice(-4)}_${key}`;
+  const email = options.email ?? `${slug(options.name)}@example.se`;
+  const today = seededToday();
+  const createdAt = `${addDays(today, -400)}T08:00:00.000Z`;
+
+  removeMembers([memberId]);
+  return withWritableDb((db) => {
+    const site = (
+      options.siteName === undefined
+        ? db.prepare('select id, name from sites where tenant_id = ? order by id limit 1').get(tenantId)
+        : db.prepare('select id, name from sites where tenant_id = ? and name = ?').get(tenantId, options.siteName)
+    ) as { id: string; name: string } | undefined;
+    const plan = (
+      options.planName === undefined
+        ? db.prepare('select id, name from plans where tenant_id = ? and binding_months = 0 order by id limit 1').get(tenantId)
+        : db.prepare('select id, name from plans where tenant_id = ? and name = ?').get(tenantId, options.planName)
+    ) as { id: string; name: string } | undefined;
+    if (site === undefined || plan === undefined) throw new Error(`No such site or plan for ${options.name}`);
+
+    db.prepare(
+      `insert into members (id, tenant_id, home_site_id, name, email, phone, status, card_id, birth_year, joined_on, created_at)
+       values (?, ?, ?, ?, ?, '+46700000000', 'active', ?, 1990, ?, ?)`,
+    ).run(memberId, tenantId, site.id, options.name, email, `card_${PREFIX}_${tenantId.slice(-4)}_${key}`, addDays(today, -400), createdAt);
+    db.prepare(
+      `insert into subscriptions (id, tenant_id, member_id, plan_id, status, started_on, binding_until, created_at)
+       values (?, ?, ?, ?, 'active', ?, ?, ?)`,
+    ).run(
+      subscriptionId,
+      tenantId,
+      memberId,
+      plan.id,
+      addDays(today, -400),
+      options.bindingEndsIn === undefined ? null : addDays(today, options.bindingEndsIn),
+      createdAt,
+    );
+    (options.freezes ?? []).forEach((freeze, index) => {
+      const startsOn = addDays(today, freeze.startsIn);
+      db.prepare(
+        `insert into freezes (id, tenant_id, subscription_id, starts_on, ends_on, months, reason, created_at)
+         values (?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        `frz_${PREFIX}_${tenantId.slice(-4)}_${key}_${index + 1}`,
+        tenantId,
+        subscriptionId,
+        startsOn,
+        addDays(startsOn, freeze.days - 1),
+        freeze.months ?? Math.max(1, Math.round(freeze.days / 30)),
+        freeze.reason ?? 'travel',
+        createdAt,
+      );
+    });
+    return { memberId, subscriptionId, tenantId, name: options.name, email, siteName: site.name, planName: plan.name };
+  });
+}
+
+/** Remove arranged members with everything the tests did to them. Safe when they are absent. */
+export function removeMembers(memberIds: readonly string[]): void {
+  if (memberIds.length === 0) return;
+  withWritableDb((db) => {
+    for (const memberId of memberIds) {
+      const member = db.prepare('select email from members where id = ?').get(memberId) as { email: string } | undefined;
+      const subscriptions = (
+        db.prepare('select id from subscriptions where member_id = ?').all(memberId) as { id: string }[]
+      ).map((row) => row.id);
+      for (const subscriptionId of subscriptions) {
+        db.prepare('delete from freezes where subscription_id = ?').run(subscriptionId);
+        db.prepare("delete from events where subject_type = 'subscription' and subject_id = ?").run(subscriptionId);
+      }
+      db.prepare("delete from events where subject_type = 'member' and subject_id = ?").run(memberId);
+      if (member !== undefined) db.prepare('delete from outbox where recipient = ?').run(member.email);
+      db.prepare('delete from subscriptions where member_id = ?').run(memberId);
+      db.prepare('delete from members where id = ?').run(memberId);
+    }
+  });
+}
+
+/** The freezes on a subscription, oldest first, read from the database. */
+export function freezesOf(subscriptionId: string): { startsOn: string; endsOn: string; months: number; reason: string }[] {
+  return withDb(
+    (db) =>
+      db
+        .prepare(
+          'select starts_on as startsOn, ends_on as endsOn, months, reason from freezes where subscription_id = ? order by starts_on',
+        )
+        .all(subscriptionId) as { startsOn: string; endsOn: string; months: number; reason: string }[],
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The fake intent engine
+// ---------------------------------------------------------------------------
+
+/** Mirrors `FakeIntentScript` in `src/integrations/intent/fake-engine.ts`. */
+export interface FakeScript {
+  readonly unavailable?: readonly ('decide' | 'read')[];
+  readonly slowMs?: number;
+  readonly answers?: readonly {
+    /** The exact typed text, compared ignoring case and surrounding spaces. */
+    readonly text: string;
+    /** Question name (`intent`, `on_topic`, `<intent id>.<field id>`, `...mentioned`) to its answer. */
+    readonly decide?: Readonly<Record<string, number | Readonly<Record<string, number>>>>;
+    readonly read?: Readonly<Record<string, string | null>>;
+  }[];
+}
+
+/** Script the fake intent engine for every ask this browser context makes from now on. */
+export async function scriptFake(context: BrowserContext, script: FakeScript): Promise<void> {
+  await context.addCookies([
+    {
+      name: FAKE_SCRIPT_COOKIE,
+      value: encodeURIComponent(JSON.stringify(script)),
+      domain: '127.0.0.1',
+      path: '/app',
+      httpOnly: true,
+      secure: false,
+      sameSite: 'Lax' as const,
+    },
+  ]);
+}
+
+// ---------------------------------------------------------------------------
+// The fixture
+// ---------------------------------------------------------------------------
+
+export interface IntentBoxArrangements {
+  flag(tenantName: string, on: boolean): void;
+  member(options: ArrangedMemberOptions): ArrangedMember;
+  fake(script: FakeScript): Promise<void>;
+}
+
+export const test = base.extend<{ intentBox: IntentBoxArrangements }>({
+  intentBox: async ({ context }, provide) => {
+    const flags = new Map<string, string | null>();
+    const members: string[] = [];
+    try {
+      await provide({
+        flag(tenantName, on) {
+          const tenantId = tenantIdOf(tenantName);
+          if (!flags.has(tenantId)) flags.set(tenantId, readFlag(tenantId));
+          writeFlag(tenantId, on ? 'true' : 'false');
+        },
+        member(options) {
+          const member = arrangeMember(options);
+          members.push(member.memberId);
+          return member;
+        },
+        fake: (script) => scriptFake(context, script),
+      });
+    } finally {
+      removeMembers(members);
+      for (const [tenantId, value] of flags) writeFlag(tenantId, value);
+    }
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Shared steps
+// ---------------------------------------------------------------------------
+
+/** Sign in as the tenant's first user of a role and open a tenant page. */
+export async function openAs(page: Page, context: BrowserContext, role: string, tenantName: string, path = '/app'): Promise<Persona> {
+  const persona = personaFor(role, tenantName);
+  await signIn(context, persona.userId);
+  await page.goto(path);
+  return persona;
+}
+
+export function intentBox(page: Page): Locator {
+  return page.getByRole('textbox', { name: 'Intent box' });
+}
+
+/** Type in the intent box and wait until the answer for that text is on screen. */
+export async function typeInIntentBox(page: Page, text: string): Promise<void> {
+  const box = intentBox(page);
+  await box.fill(text);
+  await expectAnswered(page);
+}
+
+/** The box has an answer for what is typed now: nothing is pending. */
+export async function expectAnswered(page: Page): Promise<void> {
+  await expect(page.locator('[aria-busy]').filter({ has: intentBox(page) })).toHaveAttribute('aria-busy', 'false');
+}
+
+export function intentCards(page: Page): Locator {
+  return page.getByRole('region', { name: 'Intent cards' }).getByRole('group');
+}
+
+/** The intent card for one intent, by the intent's name. */
+export function intentCard(page: Page, name: string): Locator {
+  return page.getByRole('group', { name, exact: true });
+}
+
+/** The tenant nav's items, in order. */
+export async function navItems(page: Page): Promise<string[]> {
+  return page.getByRole('banner').getByRole('navigation').getByRole('link').allTextContents();
+}
+
+/** The Freezes table on a member's page. */
+export function freezesTable(page: Page): Locator {
+  return page.locator('section').filter({ has: page.getByRole('heading', { name: 'Freezes', exact: true }) });
+}

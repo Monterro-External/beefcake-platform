@@ -350,7 +350,7 @@ export function LinkButton({
   );
 }
 
-export function Input({ className, ...rest }: React.InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className, ...rest }: React.ComponentProps<'input'>) {
   return (
     <input
       className={cn(

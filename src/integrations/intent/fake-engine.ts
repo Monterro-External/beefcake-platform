@@ -1,0 +1,232 @@
+/**
+ * Stand-in for the intent engine's two models (ADR-0010). Nothing leaves the
+ * machine. It shows that an intent card is built correctly from an answer, not
+ * that the live models rank well: that is measured on the phrase set.
+ *
+ * Deterministic, from the words alone:
+ *  - a choice is ranked by word overlap between the text and each option's
+ *    label (for the intent question, the when-sentence too). A typed word that
+ *    equals a word of the label counts double one that only starts it, so
+ *    "sara lind" picks Sara Lind over Sara Lindqvist;
+ *  - "did the text mention it" is yes when its choice found any overlap;
+ *  - any other yes/no (the on-topic check) is yes when the text shares a word
+ *    with the question;
+ *  - typed details are read only where a script gives them.
+ *
+ * A script overrides any of that for one exact text, and can make either model
+ * unavailable or slow. Unlike the other fakes it writes nothing to `outbox`:
+ * typed staff text is not a notification. It keeps its calls in memory instead.
+ */
+
+import { z } from 'zod';
+import { type DecisionAnswer, type DecisionQuestion, INTENT_QUESTION } from '@/domain/intents';
+import type {
+  DecideOutcome,
+  DecideRequest,
+  IntentEngine,
+  IntentEngineFailure,
+  IntentModel,
+  ReadOutcome,
+  ReadRequest,
+} from '../types';
+
+const scriptedAnswerSchema = z.object({
+  /** The typed text this answer is for, compared ignoring case and surrounding spaces. */
+  text: z.string(),
+  /**
+   * Question name to answer: a probability for a yes/no, or option label to
+   * probability for a choice. An option may be named by the start of its label
+   * ("Sara Lind" for "Sara Lind, Solna, joined 2024"); options left out share
+   * what is left. Questions left out are answered from the words as usual.
+   */
+  decide: z.record(z.string(), z.union([z.number(), z.record(z.string(), z.number())])).optional(),
+  /** Detail id to the value the generative model reads out of the text. */
+  read: z.record(z.string(), z.string().nullable()).optional(),
+});
+
+const scriptSchema = z.object({
+  unavailable: z.array(z.enum(['decide', 'read'])).optional(),
+  /** Milliseconds each call waits before answering. */
+  slowMs: z.number().int().min(0).max(60_000).optional(),
+  answers: z.array(scriptedAnswerSchema).optional(),
+});
+
+export type FakeIntentScript = z.infer<typeof scriptSchema>;
+export type ScriptedAnswer = z.infer<typeof scriptedAnswerSchema>;
+
+/** A script from JSON, such as the development cookie. Anything malformed is no script. */
+export function parseFakeIntentScript(raw: string | undefined): FakeIntentScript | undefined {
+  if (raw === undefined || raw === '') return undefined;
+  try {
+    const parsed = scriptSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export interface FakeIntentCall {
+  readonly model: IntentModel;
+  readonly text: string;
+  /** The decide call's questions, or the read call's details. */
+  readonly asked: DecideRequest['questions'] | ReadRequest['details'];
+}
+
+export interface FakeIntentEngine extends IntentEngine {
+  /** Every call made on this engine, oldest first. */
+  readonly calls: readonly FakeIntentCall[];
+}
+
+export interface FakeIntentEngineOptions {
+  readonly script?: FakeIntentScript;
+}
+
+const STOPWORDS = new Set([
+  'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'for', 'from', 'her', 'his', 'in', 'is', 'it', 'its',
+  'of', 'on', 'or', 'that', 'the', 'their', 'this', 'to', 'want', 'with',
+]);
+
+/** How sharply a better word match wins: each point of overlap is 16 times as probable. */
+const SHARPNESS = 16;
+const YES = 0.95;
+const NO = 0.05;
+
+function tokens(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((token) => token.length > 0 && !STOPWORDS.has(token));
+}
+
+function normalise(text: string): string {
+  return text.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/** Two points for a typed word that equals a word of `target`, one for a word of 3+ letters that starts one. */
+function overlap(typed: readonly string[], target: string): number {
+  const words = tokens(target);
+  let score = 0;
+  for (const word of new Set(typed)) {
+    if (words.includes(word)) score += 2;
+    else if (word.length >= 3 && /^\p{L}+$/u.test(word) && words.some((w) => w.startsWith(word))) score += 1;
+  }
+  return score;
+}
+
+function choiceScores(name: string, question: Extract<DecisionQuestion, { type: 'choice' }>, typed: readonly string[]) {
+  return Object.entries(question.options).map(([label, criteria]) => ({
+    label,
+    score: overlap(typed, name === INTENT_QUESTION ? `${label} ${criteria}` : label),
+  }));
+}
+
+function answerFromWords(
+  name: string,
+  questions: DecideRequest['questions'],
+  typed: readonly string[],
+): DecisionAnswer {
+  const question = questions[name] as DecisionQuestion;
+  if (question.type === 'choice') {
+    const scores = choiceScores(name, question, typed);
+    const weights = scores.map(({ score }) => SHARPNESS ** score);
+    const total = weights.reduce((sum, weight) => sum + weight, 0);
+    return {
+      type: 'choice',
+      probabilities: Object.fromEntries(scores.map(({ label }, i) => [label, (weights[i] as number) / total])),
+    };
+  }
+  const paired = name.endsWith('.mentioned') ? questions[name.slice(0, -'.mentioned'.length)] : undefined;
+  const mentioned =
+    paired?.type === 'choice'
+      ? choiceScores(name.slice(0, -'.mentioned'.length), paired, typed).some(({ score }) => score > 0)
+      : overlap(typed, question.instructions) > 0;
+  return { type: 'yes_no', probability: mentioned ? YES : NO };
+}
+
+function scriptedAnswer(
+  question: DecisionQuestion,
+  scripted: number | Readonly<Record<string, number>>,
+): DecisionAnswer | undefined {
+  if (question.type === 'yes_no') {
+    return typeof scripted === 'number' ? { type: 'yes_no', probability: scripted } : undefined;
+  }
+  if (typeof scripted === 'number') return undefined;
+  const labels = Object.keys(question.options);
+  const probabilities: Record<string, number> = {};
+  for (const [key, probability] of Object.entries(scripted)) {
+    const wanted = key.toLowerCase();
+    const starting = labels.filter((label) => label.toLowerCase().startsWith(wanted));
+    const label = labels.find((l) => l.toLowerCase() === wanted) ?? (starting.length === 1 ? starting[0] : undefined);
+    if (label !== undefined) probabilities[label] = probability;
+  }
+  const rest = labels.filter((label) => probabilities[label] === undefined);
+  const left = Math.max(0, 1 - Object.values(probabilities).reduce((sum, p) => sum + p, 0));
+  for (const label of rest) probabilities[label] = left / rest.length;
+  return { type: 'choice', probabilities };
+}
+
+function wait(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise((resolve) => {
+    if (ms <= 0 || signal?.aborted === true) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(done, ms);
+    function done(): void {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    }
+    signal?.addEventListener('abort', done, { once: true });
+  });
+}
+
+export function createFakeIntentEngine(options: FakeIntentEngineOptions = {}): FakeIntentEngine {
+  const script = options.script ?? {};
+  const calls: FakeIntentCall[] = [];
+
+  async function refusal(model: IntentModel, signal: AbortSignal | undefined): Promise<IntentEngineFailure | null> {
+    await wait(script.slowMs ?? 0, signal);
+    if (signal?.aborted === true) return { ok: false, reason: 'aborted', message: 'The ask was replaced by a newer one.' };
+    if (script.unavailable?.includes(model) === true) {
+      return { ok: false, reason: 'unavailable', message: `The fake ${model} model is scripted as unavailable.` };
+    }
+    return null;
+  }
+
+  function scriptFor(text: string): ScriptedAnswer | undefined {
+    return script.answers?.find((answer) => normalise(answer.text) === normalise(text));
+  }
+
+  return {
+    name: 'fake-intent-engine',
+    calls,
+
+    async decide(request: DecideRequest, signal?: AbortSignal): Promise<DecideOutcome> {
+      calls.push({ model: 'decide', text: request.text, asked: request.questions });
+      const refused = await refusal('decide', signal);
+      if (refused !== null) return refused;
+
+      const typed = tokens(request.text);
+      const scripted = scriptFor(request.text)?.decide ?? {};
+      const answers: Record<string, DecisionAnswer> = {};
+      for (const [name, question] of Object.entries(request.questions)) {
+        const override = scripted[name] === undefined ? undefined : scriptedAnswer(question, scripted[name]);
+        answers[name] = override ?? answerFromWords(name, request.questions, typed);
+      }
+      return { ok: true, answers };
+    },
+
+    async read(request: ReadRequest, signal?: AbortSignal): Promise<ReadOutcome> {
+      calls.push({ model: 'read', text: request.text, asked: request.details });
+      const refused = await refusal('read', signal);
+      if (refused !== null) return refused;
+
+      const scripted = scriptFor(request.text)?.read ?? {};
+      return {
+        ok: true,
+        values: Object.fromEntries(Object.keys(request.details).map((id) => [id, scripted[id] ?? null])),
+      };
+    },
+  };
+}

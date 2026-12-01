@@ -1,0 +1,176 @@
+'use client';
+
+/**
+ * One intent card, generated from what the ask returned: the area as its
+ * title, the intent's name, a control per field, the consequence, and Confirm.
+ *
+ * Nothing here is drawn per intent. A field's kind picks its control (member:
+ * the looked-up member; choice: a select; number and date: inputs) and its
+ * state says how sure the intent engine is. A value staff set by hand is
+ * pinned: the box keeps it and sends it with every later ask.
+ *
+ * Confirm calls the intent's own server action (`confirm.ts`) and shows what it
+ * answered, as the page does.
+ */
+
+import { useTransition } from 'react';
+import type { ActionResult } from '@/app/actions/subscriptions';
+import { Button, Callout, Card, Field, Input, Select, Skeleton } from '@/components/ui';
+import type { CardField, IntentCard } from '@/domain/intents';
+import { cn } from '@/lib/cn';
+import { INTENT_CONFIRMS } from './confirm';
+
+export function IntentCardView({
+  card,
+  edits,
+  result,
+  settled,
+  onEdit,
+  onResult,
+}: {
+  card: IntentCard;
+  /** Values staff set by hand on this intent card, as typed, by field id. */
+  edits: Readonly<Record<string, string>>;
+  /** What the server action answered, once Confirm has run. */
+  result: ActionResult | null;
+  /** Confirmed and done: the intent card shows its result and takes no more input. */
+  settled: boolean;
+  onEdit: (fieldId: string, value: string) => void;
+  onResult: (result: ActionResult) => void;
+}) {
+  const [pending, startTransition] = useTransition();
+  const headingId = `intent-${card.intentId}`;
+
+  function confirm(): void {
+    const args = card.confirm;
+    if (args === null) return;
+    startTransition(async () => {
+      onResult(await INTENT_CONFIRMS[card.intentId](args));
+    });
+  }
+
+  return (
+    <div role="group" aria-labelledby={headingId} className="transition-opacity duration-motion-base ease-out">
+      <Card title={card.area}>
+        <h3 id={headingId} className="mb-3 font-medium">
+          {card.name}
+        </h3>
+
+        <div className="space-y-2">
+          {card.fields.map((field) => (
+            <FieldRow
+              key={field.id}
+              field={field}
+              edit={edits[field.id]}
+              disabled={settled || pending}
+              onEdit={(value) => onEdit(field.id, value)}
+            />
+          ))}
+        </div>
+
+        {card.consequence !== null && !settled && <p className="mt-3">{card.consequence}</p>}
+
+        {card.refusal !== null && !settled && (
+          <div className="mt-3">
+            <Callout tone="bad">{card.refusal}</Callout>
+          </div>
+        )}
+
+        {result !== null && (
+          <div className="mt-3">
+            <Callout tone={result.ok ? 'good' : 'bad'}>{result.message}</Callout>
+          </div>
+        )}
+
+        {card.kind !== 'know' && card.refusal === null && !settled && (
+          <div className="mt-3">
+            <Button variant="primary" disabled={card.confirm === null || pending} onClick={confirm}>
+              Confirm
+            </Button>
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+/**
+ * One field: the control its kind always gets, showing its field state. A new
+ * field kind adds a case here; a new way to show a state (chips for candidates,
+ * Accept for a suggestion) changes the case for that state.
+ */
+function FieldRow({
+  field,
+  edit,
+  disabled,
+  onEdit,
+}: {
+  field: CardField;
+  edit: string | undefined;
+  disabled: boolean;
+  onEdit: (value: string) => void;
+}) {
+  // What staff typed wins over the answer, so a control never jumps while it is edited.
+  const value = edit ?? field.value ?? '';
+
+  switch (field.kind) {
+    case 'member':
+      if (field.state !== 'filled') {
+        return (
+          <Field label={field.label}>
+            <Skeleton>{field.hint ?? undefined}</Skeleton>
+          </Field>
+        );
+      }
+      return (
+        <Field label={field.label} hint={field.detail ?? undefined}>
+          <Input readOnly value={field.valueLabel ?? ''} />
+        </Field>
+      );
+
+    case 'choice':
+      return (
+        <Field label={field.label}>
+          <Select
+            className={cn('w-full', value === '' && 'text-ink-muted')}
+            value={value}
+            disabled={disabled}
+            onChange={(event) => onEdit(event.target.value)}
+          >
+            {value === '' && <option value="">Choose</option>}
+            {field.options.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      );
+
+    case 'number':
+      return (
+        <Field label={field.label}>
+          <span className="flex items-center gap-2">
+            <Input
+              type="number"
+              className="w-24"
+              min={field.min ?? undefined}
+              max={field.max ?? undefined}
+              step={1}
+              value={value}
+              disabled={disabled}
+              onChange={(event) => onEdit(event.target.value)}
+            />
+            {field.unit !== null && <span className="text-ink-muted">{field.unit}</span>}
+          </span>
+        </Field>
+      );
+
+    case 'date':
+      return (
+        <Field label={field.label}>
+          <Input type="date" value={value} disabled={disabled} onChange={(event) => onEdit(event.target.value)} />
+        </Field>
+      );
+  }
+}
