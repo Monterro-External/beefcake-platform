@@ -102,7 +102,15 @@ jobs:
 
       - name: Install Chromium
         if: ${{ steps.linked.outputs.grep != '' }}
-        run: npx playwright install --with-deps chromium
+        # Ubuntu's package mirror refuses connections now and then; retry before failing.
+        run: |
+          for attempt in 1 2 3; do
+            npx playwright install --with-deps chromium && exit 0
+            [ "$attempt" -lt 3 ] || break
+            echo "Chromium install failed (attempt $attempt), retrying in 20 s"
+            sleep 20
+          done
+          exit 1
 
       - name: Seed
         if: ${{ steps.linked.outputs.grep != '' }}
@@ -165,7 +173,15 @@ jobs:
       - run: npm ci
 
       - name: Install browsers
-        run: npx playwright install --with-deps chromium
+        # Ubuntu's package mirror refuses connections now and then; retry before failing.
+        run: |
+          for attempt in 1 2 3; do
+            npx playwright install --with-deps chromium && exit 0
+            [ "$attempt" -lt 3 ] || break
+            echo "Chromium install failed (attempt $attempt), retrying in 20 s"
+            sleep 20
+          done
+          exit 1
 
       - name: Seed
         run: npm run db:reset -- --scale small --quiet

@@ -1,0 +1,74 @@
+# multi-code-review decisions. Reviewed like code; matched on every review.
+# action: fix (keep on the to-fix list) | accept (norm broken on purpose: inform, never block)
+#         false-positive (the tool is wrong here) | disable (this rule does not apply: hide it)
+# match:  rule (analyzer:ruleId), plus fingerprint (one occurrence) or paths (globs).
+version: 1
+decisions:
+  - id: D-0001
+    action: disable
+    match:
+      rule: semgrep:javascript.lang.correctness.no-replaceall
+    reason: Server code runs on Node 22+ (CI) and 24 (local); replaceAll is ES2021 and supported everywhere we run.
+    decided_on: 2026-12-01
+  - id: D-0002
+    action: false-positive
+    match:
+      rule: semgrep:javascript.lang.security.audit.unsafe-dynamic-method
+      fingerprint: 06b25b520b186eca4ce960cc9e0e5c445bd3ad8b9e7c652925739d41093b1ff6
+      paths:
+        - src/app/(tenant)/app/_intent/ask.ts
+    reason: The lookup key is an IntentId from a closed union, checked against INTENTS before the call; no user string picks the function.
+    decided_on: 2026-12-01
+  - id: D-0003
+    action: false-positive
+    match:
+      rule: semgrep:javascript.lang.security.audit.unsafe-dynamic-method
+      fingerprint: 53b427ef5587c0d86bbe7356239e37af29c4da205df05f6725268a481e5eacc0
+      paths:
+        - src/app/(tenant)/app/_intent/intent-card.tsx
+    reason: INTENT_PREVIEWS is keyed by the card's typed intent id, never by user input.
+    decided_on: 2026-12-01
+  - id: D-0004
+    action: false-positive
+    match:
+      rule: semgrep:javascript.lang.security.audit.detect-redos
+      fingerprint: 43b2089f93986329da769500601ee1d1f369967df7776f286b08b9f3ae727603
+      paths:
+        - src/integrations/intent/fake-engine.ts
+    reason: "A single negative lookbehind over one character class: no nested quantifier, no backtracking blow-up. And it is the dev/test fake engine only."
+    decided_on: 2026-12-01
+  - id: D-0005
+    action: disable
+    match:
+      rule: semgrep:javascript.lang.security.audit.detect-non-literal-regexp
+      paths:
+        - tests/e2e/**
+    reason: Playwright tests build regexes from seeded fixture names to match screen text; no attacker input reaches them.
+    decided_on: 2026-12-01
+  - id: D-0006
+    action: accept
+    match:
+      rule: coverage:uncovered-change
+      fingerprint: cf056f023bb10113ce7ced6de4f3bcdf48935374940095dd4e7c4df10621fe81
+      paths:
+        - src/domain/intents.ts
+    reason: Exhaustive switch arm for field kinds with no options; reaching it needs a field kind no intent uses yet. TypeScript checks exhaustiveness.
+    decided_on: 2026-12-01
+  - id: D-0007
+    action: accept
+    match:
+      rule: coverage:uncovered-change
+      fingerprint: a73caa5027a6823b20b6d921f7459160f660f44148681e40101e1c5e083bd4a6
+      paths:
+        - src/domain/intents.ts
+    reason: Exhaustive switch arm for field kinds with no options; TypeScript checks exhaustiveness.
+    decided_on: 2026-12-01
+  - id: D-0008
+    action: accept
+    match:
+      rule: coverage:uncovered-change
+      fingerprint: ad037a3562f95f790cd242bfb6402863e54ed34d80384cd01623ca7fd62caf1f
+      paths:
+        - src/integrations/intent/breaker.ts
+    reason: Default wall-clock argument; tests always pass their own clock, which is the point of the parameter.
+    decided_on: 2026-12-01

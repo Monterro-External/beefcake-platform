@@ -35,7 +35,14 @@ export default defineConfig({
     reuseExistingServer: false,
     // The same file `tests/e2e/helpers.ts` opens. Its own log, so a dev server
     // or Aspire running alongside keeps data/dev.log.
-    env: { BEEFCAKE_DB: resolve(process.env.BEEFCAKE_DB ?? 'data/beefcake.db'), DEV_LOG: 'data/e2e-dev.log' },
+    // INTENT_ENGINE: whatever the shell has set, an e2e run never selects the live intent engine (ADR-0010).
+    env: {
+      BEEFCAKE_DB: resolve(process.env.BEEFCAKE_DB ?? 'data/beefcake.db'),
+      DEV_LOG: 'data/e2e-dev.log',
+      INTENT_ENGINE: 'fake',
+      // Its own build folder, so a run never rebuilds the .next under a dev server or Aspire.
+      NEXT_DIST_DIR: '.next-e2e',
+    },
     timeout: 120_000,
   },
 });

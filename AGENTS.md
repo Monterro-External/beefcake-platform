@@ -23,7 +23,7 @@ its section of `CODING_STANDARDS.md`. This file is the map.
 - Drizzle ORM on better-sqlite3. Schema in `src/db/schema.ts`, SQL migrations in `src/db/migrations/`.
 - Tailwind 4; tokens in `tokens/tokens.json`; components in `src/components/ui`.
 - Vitest unit tests in `tests/unit/`, a handful of Playwright flows in `tests/e2e/`.
-- No queue, no auth in dev (persona switcher), no external services by default: fakes write to `outbox`; the intent engine goes live only with `INTENT_ENGINE=live` (ADR-0010).
+- No queue, no auth in dev (persona switcher), no external services by default: fakes write to `outbox`; the intent engine and its Langfuse log go live only with `INTENT_ENGINE=live` (ADR-0010).
 - Ids are prefixed text (`ten_`, `sit_`, `mem_`, `sub_`, `chg_`), see `ID_PREFIXES` in `src/db/ids.ts`.
 
 ## Code by concept
@@ -38,12 +38,17 @@ its section of `CODING_STANDARDS.md`. This file is the map.
 | Freezes, cancellation, dunning | `src/domain/` | `freezes.ts`, `cancellation.ts`, `retry-policy.ts`, `billing.ts` |
 | Tenant settings and flags | `src/domain/tenant-settings.ts` | `readSettings()`, `DEFAULT_SETTINGS`, `FEATURE_FLAGS` |
 | Session, roles, permissions | `src/lib/session.ts` | `getSession()`, `scopeFor()`, `can()`, `PERMISSIONS` |
-| Jobs | `src/jobs/` | `runJob()`, `paymentRunJob`, `accessSyncJob`, `waitlistPromoteJob` |
+| Jobs | `src/jobs/` | `runJob()`, `paymentRunJob`, `accessSyncJob`, `waitlistPromoteJob`; `runAsyncJob()` for `intentLogRetentionJob` and `intentLogEraseTenantJob` (by hand, `--tenant`) |
+| Intent box log | `src/domain/intent-log.ts`, `src/integrations/langfuse/` | `maskPersonalData()`, `askTrace()`, `TraceLog`; `recordAsk()` in `src/app/(tenant)/app/_intent/log.ts` |
 | Integrations and fakes | `src/integrations/` | `createIntegrations()`, `PaymentProvider`, `AccessProvider.normalise` |
 | Door adapters | `src/integrations/access/` | `createAccessProviderA()` (ISO + offset), `createAccessProviderB()` (bare wall clock) |
 | Seed | `src/db/seed/` | `seedDatabase()`, `anchorsFor()`, `SCALES`; `createRng()`, `unitFor()` in `src/lib/rng.ts` |
 | Signal exports and reports | `src/export/` | `exportSignals()`, `tenantHealth()`, `churnWithPaymentLag()` |
 | Surfaces | `src/app/(tenant)`, `(member)`, `(admin)` | `/app`, `/me`, `/admin`; server actions in `src/app/actions/` |
+| Intent box | `src/domain/intents.ts`, `src/app/(tenant)/app/_intent/`, `src/integrations/intent/` | `INTENTS`, `buildQuestions()`, `askIntents()`, `INTENT_PREVIEWS`, `INTENT_CONFIRMS`, `createFakeIntentEngine()`; route `/app/intent/ask`; usage events: `src/domain/intent-usage.ts`, `recordUsage()`, route `/app/intent/usage` |
+| Intent box opt-in and first-use notice | `src/domain/intent-opt-in.ts`, `_intent/opt-in.ts`, `src/app/actions/intent-box.ts` | `INTENT_SUB_PROCESSORS`, `offersIntentBoxSwitch()`, `switchIntentBox()`, `askAfterNotice()`, `usersRepo.acknowledgeIntentNotice()` |
+| Live intent engine, breaker, daily cap | `src/integrations/intent/`, `src/domain/intent-limits.ts`, `_intent/ask-cap.ts` | `createLiveIntentEngine()`, `liveIntentKeys()`, `withBreaker()`, `countAsk()`, `JEV_MODEL`, `GRUNDEN_MODEL` |
+| Intent eval | `src/domain/intent-evals.ts`, `src/intent-measure/`, `tests/intent-phrases/` | `scoreAnswer()`, `barByLanguage()`, `INTENT_BAR`, `runMeasurement()`, `MeasureLog`, `measuredAsk()`; phrase set `phrases.json`, committed results in `results/` |
 | Timezones | `src/domain/dates.ts` | `TIMEZONES`; `timezoneForCountry()` in `src/jobs/runner.ts` |
 | Acceptance specs and PR evidence | `specs/`, `tests/e2e/<feature>/`, `.github/scripts/` | `recordEvidence`, `@acceptance`, `// spec:` header, `parseGherkin()`, `resolveSpecs()` |
 
@@ -58,6 +63,8 @@ npm run dev                                # http://localhost:3000, persona swit
 npm run lint && npm run typecheck && npm test                 # what CI runs, with TZ=UTC
 npm run test:e2e                           # needs a seeded db; starts the dev server itself
 npm run aspire:start                       # the site under Aspire on :3000; /start-site also lists every link
+INTENT_ENGINE=live npm run aspire:start    # live intent engine; asks for the two keys as secret parameters (ADR-0010)
+INTENT_ENGINE=live npm run intent:measure  # the phrase set against the live models, your own keys; never in CI (ADR-0010)
 npm run jobs:payment-run -- --now 2026-09-25 --tenant ten_000000b --dry-run
 npm run export:signals -- --since 2026-01-01 --out ../beefcake-product/signals/platform/
 npm run db:studio                          # browse data/beefcake.db ($BEEFCAKE_DB to relocate)

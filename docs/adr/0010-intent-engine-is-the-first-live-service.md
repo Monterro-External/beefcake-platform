@@ -32,6 +32,13 @@ fast typist would wait behind answers to text that is already gone.
   answer but the newest and aborts the request it replaces. The server passes
   the request's abort signal on to the vendor. Confirming a task is a server
   action in `src/app/actions/`, like any other write.
+- The one write in a route handler: `intent.confirmed` and `intent.dismissed`
+  go to `POST /app/intent/usage` as a beacon, because a beacon sent while staff
+  leave the page cannot call a server action.
+- An ask whose first intent card has a typed detail answers twice on the one
+  request, one JSON line each: the intent cards from the decision model at
+  once, then the same cards with the typed details read and checked. Every
+  other ask is one JSON body. The client shows each line and keeps the last.
 - `src/domain/intents.ts` stays pure: it builds the questions and reads the
   answers. Repository lookups stay synchronous. Only the vendor call is async.
 - Keys are secret parameters in the AppHost, held in the deployment's secret
@@ -47,6 +54,25 @@ fast typist would wait behind answers to text that is already gone.
   count it towards the breaker. A failure of the generative model alone leaves typed
   details empty.
 
+- Every ask the engine was called for is logged to Langfuse as a trace, after
+  the response (`after()`), never before it. A log that fails or is slow is
+  dropped and never reaches the intent box. Before it leaves, our own mask
+  replaces every looked-up member name with `[member]` and every email address,
+  phone number and card id with `[email]`, `[phone]` and `[card]`; member ids,
+  consequences and know answers are not sent at all. The trace's `userId` is
+  the tenant id, so one tenant's traces can be deleted in one call. The staff
+  user id, the intent, the field states and the model versions are metadata.
+- The trace log is an interface (`TraceLog`) with an in-memory fake as the
+  default. Langfuse is used only with `INTENT_ENGINE=live` and
+  `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`, over its
+  public HTTP API with plain `fetch`, no SDK.
+- Traces are kept 30 days. `npm run jobs:intent-log-retention` deletes older
+  ones nightly through the Langfuse API. It is the one job that awaits an
+  outside service: the runner has `runAsyncJob()` for a fleet-wide `onceAsync`
+  job, and the jobs that only touch the database stay synchronous (ADR-0006).
+  `npm run jobs:intent-log-erase-tenant -- --tenant <id>`, run by hand, deletes
+  every trace of a leaving tenant (`TraceLog.deleteTenantTraces()`).
+
 ## Consequences
 
 "No external services" now means none by default. A test run, CI and
@@ -55,6 +81,10 @@ fast typist would wait behind answers to text that is already gone.
 
 Typed text is not in `outbox`, so "what did the engine get" is answered from the
 fake's call log in tests and from Langfuse in a live run, not from the database.
+Langfuse holds the masked text only, for 30 days; a failed log leaves no trace
+anywhere. The retention job needs the same environment as the site: without
+`INTENT_ENGINE=live` and the Langfuse settings it runs against the fake and
+deletes nothing.
 
 The breaker state is per server process. With more than one instance, each one
 learns about an outage on its own, which costs at most 3 failed requests per
@@ -62,7 +92,11 @@ instance.
 
 The fake shows that a card is built correctly, not that the models rank well.
 That is measured against the live models on a fixed phrase set whenever a pinned
-version or an intent changes.
+version, an intent's wording, a threshold or the list of intents changes:
+`npm run intent:measure`, run by a person with their own keys and never by CI.
+It asks through the intent box's own ask, logs each run to Langfuse as an
+experiment, and the result file is committed under
+`tests/intent-phrases/results/`, named by the day and the model versions.
 
 The phrase set lives in the repo as plain data, and each measurement's result is
 committed beside it. Langfuse holds copies of both for reading, never the

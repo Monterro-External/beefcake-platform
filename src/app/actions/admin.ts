@@ -15,6 +15,7 @@ import { adminScope, tenantScope } from '@/db/repositories/scope';
 import { setSetting } from '@/db/repositories/tenants';
 import { recordEvent } from '@/db/repositories/observability';
 import { FEATURE_FLAGS, type FeatureFlag, flagKey } from '@/domain/tenant-settings';
+import { hasOwnSwitch } from '@/domain/intent-opt-in';
 import { clock } from '@/lib/clock';
 import { getSession } from '@/lib/session';
 import type { ActionResult } from './subscriptions';
@@ -31,6 +32,8 @@ export async function setTenantFlag(
   if (!(FEATURE_FLAGS as readonly string[]).includes(flag)) {
     return { ok: false, message: `Unknown flag: ${flag}` };
   }
+  // Turning the intent box on is the owner's acceptance of its sub-processors. Admin does not stand in for it.
+  if (hasOwnSwitch(flag)) return { ok: false, message: `${flag} is turned on by the tenant's owner, in their Settings.` };
 
   const db = getDb();
   const tenant = db.select().from(tenants).where(eq(tenants.id, tenantId)).get();

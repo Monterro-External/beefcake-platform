@@ -81,6 +81,11 @@ export const users = sqliteTable(
     /** Set when `role` is 'member', so the persona switcher can log in as one. */
     memberId: text('member_id'),
     createdAt: text('created_at').notNull(),
+    /**
+     * When this staff user acknowledged the intent box's first-use notice. Null
+     * until then, and nothing they type is sent to a model vendor before it.
+     */
+    intentNoticeAcknowledgedAt: text('intent_notice_acknowledged_at'),
   },
   (t) => [uniqueIndex('users_email_idx').on(t.email), index('users_tenant_idx').on(t.tenantId)],
 );

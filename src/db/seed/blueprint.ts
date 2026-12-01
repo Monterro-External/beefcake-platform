@@ -234,7 +234,7 @@ export const TENANTS: readonly TenantBlueprint[] = [
       { name: 'Alla Gym 12', price: 449, bindingMonths: 12, sitesScope: 'all_sites', weight: 20 },
       { name: 'Ungdom', price: 249, bindingMonths: 0, sitesScope: 'home_site', weight: 5 },
     ],
-    settings: { flag_new_reports: 'true', notice_period_days: '30' },
+    settings: { flag_new_reports: 'true', notice_period_days: '30', flag_intent_box: 'true' },
     planChangeRate: 0.14,
     freezeRate: 0.2,
     failureRate: 0.042,

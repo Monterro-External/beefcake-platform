@@ -9,7 +9,9 @@
   "tokens": {
     "source": "src/app/globals.css",
     "machineReadable": "tokens/tokens.json",
-    "rule": "Every Figma variable name maps to the Tailwind class of the same leaf name. Figma 'status/good-soft' is the class 'good-soft', used as bg-good-soft or text-good-soft. Figma 'space/16' is Tailwind step 4 (p-4, gap-4): the Figma name is the pixel value because Figma variable names cannot contain a dot. Figma 'text/sm' is text-sm."
+    "rule": "Every Figma variable name maps to the Tailwind class of the same leaf name. Figma 'status/good-soft' is the class 'good-soft', used as bg-good-soft or text-good-soft. Figma 'space/16' is Tailwind step 4 (p-4, gap-4): the Figma name is the pixel value because Figma variable names cannot contain a dot. Figma 'text/sm' is text-sm.",
+    "motion": "Motion tokens (decision card 9) are for the intent box's five moves only: card enter, skeleton pulse, skeleton to field, rank change, leave. Figma 'motion/motion-fast' (120 ms) is the class duration-motion-fast, 'motion/motion-base' (200 ms) is duration-motion-base and 'motion/ease-out' is ease-out. Figma has no duration or easing variable type, so the durations are number variables in milliseconds and the easing is named in each prototype transition. Under prefers-reduced-motion nothing animates; a design never needs a reduced-motion variant.",
+    "shadow": "One elevation, for a card that floats over the page (the intent box's cards and its notice). Figma effect style 'shadow/overlay' is the class shadow-overlay; it goes with an accent-line border. Page cards stay flat. In code it is Card's floating prop."
   },
   "components": {
     "Button": {
@@ -345,7 +347,70 @@
       "notes": "DefinitionRow (7:94) is one entry of the items array, not a separate export. Two-column subgrid in code: labels align, values right aligned and tabular-nums."
     }
   },
-  "notYetInFigma": [],
+  "notYetInFigma": [
+    {
+      "name": "Skeleton",
+      "source": "src/components/ui/index.tsx",
+      "import": "import { Skeleton } from '@/components/ui'",
+      "props": {
+        "Text": {
+          "codeProp": "children",
+          "note": "Optional. Without it the block is empty and announces \"Working it out\"."
+        }
+      },
+      "notes": "A field whose value is not known yet. A line-soft block with the box of an Input, so it can be swapped for the field in place. Pulses between line-soft and line (animate-skeleton-pulse, four motion-base steps each way); in Figma draw the still line-soft block, which is also what reduced motion shows."
+    },
+    {
+      "name": "Chip",
+      "source": "src/components/ui/index.tsx",
+      "import": "import { Chip } from '@/components/ui'",
+      "props": {
+        "Selected": {
+          "codeProp": "selected",
+          "values": {
+            "true": true,
+            "false": false
+          }
+        },
+        "State": {
+          "codeProp": null,
+          "note": "Presentational. hover is CSS, focus is the focus ring, disabled is the native attribute. Never emit a state prop."
+        },
+        "Label": {
+          "codeProp": "children"
+        }
+      },
+      "notes": "A button that picks one candidate value; takes every button attribute (onClick, value, disabled). rounded-full, text-xs. Selected is accent with on-accent text and sets aria-pressed. The filter chips on the open-dunning list are links and are not this component."
+    },
+    {
+      "name": "Completion",
+      "source": "src/components/ui/index.tsx",
+      "import": "import { Completion } from '@/components/ui'",
+      "props": {
+        "Typed": {
+          "codeProp": "typed",
+          "note": "What staff typed. Invisible; it only pushes the rest to where the typed text ends."
+        },
+        "Rest": {
+          "codeProp": "rest",
+          "note": "The greyed text, ink-muted. Nothing renders when it is empty."
+        }
+      },
+      "notes": "The greyed completion inside the intent box. An aria-hidden overlay with the padding of an Input; place it with the Input in a relative wrapper. It takes no clicks: accepting (Tab or tap) is the intent box."
+    },
+    {
+      "name": "FocusRing",
+      "source": "src/components/ui/index.tsx",
+      "import": "import { FocusRing, FOCUS_RING } from '@/components/ui'",
+      "props": {
+        "State": {
+          "codeProp": null,
+          "note": "Presentational. The ring shows on keyboard focus only (focus-visible). Never emit a state prop."
+        }
+      },
+      "notes": "A 2px accent outline, 2px off the box, radius sm, never animated. FocusRing wraps a box and rings it while a control inside has keyboard focus; FOCUS_RING is the same ring as class names for a single control, and Chip already carries it. Input and Select keep their accent border on focus."
+    }
+  ],
   "textStyles": {
     "note": "Figma text style names are size/weight. Uppercase and 2.5% tracking are baked into the label styles, so never override textCase or letterSpacing on a layer.",
     "map": {

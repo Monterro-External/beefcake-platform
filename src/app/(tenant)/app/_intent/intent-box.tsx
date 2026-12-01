@@ -1,0 +1,443 @@
+'use client';
+
+/**
+ * The intent box: a 48 px row under the tenant nav where staff type a task in
+ * their own words, and the intent cards that open below it, over the page.
+ *
+ * After a 200 ms pause in typing it asks the route handler once. Only the
+ * newest answer is kept: a new keystroke aborts the request it replaces. When
+ * the intent engine is unavailable, or a request fails, the box hides itself
+ * and says nothing; the nav works as before. Hidden, it asks again every 60
+ * seconds with the text it had, and comes back with the first answer it gets.
+ *
+ * Before a staff user's first use the box shows the first-use notice instead:
+ * what they type goes to two vendors. Nothing is asked until they acknowledge
+ * it, which the ask route enforces too, and it is not shown to them again.
+ *
+ * Nothing is saved from here but by Confirm on an intent card. After a confirm
+ * the box asks again with the same text, so the other cards reflect the change.
+ *
+ * While staff type, the completion (the greyed rest of the most probable
+ * intent) follows the text; Tab accepts it and Enter moves to the first intent
+ * card. Text typed before shows its answer at once from the box's memory, so
+ * deleting runs the stages backwards. An ask with no answer after 10 seconds
+ * is given up, and the box says so.
+ *
+ * A confirmed intent card, and intent cards that close without Confirm, are
+ * each sent as a usage event (`usage-tracker.ts`); nothing else leaves the box.
+ *
+ * By screen width: from 1024 px the intent cards lie side by side. From 768 px
+ * (a tablet at the desk) they stack in one column, the first open and each
+ * other one a title row that opens on tap; controls are at least 44 px high and
+ * a tap on the completion accepts it. Below 768 px there is no box, so nothing
+ * is typed and nothing is asked.
+ */
+
+import { useEffect, useRef, useState, useTransition } from 'react';
+import { acknowledgeIntentNotice } from '@/app/actions/intent-box';
+import { Button, Card, Completion, FOCUS_RING, FocusRing, Input, Skeleton } from '@/components/ui';
+import { subProcessorsWithCountries } from '@/domain/intent-opt-in';
+import { type FieldSetBy, TYPING_PAUSE_MS, fieldsCorrectedByHand } from '@/domain/intent-usage';
+import type { AskAnswer, IntentCard } from '@/domain/intents';
+import { cn } from '@/lib/cn';
+import { createAnswerMemory } from './answer-memory';
+import { readAnswers } from './answer-stream';
+import { type Settled, withSettled } from './settled';
+import { completionFor, predictedIntent } from './completion';
+import type { ConfirmResult } from './confirm';
+import { IntentCardView } from './intent-card';
+import { isAcceptKey, isActKey, isFocusShortcut } from './keys';
+import { createUsageTracker } from './usage-tracker';
+
+/** The pause in typing after which the intent engine is asked. */
+const ASK_PAUSE_MS = TYPING_PAUSE_MS;
+/** An ask with no answer after this long is given up, and the box says so. */
+const ASK_GIVE_UP_MS = 10_000;
+const ASK_PATH = '/app/intent/ask';
+/** Hidden, the box asks again this often: the time the breaker stays open (ADR-0010). There is no health ping. */
+const REASK_MS = 60_000;
+/** What Enter moves to: the first control of the first intent card that staff can use. */
+const FIRST_CONTROL =
+  'input:not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href]';
+
+/**
+ * A tablet at the desk is worked by touch: below 1024 px every control under the
+ * box is at least 44 px high. Set on the wrappers, so it holds for whatever
+ * control a field draws.
+ */
+const TOUCH_TARGETS = 'max-lg:[&_:is(button,input,select)]:min-h-11';
+
+const GAVE_UP_TEXT = 'No answer after 10 seconds, so this was given up. Type it again, or use the menu above.';
+
+type Edits = Readonly<Record<string, Readonly<Record<string, string>>>>;
+
+/** The ask route's answer to a staff user who has not acknowledged the first-use notice. */
+const NOTICE_UNACKNOWLEDGED = 409;
+
+export function IntentBox({
+  intents = [],
+  noticeAcknowledged,
+}: {
+  /** The intents this user's role may do, by name and area: the completion, and the waiting card's area. */
+  intents?: readonly { readonly name: string; readonly area: string }[];
+  /** Whether this staff user has acknowledged the first-use notice. Until then nothing is asked. */
+  noticeAcknowledged: boolean;
+}) {
+  const [text, setText] = useState('');
+  /** This staff user has acknowledged the first-use notice. Until then nothing is asked. */
+  const [acknowledged, setAcknowledged] = useState(noticeAcknowledged);
+  const [noticeOpen, setNoticeOpen] = useState(false);
+  const [acknowledging, startAcknowledging] = useTransition();
+  const [cards, setCards] = useState<readonly IntentCard[]>([]);
+  /** Typed or edited, and the answer for it is not in yet. */
+  const [busy, setBusy] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  /** Bumped every 60 seconds while hidden, to ask again. */
+  const [reask, setReask] = useState(0);
+  /** How long a hidden box waits before it asks again: 60 seconds, or until the tenant's midnight when capped. */
+  const [reaskAfter, setReaskAfter] = useState(REASK_MS);
+  /** Values staff set by hand, by intent id and field id. Kept while the text grows. */
+  const [edits, setEdits] = useState<Edits>({});
+  /** How each of `edits` was set: by hand, by Accept or by a chip. Only by hand is a correction. */
+  const [setBy, setSetBy] = useState<Readonly<Record<string, Readonly<Record<string, FieldSetBy>>>>>({});
+  const [results, setResults] = useState<Readonly<Record<string, ConfirmResult>>>({});
+  /** Confirmed intent cards, as they were at Confirm and in the place they had. They stay until the text changes. */
+  const [settled, setSettled] = useState<Readonly<Record<string, Settled<IntentCard>>>>({});
+  /** Bumped after a confirm, to ask again with the same text. */
+  const [round, setRound] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const shownIds = useRef<readonly string[]>([]);
+  /** The last ask got no answer in 10 seconds. Cleared by the next keystroke. */
+  const [gaveUp, setGaveUp] = useState(false);
+  const cardsRegion = useRef<HTMLDivElement>(null);
+  /** Enter was pressed while an answer was pending: act on the first card when it is in. */
+  const actWhenAnswered = useRef(false);
+  const [memory] = useState(createAnswerMemory);
+  /** Measures the task for the usage events `intent.confirmed` and `intent.dismissed`. */
+  const [usage] = useState(() => createUsageTracker());
+  const topIntentId = hidden || gaveUp ? null : (cards[0]?.intentId ?? null);
+
+  // Intent cards going from some to none without a Confirm is a dismissal; so is leaving with one open.
+  useEffect(() => usage.shown(topIntentId), [usage, topIntentId]);
+  useEffect(() => {
+    const onLeave = (): void => usage.left();
+    window.addEventListener('pagehide', onLeave);
+    return () => {
+      window.removeEventListener('pagehide', onLeave);
+      onLeave();
+    };
+  }, [usage]);
+  /** The intent cards opened by a tap on their title row, on a screen where they stack. */
+  const [opened, setOpened] = useState<readonly string[]>([]);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent): void {
+      if (!isFocusShortcut(event)) return;
+      event.preventDefault();
+      input.current?.focus();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    if (!hidden) return;
+    const timer = setTimeout(() => setReask((current) => current + 1), reaskAfter);
+    return () => clearTimeout(timer);
+  }, [hidden, reask, reaskAfter]);
+
+  useEffect(() => {
+    const typed = text.trim();
+    if (typed === '' || !acknowledged) return;
+    // Typed before: `showOrAsk` has put the remembered answer on screen already. Never the text of
+    // a hidden box: an unavailable answer is not remembered, so only an ask brings the box back.
+    if (memory.recall(typed, edits) !== null) return;
+    const abort = new AbortController();
+    const giveUp = setTimeout(() => {
+      abort.abort();
+      shownIds.current = [];
+      setCards([]);
+      setBusy(false);
+      setGaveUp(true);
+    }, ASK_PAUSE_MS + ASK_GIVE_UP_MS);
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          const response = await fetch(ASK_PATH, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ text: typed, pinned: edits, shown: shownIds.current }),
+            signal: abort.signal,
+          });
+          if (response.status === NOTICE_UNACKNOWLEDGED) {
+            // The server has no acknowledgement for this user: show the notice, ask nothing.
+            clearTimeout(giveUp);
+            setAcknowledged(false);
+            setNoticeOpen(true);
+            setBusy(false);
+            return;
+          }
+          if (!response.ok) throw new Error(`ask failed with ${response.status}`);
+          // One answer, or two when typed details are read: the cards open on the first
+          // and the second replaces them. The box stays busy until the last is in.
+          let last: AskAnswer | null = null;
+          for await (const answer of readAnswers(response)) {
+            if (abort.signal.aborted) return;
+            clearTimeout(giveUp);
+            if (!answer.available) {
+              setReaskAfter(Math.max(REASK_MS, answer.reaskInMs ?? REASK_MS));
+              setHidden(true);
+              return;
+            }
+            last = answer;
+            shownIds.current = answer.cards.map((card) => card.intentId);
+            setCards(answer.cards);
+          }
+          if (abort.signal.aborted) return;
+          if (last === null) throw new Error('ask answered nothing');
+          memory.remember(typed, edits, last.cards);
+          setBusy(false);
+          // Back from hidden: a give-up while it was away is not what staff come back to.
+          setGaveUp(false);
+          setHidden(false);
+        } catch {
+          // A replaced or given-up ask is not a failure. Anything else hides the box, quietly.
+          if (abort.signal.aborted) return;
+          clearTimeout(giveUp);
+          setReaskAfter(REASK_MS);
+          setHidden(true);
+        }
+      })();
+    }, ASK_PAUSE_MS);
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(giveUp);
+      abort.abort();
+    };
+  }, [text, edits, round, reask, memory, acknowledged]);
+
+  useEffect(() => {
+    if (busy || !actWhenAnswered.current) return;
+    actWhenAnswered.current = false;
+    focusFirstCard();
+  }, [busy, cards]);
+
+  function focusFirstCard(): void {
+    cardsRegion.current?.querySelector('[role="group"]')?.querySelector<HTMLElement>(FIRST_CONTROL)?.focus();
+  }
+
+  /** Show what this text was answered with before, at once; otherwise wait for the ask. */
+  function showOrAsk(typed: string, pinned: Edits): void {
+    const remembered = memory.recall(typed, pinned);
+    if (remembered === null) {
+      setBusy(true);
+      return;
+    }
+    shownIds.current = remembered.map((card) => card.intentId);
+    setCards(remembered);
+    setBusy(false);
+  }
+
+  function onType(next: string): void {
+    setText(next);
+    usage.typed(next);
+    // New text is a new task as far as a finished one goes: its result leaves.
+    setResults({});
+    setSettled({});
+    setGaveUp(false);
+    actWhenAnswered.current = false;
+    if (!acknowledged) {
+      setNoticeOpen(true);
+      return;
+    }
+    if (next.trim() === '') {
+      // The task is dropped: the next one starts from nothing.
+      memory.forget();
+      shownIds.current = [];
+      setCards([]);
+      setEdits({});
+      setSetBy({});
+      setOpened([]);
+      setBusy(false);
+    } else {
+      showOrAsk(next.trim(), edits);
+    }
+  }
+
+  function onEdit(intentId: string, fieldId: string, value: string, by: FieldSetBy): void {
+    const next = { ...edits, [intentId]: { ...edits[intentId], [fieldId]: value } };
+    setEdits(next);
+    setSetBy((current) => ({ ...current, [intentId]: { ...current[intentId], [fieldId]: by } }));
+    setGaveUp(false);
+    showOrAsk(text.trim(), next);
+  }
+
+  function onKey(event: React.KeyboardEvent<HTMLInputElement>): void {
+    if (event.nativeEvent.isComposing) return;
+    if (isAcceptKey(event) && completion !== '') {
+      event.preventDefault();
+      onType(text + completion);
+    } else if (isActKey(event)) {
+      event.preventDefault();
+      // Enter never acts on the answer to older text: it waits for the one for this text.
+      if (busy) actWhenAnswered.current = true;
+      else focusFirstCard();
+    }
+  }
+
+  /** A tap on the completion accepts it, as Tab does, and leaves the cursor in the box. */
+  function onAcceptCompletion(): void {
+    onType(text + completion);
+    input.current?.focus();
+  }
+
+  function onResult(card: IntentCard, at: number, result: ConfirmResult): void {
+    setResults((current) => ({ ...current, [card.intentId]: result }));
+    if (!result.ok) return;
+    setSettled((current) => ({ ...current, [card.intentId]: { card, at } }));
+    // Corrected by hand: typed or chosen in the control, not taken from Accept or a chip, and not handed back.
+    const cardEdits = Object.entries(edits[card.intentId] ?? {}).map(
+      ([fieldId, value]) => [fieldId, { value, by: setBy[card.intentId]?.[fieldId] ?? 'hand' }] as const,
+    );
+    usage.confirmed(card.intentId, fieldsCorrectedByHand(Object.fromEntries(cardEdits)));
+    // What was answered before the confirm is out of date now.
+    memory.forget();
+    setRound((current) => current + 1);
+  }
+
+  function onAcknowledge(): void {
+    startAcknowledging(async () => {
+      const result = await acknowledgeIntentNotice();
+      if (!result.ok) {
+        setHidden(true);
+        return;
+      }
+      setAcknowledged(true);
+      setNoticeOpen(false);
+      // What was typed while the notice was up is asked now, and not before.
+      if (text.trim() !== '') setBusy(true);
+      input.current?.focus();
+    });
+  }
+
+  if (hidden) return null;
+
+  // A confirmed intent card keeps its place; the next answer's cards fill the others, most probable first.
+  const shown = withSettled(cards, settled);
+  const completion = completionFor(text, [...cards.map((card) => card.name), ...intents.map((intent) => intent.name)]);
+  // The first stage of the intent card: the area of the intent the completion predicts, before the answer is in.
+  const waitingArea = predictedIntent(text, intents)?.area;
+
+  return (
+    <div className="relative hidden border-b border-line bg-surface-raised md:block" aria-busy={busy}>
+      <div className="mx-auto flex h-12 max-w-shell items-center gap-3 px-6">
+        <FocusRing className="relative flex-1">
+          <Input
+            ref={input}
+            type="text"
+            aria-label="Intent box"
+            placeholder="Type what you want to do, for example: freeze sara lind 2 months injury"
+            autoComplete="off"
+            spellCheck={false}
+            value={text}
+            onChange={(event) => onType(event.target.value)}
+            onKeyDown={onKey}
+            onFocus={() => {
+              if (!acknowledged) setNoticeOpen(true);
+            }}
+          />
+          <Completion typed={text} rest={completion} onAccept={onAcceptCompletion} />
+        </FocusRing>
+        <span className="text-xs text-ink-muted" aria-hidden="true">
+          ⌘K
+        </span>
+      </div>
+
+      {noticeOpen && !acknowledged && (
+        <div className="absolute inset-x-0 top-full z-10">
+          <div className={cn('mx-auto max-w-shell px-6 pt-2', TOUCH_TARGETS)}>
+            <div role="note" aria-label="Before your first use" className="lg:w-1/2">
+              <Card title="Before your first use" floating>
+                <p>
+                  What you type in the intent box goes to {subProcessorsWithCountries()}, which read it to work out
+                  the task.
+                </p>
+                <p className="mt-2 text-ink-muted">Nothing is sent until you acknowledge this. You will not be asked again.</p>
+                <div className="mt-3 flex gap-2">
+                  <Button variant="primary" disabled={acknowledging} onClick={onAcknowledge}>
+                    I understand
+                  </Button>
+                  <Button disabled={acknowledging} onClick={() => setNoticeOpen(false)}>
+                    Not now
+                  </Button>
+                </div>
+              </Card>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {acknowledged && (shown.length > 0 || busy || gaveUp) && (
+        <div className="absolute inset-x-0 top-full z-10">
+          <div className={cn('mx-auto max-w-shell px-6 pt-2', TOUCH_TARGETS)}>
+            {gaveUp ? (
+              <div className="lg:w-1/2">
+                <Card floating>
+                  <p role="status">{GAVE_UP_TEXT}</p>
+                </Card>
+              </div>
+            ) : shown.length === 0 ? (
+              <div className="lg:w-1/2">
+                <Card title={waitingArea} floating>
+                  <div className="space-y-2">
+                    <Skeleton className="w-1/3" />
+                    <Skeleton />
+                    <Skeleton />
+                  </div>
+                </Card>
+              </div>
+            ) : (
+              <div ref={cardsRegion} role="region" aria-label="Intent cards" className="flex flex-wrap items-start gap-3">
+                {shown.map((card, index) => {
+                  // Where the cards stack, only the first is open until staff tap another's title row.
+                  const closed = index > 0 && !opened.includes(card.intentId);
+                  return (
+                    <div key={card.intentId} className={cn('w-full', index === 0 ? 'lg:w-1/2' : 'lg:w-1/4')}>
+                      {closed && (
+                        <button
+                          type="button"
+                          aria-expanded={false}
+                          className={cn(
+                            'flex w-full items-center justify-between gap-3 rounded border border-accent-line bg-surface-raised px-4 text-left shadow-overlay lg:hidden',
+                            FOCUS_RING,
+                          )}
+                          onClick={() => setOpened((current) => [...current, card.intentId])}
+                        >
+                          <span className="font-medium">{card.name}</span>
+                          <span className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{card.area}</span>
+                        </button>
+                      )}
+                      <div className={cn(closed && 'max-lg:hidden')}>
+                        <IntentCardView
+                          card={card}
+                          edits={edits[card.intentId] ?? {}}
+                          result={results[card.intentId] ?? null}
+                          settled={settled[card.intentId] !== undefined}
+                          waiting={busy}
+                          onEdit={(fieldId, value, by) => onEdit(card.intentId, fieldId, value, by)}
+                          onResult={(result) => onResult(card, index, result)}
+                          // A link in an answer opens another page: the box empties, so no card lies over it.
+                          onLeave={() => onType('')}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

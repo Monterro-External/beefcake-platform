@@ -1,0 +1,75 @@
+/**
+ * Recording the intent box's usage events: `intent.confirmed` and
+ * `intent.dismissed` in the tenant's `events` stream.
+ *
+ * The counts are measured in the browser (`src/domain/intent-usage.ts`), so
+ * nothing in the body is trusted: it must be one of the two events with whole
+ * numbers within bounds, and its intent must be one the asking role may do.
+ * Whose event it is (tenant, actor, role) comes from the scope alone.
+ *
+ * The route handler next door calls this with the session's scope and role. It
+ * is the seam the unit tests use.
+ */
+
+import { z } from 'zod';
+import * as observabilityRepo from '@/db/repositories/observability';
+import type { TenantScope } from '@/db/repositories/scope';
+import * as tenantsRepo from '@/db/repositories/tenants';
+import { MAX_USAGE_COUNT, MAX_USAGE_MS } from '@/domain/intent-usage';
+import { intentsFor } from '@/domain/intents';
+import type { Role } from '@/lib/session';
+
+const ms = z.number().int().min(0).max(MAX_USAGE_MS);
+const count = z.number().int().min(0).max(MAX_USAGE_COUNT);
+const intentId = z.string().min(1).max(100);
+
+const usageSchema = z.discriminatedUnion('event', [
+  z.object({ event: z.literal('confirmed'), intentId, msToConfirm: ms, pauses: count, fieldsCorrected: count }),
+  z.object({ event: z.literal('dismissed'), intentId, msShown: ms }),
+]);
+
+export interface UsageInput {
+  /** The role of the user whose box measured it. */
+  readonly role: Role;
+  /** What the browser sent, unparsed. */
+  readonly body: unknown;
+  readonly at: string;
+}
+
+export type UsageOutcome =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly reason: 'malformed' | 'not_for_role' | 'off' };
+
+export function recordUsage(scope: TenantScope, input: UsageInput): UsageOutcome {
+  const parsed = usageSchema.safeParse(input.body);
+  if (!parsed.success) return { ok: false, reason: 'malformed' };
+  const usage = parsed.data;
+
+  if (!intentsFor(input.role).some((intent) => intent.id === usage.intentId)) return { ok: false, reason: 'not_for_role' };
+  // Off for this tenant: no box is shown, so nothing was measured.
+  if (!tenantsRepo.getSettings(scope).flags.intent_box) return { ok: false, reason: 'off' };
+
+  if (usage.event === 'confirmed') {
+    observabilityRepo.recordEvent(scope, {
+      action: 'intent.confirmed',
+      subjectType: 'intent',
+      subjectId: usage.intentId,
+      payload: {
+        intent_id: usage.intentId,
+        ms_to_confirm: usage.msToConfirm,
+        pauses: usage.pauses,
+        fields_corrected: usage.fieldsCorrected,
+      },
+      at: input.at,
+    });
+  } else {
+    observabilityRepo.recordEvent(scope, {
+      action: 'intent.dismissed',
+      subjectType: 'intent',
+      subjectId: usage.intentId,
+      payload: { intent_id: usage.intentId, ms_shown: usage.msShown },
+      at: input.at,
+    });
+  }
+  return { ok: true };
+}
