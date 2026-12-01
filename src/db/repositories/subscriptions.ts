@@ -94,6 +94,20 @@ export function listFreezes(scope: TenantScope, subscriptionId: string): Freeze[
   );
 }
 
+/** A freeze as the domain reads it, with its id. */
+export interface FreezeRecord extends StoredFreeze {
+  readonly id: string;
+}
+
+export function toFreezeRecord(row: Freeze): FreezeRecord {
+  return { id: row.id, startsOn: row.startsOn as PlainDate, endsOn: row.endsOn as PlainDate };
+}
+
+/** A subscription's freezes as domain records, oldest first. */
+export function freezeRecords(scope: TenantScope, subscriptionId: string): FreezeRecord[] {
+  return listFreezes(scope, subscriptionId).map(toFreezeRecord);
+}
+
 export function freezesFor(
   scope: TenantScope,
   subscriptionIds: readonly string[],
@@ -113,7 +127,8 @@ export function freezesFor(
   );
   for (const row of rows) {
     const list = out.get(row.subscriptionId) ?? [];
-    list.push({ startsOn: row.startsOn as PlainDate, endsOn: row.endsOn as PlainDate });
+    const { startsOn, endsOn } = toFreezeRecord(row);
+    list.push({ startsOn, endsOn });
     out.set(row.subscriptionId, list);
   }
   return out;

@@ -4,6 +4,8 @@
  * Small on purpose. Beefcake is a tool people use for eight hours a day at a
  * front desk: dense tables, high contrast, no animation, nothing that moves
  * while you are reading it. Anything fancier than what is here needs a reason.
+ * The one exception is the intent box, whose five moves use the motion tokens
+ * in globals.css; under reduced motion those are still too.
  */
 
 import type { ReactNode } from 'react';
@@ -348,7 +350,7 @@ export function LinkButton({
   );
 }
 
-export function Input({ className, ...rest }: React.InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className, ...rest }: React.ComponentProps<'input'>) {
   return (
     <input
       className={cn(
@@ -482,6 +484,127 @@ export function Pagination({
         )}
       </div>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Intent box pieces
+// ---------------------------------------------------------------------------
+
+/**
+ * The focus ring for a single control: an accent outline on keyboard focus.
+ * Add it to the control's class names. For a box that holds the focused
+ * control, wrap the box in FocusRing instead.
+ */
+export const FOCUS_RING =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
+
+/**
+ * Rings its own box while a control inside it has keyboard focus. The control
+ * inside drops its own outline (Input and Select already do).
+ */
+export function FocusRing({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <div
+      className={cn(
+        'rounded outline-2 outline-offset-2 outline-transparent has-[:focus-visible]:outline-accent',
+        className,
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
+/**
+ * A field whose value is not known yet: a grey block the size of an Input. It
+ * pulses, the one animation in the set, and is a still grey block under reduced
+ * motion (globals.css). Give it text when there is something to say instead,
+ * such as "7 members match, type more of the name".
+ */
+export function Skeleton({ children, className }: { children?: ReactNode; className?: string }) {
+  const empty = children === undefined;
+  return (
+    <div
+      role="status"
+      aria-label={empty ? 'Working it out' : undefined}
+      className={cn(
+        'animate-skeleton-pulse rounded border border-transparent bg-line-soft px-2.5 py-1.5 text-ink-muted',
+        className,
+      )}
+    >
+      {empty ? ' ' : children}
+    </div>
+  );
+}
+
+/** One candidate value to pick, such as one of two members named Anna. */
+export function Chip({
+  children,
+  selected = false,
+  type = 'button',
+  className,
+  ...rest
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & { selected?: boolean }) {
+  return (
+    <button
+      type={type}
+      aria-pressed={selected}
+      className={cn(
+        'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap',
+        'disabled:cursor-not-allowed disabled:opacity-50',
+        selected
+          ? 'border-accent bg-accent text-on-accent'
+          : 'border-line bg-surface-raised text-ink hover:border-accent',
+        FOCUS_RING,
+        className,
+      )}
+      {...rest}
+    >
+      {children}
+    </button>
+  );
+}
+
+/**
+ * The completion: the greyed rest of the most probable intent, after what staff
+ * typed. It lies over an Input inside a `relative` wrapper, with the Input's own
+ * padding, so `rest` starts where the typed text ends. The typed text is there
+ * for its width only. Decoration: accepting it (Tab, or a tap) is the box's job.
+ * With `onAccept`, the greyed rest takes a tap below 1024 px, where a tablet has
+ * no Tab key; from 1024 px a click goes through to the Input as before.
+ */
+export function Completion({
+  typed,
+  rest,
+  onAccept,
+  className,
+}: {
+  typed: string;
+  rest: string;
+  /** Called when the greyed rest is tapped on a screen narrower than 1024 px. */
+  onAccept?: () => void;
+  className?: string;
+}) {
+  if (rest === '') return null;
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        'pointer-events-none absolute inset-0 overflow-hidden border border-transparent px-2.5 py-1.5 whitespace-pre',
+        className,
+      )}
+    >
+      <span className="invisible">{typed}</span>
+      <span
+        className={cn('text-ink-muted', onAccept !== undefined && 'max-lg:pointer-events-auto max-lg:cursor-pointer')}
+        // Keeps the cursor in the Input under it.
+        onMouseDown={onAccept === undefined ? undefined : (event) => event.preventDefault()}
+        onClick={onAccept}
+      >
+        {rest}
+      </span>
+    </span>
   );
 }
 

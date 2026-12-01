@@ -43,6 +43,9 @@ Scope: `page.tsx`, `layout.tsx` and `route.ts` under `src/app/`.
   person behind it (the signal export) builds
   `tenantScope(id, { db, actorRole: 'system' })`, like a job.
 - Show money and dates through `src/lib/format`, passing `tenant.locale`.
+- Write in a route handler only where a server action cannot be called. The one
+  case is the intent box's usage events (`src/app/(tenant)/app/intent/usage/route.ts`):
+  a beacon sent while staff leave the page cannot call a server action (ADR-0010).
 - Return route-handler errors as `NextResponse.json({ error, hint? }, { status })`
   and send files with `cache-control: no-store`. Example:
   `src/app/(tenant)/app/reports/export/[report]/route.ts`.

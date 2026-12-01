@@ -224,6 +224,21 @@ describe('the twelve tenants', () => {
     const tenants = row<{ n: number }>('select count(*) n from tenants');
     expect(explicit.length).toBeLessThan(tenants.n);
   });
+
+  it('turns the intent box on for Puls Träning only', () => {
+    // The flag is off by default: an owner turns it on. Puls Träning is the first
+    // tenant offered it, and the one the intent box is developed against.
+    const on = sql<{ name: string }>(
+      `select t.name from tenant_settings s join tenants t on t.id = s.tenant_id
+        where s.key = 'flag_intent_box' and s.value = 'true'`,
+    );
+    expect(on.map((r) => r.name)).toEqual(['Puls Träning']);
+  });
+
+  it('leaves the intent box notice for every user to acknowledge themselves', () => {
+    // The first-use notice is each staff user's own to read: the seed acknowledges it for nobody.
+    expect(sql('select id from users where intent_notice_acknowledged_at is not null')).toEqual([]);
+  });
 });
 
 describe('every row belongs to exactly one tenant', () => {

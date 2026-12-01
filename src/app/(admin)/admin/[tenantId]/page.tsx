@@ -21,6 +21,7 @@ import * as reports from '@/export/reports';
 import { clock } from '@/lib/clock';
 import { ago, amount, amountCompact, date as formatDate, humanise, instant, integer, percent, period as formatPeriod } from '@/lib/format';
 import { getSession } from '@/lib/session';
+import { hasOwnSwitch } from '@/domain/intent-opt-in';
 import { DEFAULT_SETTINGS, FEATURE_FLAGS } from '@/domain/tenant-settings';
 import { tenantSettings, tenants } from '@/db/schema';
 import { eq } from 'drizzle-orm';
@@ -143,6 +144,7 @@ export default async function AdminTenantPage({
               label: humanise(flag),
               enabled: settings.flags[flag],
               overridden: overrides.has(`flag_${flag}`),
+              ownerOnly: hasOwnSwitch(flag),
             }))}
           />
         </Card>
