@@ -1,7 +1,9 @@
 // Aspire TypeScript AppHost
 // For more information, see: https://aspire.dev
 
-import { createBuilder, type ContainerResourcePromise } from './.aspire/modules/aspire.mjs';
+import { connect } from 'node:net';
+
+import { createBuilder, HealthStatus, type ContainerResourcePromise } from './.aspire/modules/aspire.mjs';
 
 const PROJECT = 'beefcake-platform';
 
@@ -47,6 +49,45 @@ const langfusePostgres = await grouped(
         .withVolume('/var/lib/postgresql/data', volume('postgres'))
         .withEndpoint({ name: 'tcp', targetPort: 5432 }),
 );
+
+/**
+ * Postgres answers the protocol only once it accepts connections: during its
+ * first start the image runs a temporary server that listens on no TCP port.
+ * A bare TCP connect is not enough, because the AppHost's proxy accepts it
+ * before Postgres listens. So the check sends an SSLRequest and waits for the
+ * one-byte answer ('S' or 'N'), as `pg_isready` does in upstream's compose
+ * file. Without it, Langfuse can run its migrations too early and exit.
+ */
+const postgresAnswers = (host: string, port: number): Promise<boolean> =>
+    new Promise((resolve) => {
+        const socket = connect({ host, port });
+        const done = (ready: boolean): void => {
+            socket.destroy();
+            resolve(ready);
+        };
+        socket.setTimeout(2000, () => done(false));
+        socket.once('error', () => done(false));
+        socket.once('close', () => done(false));
+        socket.once('connect', () => {
+            const sslRequest = Buffer.alloc(8);
+            sslRequest.writeInt32BE(8, 0);
+            sslRequest.writeInt32BE(80877103, 4);
+            socket.write(sslRequest);
+        });
+        socket.once('data', (answer) => done(answer[0] === 0x53 || answer[0] === 0x4e));
+    });
+
+const langfusePostgresEndpoint = await langfusePostgres.getEndpoint('tcp');
+await builder.addHealthCheck('langfuse-postgres-ready', async () => {
+    if (!(await langfusePostgresEndpoint.isAllocated())) {
+        return { status: HealthStatus.Unhealthy, description: 'Postgres has no port yet.' };
+    }
+    const ready = await postgresAnswers(await langfusePostgresEndpoint.host(), await langfusePostgresEndpoint.port());
+    return ready
+        ? { status: HealthStatus.Healthy }
+        : { status: HealthStatus.Unhealthy, description: 'Postgres does not accept connections yet.' };
+});
+await langfusePostgres.withHealthCheck('langfuse-postgres-ready');
 
 const langfuseClickhouse = await grouped(
     builder
