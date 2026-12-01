@@ -18,7 +18,7 @@ Delete this file before the PR is merged.
 | 106 | Outcome on the Langfuse trace | — | merged |
 | 108 | One file per catalogue entry, view map | — | merged |
 | 118 | "AI features" standard | — | merged |
-| 103 | Latency and cost per ask | 102 | in progress |
+| 103 | Latency and cost per ask | 102 | merged |
 | 104 | Phrase set to 120 per language | 102 | in progress |
 | 109 | Signposts and Something else | 102, 108 | in progress |
 | 110 | Ask in two steps | 108 | in progress |
@@ -26,7 +26,7 @@ Delete this file before the PR is merged.
 | 116 | "Wrong?" | 106 | in progress |
 | 111 | Calibration, held-out phrases | 102, 104 | todo |
 | 112 | View map: one Open link | 109, 110 | todo |
-| 114 | Candidate model version | 103 | todo |
+| 114 | Candidate model version | 103 | in progress |
 | 117 | Missed asks on the trace | 106, 112 | todo |
 | 107 | Weekly reading, real use into phrase set | 104, 106 | todo |
 | 113 | Description template, measured | 109, 111 | todo |
@@ -45,9 +45,12 @@ AS-1..AS-12: not yet written.
 - 102 merged. Its test commit 4cf7195 was corrected in 49cc7f9, before any code: a Wilson rounding slip (12/12 low end 75.8%, not 75.7%) and a BCPLA-99 dataset-item test not yet moved to the new phrase shape. Disclose in the report.
 - 106 merged. Decision for 116: "Wrong?" writes the event intent.dismissed and the single outcome score `reported` on the trace (one outcome per trace; never dismissed then reported).
 - 115 merged. Workflow `.github/workflows/intent-measurement.yml`; secrets Per must add: TYPESAFE_API_KEY, GRUNDEN_API_KEY, LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, LANGFUSE_BASE_URL (a Langfuse reachable from GitHub). Drop = at least one regression in a language.
+- 103 merged. Test commit 9873ab8 corrected in 9b310d3 before code (the harness asked a scripted engine that reports no tokens). Existing test tests/unit/intents.test.ts now expects the fake's `tokens: 50`, as the ticket requires. Disclose both.
 - Fake measurement: `npm run intent:measure -- --fake` (no keys).
 
 ## Open questions
+
+- 103: model prices are placeholders (0.20 / 0.30 USD per million tokens, marked *). Real prices for jev-1.14.0 and deepseek-v4.1-flash-1017? Separate input/output rates?
 
 - 115: which hosted Langfuse for the weekly run (or keep it --no-langfuse)? Should missing the bar alone (no must-pass failure, no regression) open the issue? Today it does not.
 
