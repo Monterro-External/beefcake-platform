@@ -16,6 +16,7 @@
  */
 
 import type { PlainDate } from './dates';
+import type { SpeedAndCost } from './intent-speed-cost';
 import type { FieldState, IntentCard, IntentRole } from './intents';
 
 /** The phrase kinds of the glossary ("Measuring the intent engine"). */
@@ -435,6 +436,8 @@ export interface Comparison {
 export interface PreviousMeasurement {
   readonly file: string;
   readonly results: readonly PhraseAsk[];
+  /** Its speed and cost (BCPLA-103), to show beside the new figures. Missing in measurements made before. */
+  readonly speed?: readonly SpeedAndCost[];
 }
 
 /** Phrases are matched by language and text, so reordering the phrase set changes nothing. */

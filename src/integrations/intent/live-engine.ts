@@ -14,6 +14,8 @@
  * a pull request with a fresh run of the phrase set, never a setting.
  */
 
+import type { ModelVersions } from '@/domain/intent-evals';
+import type { ModelPrice, ModelPrices } from '@/domain/intent-speed-cost';
 import type { DecisionAnswer, DecisionQuestion } from '@/domain/intents';
 import type {
   DecideOutcome,
@@ -29,6 +31,27 @@ export const JEV_ENDPOINT = 'https://api.typesafe.ai/v1/systemone';
 export const JEV_MODEL = 'jev-1.14.0';
 export const GRUNDEN_ENDPOINT = 'https://api.grunden.ai/v1/chat/completions';
 export const GRUNDEN_MODEL = 'deepseek-v4.1-flash-1017';
+
+/**
+ * What each pinned version costs per million of the tokens its vendor reports
+ * (Jev: input tokens; Grunden: total tokens), for the measurement's cost per
+ * 1,000 asks (BCPLA-103). Like the versions, no environment overrides them.
+ *
+ * PLACEHOLDERS: neither vendor's price is in the repo or the ticket. These are
+ * round guesses, marked `placeholder`, and the summary says so. Replace each
+ * with the vendor's price for its version and set `placeholder: false`.
+ * `fake` is the fake engine's version, priced so a run against it shows a cost.
+ */
+export const INTENT_MODEL_PRICES: Readonly<Record<string, ModelPrice>> = {
+  [JEV_MODEL]: { currency: 'USD', perMillionTokens: 0.2, placeholder: true },
+  [GRUNDEN_MODEL]: { currency: 'USD', perMillionTokens: 0.3, placeholder: true },
+  fake: { currency: 'USD', perMillionTokens: 1, placeholder: true },
+};
+
+/** The price of each model's version, null for a version with no price here. */
+export function intentModelPrices(versions: ModelVersions): ModelPrices {
+  return { decide: INTENT_MODEL_PRICES[versions.decide] ?? null, read: INTENT_MODEL_PRICES[versions.read] ?? null };
+}
 
 /** Past this a model counts as not answering: the intent card has given up by then. */
 export const INTENT_MODEL_TIMEOUT_MS = 10_000;

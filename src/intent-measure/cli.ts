@@ -28,7 +28,14 @@ import { adminScope, tenantScope } from '@/db/repositories/scope';
 import * as tenantsRepo from '@/db/repositories/tenants';
 import { type PlainDate, assertPlainDate } from '@/domain/dates';
 import { type ModelVersions, type Phrase, type PreviousMeasurement, INTENT_BAR, resultFileName } from '@/domain/intent-evals';
-import { type IntentEngine, type IntentEnv, createFakeIntentEngine, createLiveIntentEngine, liveIntentKeys } from '@/integrations';
+import {
+  type IntentEngine,
+  type IntentEnv,
+  createFakeIntentEngine,
+  createLiveIntentEngine,
+  intentModelPrices,
+  liveIntentKeys,
+} from '@/integrations';
 import { seededToday } from '@/export/signals';
 import { measuredAsk } from './ask';
 import { measureLog } from './log';
@@ -61,7 +68,9 @@ requests and a few dozen generative-model requests. Commit the result file and
 quote its summary in the pull request.
 
 Each measurement is compared with the latest result in the results folder:
-regressions, new unstable phrases and phrases added. It exits non-zero when a
+regressions, new unstable phrases and phrases added, and each model's p50 and
+p95 time and cost per 1,000 asks beside the last one's (INTENT_MODEL_PRICES in
+src/integrations/intent/live-engine.ts; reported, not held to a bar). It exits non-zero when a
 language misses the bar or a must-pass phrase is wrong in any run, and names
 the phrase.
 `;
@@ -160,7 +169,7 @@ export const DEFAULT_DEPS: CliDeps = {
  */
 export function latestMeasurement(dir: string): PreviousMeasurement | null {
   if (!existsSync(dir)) return null;
-  let latest: { readonly day: string; readonly file: string; readonly results: PreviousMeasurement['results'] } | null = null;
+  let latest: (PreviousMeasurement & { readonly day: string }) | null = null;
   for (const file of readdirSync(dir).filter((name) => name.endsWith('.json')).sort()) {
     let parsed: unknown;
     try {
@@ -169,11 +178,20 @@ export function latestMeasurement(dir: string): PreviousMeasurement | null {
       continue;
     }
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) continue;
-    const { day, results } = parsed as { day?: unknown; results?: unknown };
+    const { day, results, speed } = parsed as { day?: unknown; results?: unknown; speed?: unknown };
     if (typeof day !== 'string' || !Array.isArray(results)) continue;
-    if (latest === null || day >= latest.day) latest = { day, file, results: results as PreviousMeasurement['results'] };
+    if (latest === null || day >= latest.day) {
+      latest = {
+        day,
+        file,
+        results: results as PreviousMeasurement['results'],
+        ...(Array.isArray(speed) ? { speed: speed as NonNullable<PreviousMeasurement['speed']> } : {}),
+      };
+    }
   }
-  return latest === null ? null : { file: latest.file, results: latest.results };
+  if (latest === null) return null;
+  const { day: _day, ...previous } = latest;
+  return previous;
 }
 
 /** 0 when every language meets the bar and every must-pass phrase is right, 2 when not, 1 when nothing was measured. */
@@ -234,6 +252,7 @@ export async function main(argv: readonly string[], deps: CliDeps = DEFAULT_DEPS
     label: args.label,
     pause: deps.pause,
     previous,
+    prices: intentModelPrices(versions),
     onProgress: (done, total) => deps.stdout(`\r${done}/${total}`),
   });
 
