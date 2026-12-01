@@ -62,6 +62,23 @@ measurement after the change. Close the issue once it is merged: the next
 committed result is what the weekly run compares with, and the next alert opens
 a new issue.
 
+## Rewrite the descriptions or move the cut-off
+
+The summary's "Calibration and the cut-off" section reads tuning phrases only;
+"Held-out phrases" gives one number per language and lists no phrase (BCPLA-111,
+ADR-0011). Decide from tuning phrases, then accept on held-out ones:
+
+- Errors piled on one pair of intents (the misses name the same two intents):
+  rewrite those descriptions to the template, with "Not this task: …".
+- Right picks at low probability (the reliability table's low bins are mostly
+  right), or errors spread evenly over intents: move the cut-off. The summary
+  names the lowest cut-off that keeps wrong cards at or under 2% with every
+  must-pass phrase right on tuning phrases, and whether held-out phrases accept
+  it (`chooseCutOff()` in `src/domain/intent-calibration.ts`).
+- Never both in one pull request: a rewrite and a cut-off change are measured
+  apart. Never tune on a held-out phrase, and never move a phrase between
+  tuning and held-out to make a change pass.
+
 ## When the workflow itself fails
 
 The job fails only when nothing was measured (the measurement exits 1, such as
