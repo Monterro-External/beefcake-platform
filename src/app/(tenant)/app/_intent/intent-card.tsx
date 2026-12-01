@@ -80,6 +80,12 @@ export function IntentCardView({
           {card.name}
         </h3>
 
+        {card.personalDataNotice !== null && (
+          <p role="note" className="mb-3 text-xs text-ink-muted">
+            {card.personalDataNotice}
+          </p>
+        )}
+
         <div className="space-y-2">
           {card.fields.filter((field) => field.more !== true).map(row)}
         </div>

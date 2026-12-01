@@ -119,6 +119,7 @@ function card(over: Partial<IntentCard>): IntentCard {
     fields: [],
     consequence: null,
     comparison: null,
+    personalDataNotice: null,
     refusal: null,
     confirm: null,
     answer: null,

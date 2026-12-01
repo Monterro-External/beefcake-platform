@@ -255,6 +255,7 @@ describe('the ask for Change a setting', () => {
       refusal: 'Must be between 0 and 180.',
       consequence: null,
       comparison: null,
+      personalDataNotice: null,
       confirm: null,
     });
   });

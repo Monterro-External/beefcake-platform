@@ -13,6 +13,8 @@
  *  - any other yes/no (the on-topic check) is yes when the text shares a word
  *    with the question; the on-topic check also when it shares one with the
  *    name of an intent ("find", "show", "freeze");
+ *  - "does the text hold personal data" is yes when it holds an email, a phone
+ *    number, a card id, or a word of a looked-up member's name (a member option);
  *  - "does the text give the date" is yes only when a date stands in the text
  *    (`2026-12-15`, `15 december`), as `datesTyped()` reads it;
  *  - typed details are read only where they stand literally in the text: an
@@ -25,7 +27,17 @@
  */
 
 import { z } from 'zod';
-import { type DecisionAnswer, type DecisionQuestion, INTENT_QUESTION, ON_TOPIC_QUESTION } from '@/domain/intents';
+import {
+  type DecisionAnswer,
+  type DecisionQuestion,
+  INTENT_QUESTION,
+  MEMBER_OPTION_CRITERIA,
+  ON_TOPIC_QUESTION,
+  PERSONAL_DATA_QUESTION,
+  lookupIdentifiers,
+  lookupWords,
+  wordsMatching,
+} from '@/domain/intents';
 import { holdsTypedDate } from '@/domain/typed-dates';
 import type {
   DecideOutcome,
@@ -167,6 +179,9 @@ function answerFromWords(
       probabilities: Object.fromEntries(scores.map(({ label }, i) => [label, (weights[i] as number) / total])),
     };
   }
+  if (name === PERSONAL_DATA_QUESTION) {
+    return { type: 'yes_no', probability: holdsPersonalData(questions, typedText) ? YES : NO };
+  }
   const paired = name.endsWith('.mentioned') ? questions[name.slice(0, -'.mentioned'.length)] : undefined;
   // Whether the text gives a date: only when a date stands in it, read as `datesTyped()` reads it.
   if (paired === undefined && name.endsWith('.mentioned') && /\bdate\b/i.test(question.instructions)) {
@@ -178,6 +193,21 @@ function answerFromWords(
       : overlap(typed, question.instructions) > 0 ||
         (name === ON_TOPIC_QUESTION && namesAnIntent(questions[INTENT_QUESTION], typed));
   return { type: 'yes_no', probability: mentioned ? YES : NO };
+}
+
+/** An email, a phone number or a card id typed, or a word of a member the lookup offered. */
+function holdsPersonalData(questions: DecideRequest['questions'], text: string): boolean {
+  const { emails, phones, cardIds } = lookupIdentifiers(text);
+  if (emails.length + phones.length + cardIds.length > 0) return true;
+  const words = lookupWords(text);
+  return Object.values(questions).some(
+    (question) =>
+      question.type === 'choice' &&
+      Object.entries(question.options).some(
+        // A member option is "Name, Site, joined Year": the name is before the first comma.
+        ([label, criteria]) => criteria === MEMBER_OPTION_CRITERIA && wordsMatching(label.split(',')[0] ?? '', words) > 0,
+      ),
+  );
 }
 
 /**

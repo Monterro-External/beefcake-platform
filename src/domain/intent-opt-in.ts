@@ -31,6 +31,11 @@ export function subProcessorsWithCountries(): string {
   return INTENT_SUB_PROCESSORS.map((vendor) => `${vendor.name} ${vendor.located}`).join(' and ');
 }
 
+/** The intent card's notice when the typed text holds personal data (user story 33). */
+export const PERSONAL_DATA_NOTICE = `The text you typed contains personal data and goes to ${INTENT_SUB_PROCESSORS.map(
+  (vendor) => `${vendor.name} (${vendor.country})`,
+).join(' and ')}.`;
+
 export function subProcessorNames(): string[] {
   return INTENT_SUB_PROCESSORS.map((vendor) => vendor.name);
 }

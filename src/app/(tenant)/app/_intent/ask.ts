@@ -26,6 +26,7 @@ import * as tenantsRepo from '@/db/repositories/tenants';
 import type { PlainDate, Timezone } from '@/domain/dates';
 import { msUntilNextLocalDay } from '@/domain/intent-limits';
 import type { LookedUp } from '@/domain/intent-log';
+import { PERSONAL_DATA_NOTICE } from '@/domain/intent-opt-in';
 import {
   type AskAnswer,
   type FieldChoices,
@@ -37,6 +38,7 @@ import {
   buildQuestions,
   buildStatedQuestions,
   filledValues,
+  holdsPersonalData,
   intentsFor,
   rankIntents,
   typedDetailsToRead,
@@ -119,6 +121,7 @@ export async function askIntents(
 
   const tenant = tenantsRepo.requireTenant(scope);
   const ranked = rankIntents(intents, answer.answers, input.shown);
+  const personalDataNotice = holdsPersonalData(answer.answers) ? PERSONAL_DATA_NOTICE : null;
   type Ranked = (typeof ranked)[number];
   /** One intent card. The typed details, as far as they are read, belong to the first card. */
   const cardWith = (typed: TypedReadings) => ({ intent, probability }: Ranked, index: number): IntentCard => {
@@ -161,6 +164,7 @@ export async function askIntents(
       refusal: preview?.ok === false ? preview.refusal : null,
       confirm: carriesOut?.confirm ?? null,
       answer: preview?.ok === true && 'answer' in preview ? preview.answer : null,
+      personalDataNotice,
     };
   };
   const unread: AskAnswer = { available: true, cards: ranked.map(cardWith({})) };

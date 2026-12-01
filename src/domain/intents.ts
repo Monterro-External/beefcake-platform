@@ -54,6 +54,8 @@ export const INTENT_THRESHOLDS = {
   onTopic: 0.5,
   /** "The text mentions this field." */
   mentioned: 0.5,
+  /** "The text holds personal data": every intent card then carries the notice. */
+  personalData: 0.5,
 } as const;
 
 export const MAX_INTENT_CARDS = 3;
@@ -495,6 +497,8 @@ export type DecisionAnswers = Readonly<Record<string, DecisionAnswer>>;
 /** The question names. Tests script the fake engine by these. */
 export const INTENT_QUESTION = 'intent';
 export const ON_TOPIC_QUESTION = 'on_topic';
+/** Whether the typed text holds personal data, for the per-card notice (user story 33). */
+export const PERSONAL_DATA_QUESTION = 'personal_data';
 
 export function fieldQuestion(intentId: string, fieldId: string): string {
   return `${intentId}.${fieldId}`;
@@ -515,6 +519,12 @@ export function statedQuestion(intentId: string, fieldId: string): string {
  */
 const ON_TOPIC_INSTRUCTIONS =
   'Is the text asking for a task in a gym’s staff system: a member, a subscription, a freeze, a class, a booking, a payment, door access, a report, or a setting (notice period, payment retries, freeze limits, access grace)?';
+
+const PERSONAL_DATA_INSTRUCTIONS =
+  'Does the text hold personal data about a person: a name, an email address, a phone number or an access card id?';
+
+/** What every member option is offered with: the text names this member. */
+export const MEMBER_OPTION_CRITERIA = 'The text names this member.';
 
 /**
  * A member offered to the decision model: name, home site name and the year
@@ -580,7 +590,7 @@ function questionOptions(
   switch (field.kind) {
     case 'member':
       return Object.fromEntries(
-        [...memberOptionLabels(candidates).keys()].map((label) => [label, 'The text names this member.']),
+        [...memberOptionLabels(candidates).keys()].map((label) => [label, MEMBER_OPTION_CRITERIA]),
       );
     case 'choice':
       return Object.fromEntries(choiceOptions(field, choices).map((option) => [option.label, option.criteria]));
@@ -606,8 +616,8 @@ function choiceOptions(field: ChoiceField, choices: FieldChoices): readonly Fiel
 
 /**
  * Every question for one pause in typing, in one request: which intent, the
- * separate on-topic check, and per field of each intent one choice and one
- * "did the text mention it".
+ * separate on-topic check, the personal-data question, and per field of each
+ * intent one choice and one "did the text mention it".
  *
  * `catalogue` is every intent the model chooses among, which may be more than
  * the `intents` an intent card can be built for: a task the role may not do
@@ -627,6 +637,7 @@ export function buildQuestions(
       options: Object.fromEntries(catalogue.map((intent) => [intent.name, intent.when])),
     },
     [ON_TOPIC_QUESTION]: { type: 'yes_no', instructions: ON_TOPIC_INSTRUCTIONS },
+    [PERSONAL_DATA_QUESTION]: { type: 'yes_no', instructions: PERSONAL_DATA_INSTRUCTIONS },
   };
   for (const intent of intents) {
     for (const field of intent.fields) {
@@ -663,6 +674,11 @@ function yesProbability(answers: DecisionAnswers, name: string): number {
 function choiceProbabilities(answers: DecisionAnswers, name: string): Readonly<Record<string, number>> {
   const answer = answers[name];
   return answer?.type === 'choice' ? answer.probabilities : {};
+}
+
+/** The text holds personal data, by the decision model's answer: every intent card then says so. */
+export function holdsPersonalData(answers: DecisionAnswers): boolean {
+  return yesProbability(answers, PERSONAL_DATA_QUESTION) >= INTENT_THRESHOLDS.personalData;
 }
 
 export interface RankedIntent<I extends IntentDescription = IntentDescription> {
@@ -912,6 +928,8 @@ export interface IntentCard {
   readonly confirm: ConfirmArguments | null;
   /** What a know intent card answers, once its required fields are filled. */
   readonly answer: CardAnswer | null;
+  /** Said on the intent card when the typed text holds personal data, else null. */
+  readonly personalDataNotice: string | null;
 }
 
 /** What one ask returns. Unavailable hides the intent box; it is never an error on screen. */

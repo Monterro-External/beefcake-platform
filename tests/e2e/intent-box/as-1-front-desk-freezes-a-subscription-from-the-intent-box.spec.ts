@@ -88,6 +88,10 @@ test.describe('Intent box on the tenant surface', { tag: ['@acceptance', '@inten
       await expect(card.getByText('months', { exact: true })).toBeVisible();
       await expect(card.getByLabel('Reason').locator('option:checked')).toHaveText('Injury');
       await expect(card.getByLabel('Start date')).toHaveValue(today);
+      // The text names a member, so the card says where personal data goes (user story 33).
+      await expect(card.getByRole('note')).toHaveText(
+        'The text you typed contains personal data and goes to TypeSafe (United States) and Grunden (Sweden).',
+      );
     });
 
     await test.step('And the card states from which day to which day the subscription is frozen', async () => {
