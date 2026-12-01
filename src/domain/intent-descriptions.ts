@@ -81,6 +81,10 @@ export function entryOfPhrase(phrase: Phrase): string | null {
   }
 }
 
+export function viewOfPhrase(_phrase: Phrase): string | null {
+  throw new Error('not implemented');
+}
+
 /** The quoted words per language of a "Staff may write" sentence. */
 function staffWords(sentence: string): Map<string, string[]> {
   const words = new Map<string, string[]>();
@@ -100,6 +104,7 @@ function staffWords(sentence: string): Map<string, string[]> {
 export function descriptionProblems(
   entries: readonly CatalogueEntry[],
   phrases: readonly Phrase[],
+  _entryOf: (phrase: Phrase) => string | null = entryOfPhrase,
 ): DescriptionProblem[] {
   const names = new Set(entries.map((entry) => entry.name));
   return entries.flatMap((entry) => {

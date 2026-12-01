@@ -10,13 +10,14 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { INTENT_CATALOGUE } from '@/domain/intent-catalogue';
+import { INTENT_CATALOGUE, VIEW_MAP } from '@/domain/intent-catalogue';
 import {
   type ConfusableAsk,
   confusedPairs,
   descriptionProblems,
   descriptionSentences,
   entryOfPhrase,
+  viewOfPhrase,
 } from '@/domain/intent-descriptions';
 import type { Phrase } from '@/domain/intent-evals';
 import { measurementSummary, runMeasurement } from '@/intent-measure/run';
@@ -139,6 +140,36 @@ describe('a catalogue description', () => {
   });
 });
 
+describe('the view a phrase is for', () => {
+  it('is the view a view phrase asks for, as written, even one that needs an id', () => {
+    expect(viewOfPhrase(phrase({ kind: 'view', expect: null, view: 'payment-run' }))).toBe('payment-run');
+  });
+
+  it('is none for every other phrase kind', () => {
+    expect(viewOfPhrase(phrase({ kind: 'full' }))).toBeNull();
+    expect(viewOfPhrase(phrase({ kind: 'no-intent', expect: null, signpost: 'book-class' }))).toBeNull();
+  });
+});
+
+describe('a view description', () => {
+  it('takes its staff words from the tuning phrases of its own view', () => {
+    const view = {
+      id: 'reports',
+      name: 'Reports',
+      description: 'Reports on the gym. Reading them changes nothing. Staff may write: sv "rapporterna"; no "rapportene"; fi "raportit"; da "rapporterne"; en "reports", "settings".',
+    };
+    const phrases = [
+      ...(['sv', 'no', 'fi', 'da', 'en'] as const).map((lang) =>
+        phrase({ lang, kind: 'view', expect: null, view: 'reports', text: { sv: 'visa rapporterna', no: 'vis rapportene', fi: 'näytä raportit', da: 'vis rapporterne', en: 'show the reports' }[lang] }),
+      ),
+      phrase({ lang: 'en', kind: 'view', expect: null, view: 'settings', text: 'open settings' }),
+    ];
+    expect(descriptionProblems([view], phrases, viewOfPhrase)).toEqual([
+      expect.objectContaining({ entry: 'reports', kind: 'not-from-tuning', detail: expect.stringContaining('settings') }),
+    ]);
+  });
+});
+
 describe('the entry a phrase is for', () => {
   it('is the expected intent of a full, unusual or half-typed phrase', () => {
     expect(entryOfPhrase(phrase({ kind: 'unusual', expect: 'end-freeze' }))).toBe('end-freeze');
@@ -163,6 +194,10 @@ describe('the entry a phrase is for', () => {
 describe('the descriptions of the intent catalogue', () => {
   it('every one follows the template, with staff words from the phrase set’s tuning phrases', () => {
     expect(descriptionProblems(INTENT_CATALOGUE, PHRASES)).toEqual([]);
+  });
+
+  it('of the view map follow it too, with staff words from the tuning view phrases for each view', () => {
+    expect(descriptionProblems(VIEW_MAP, PHRASES, viewOfPhrase)).toEqual([]);
   });
 });
 
