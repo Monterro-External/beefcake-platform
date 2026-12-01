@@ -24,12 +24,12 @@ Delete this file before the PR is merged.
 | 110 | Ask in two steps | 108 | merged |
 | 115 | Weekly scheduled live measurement | 102 | merged |
 | 116 | "Wrong?" | 106 | merged |
-| 111 | Calibration, held-out phrases | 102, 104 | in progress |
+| 111 | Calibration, held-out phrases | 102, 104 | merged |
 | 112 | View map: one Open link | 109, 110 | in progress |
 | 114 | Candidate model version | 103 | merged |
 | 117 | Missed asks on the trace | 106, 112 | todo |
 | 107 | Weekly reading, real use into phrase set | 104, 106 | merged |
-| 113 | Description template, measured | 109, 111 | todo |
+| 113 | Description template, measured | 109, 111 | in progress |
 | 119 | Cut-offs from the measurement | 112, 113 | todo |
 
 ## Scenarios
@@ -52,9 +52,12 @@ AS-1..AS-12: not yet written.
 - 114 merged: `intent:measure -- --candidate decide=<v>|read=<v>`, compared with the last committed pinned measurement.
 - 109 merged: signposts give-notice/book-class/who-has-not-paid + Something else; answer carries `signpost`, no render yet (112). `--without-something-else` for the keep/drop comparison.
 - 107 merged: `npm run intent:reading -- setup|queue|drafts|add|note`, runbook docs/runbooks/intent-box-weekly-reading.md. Langfuse reading client unverified against a real Langfuse.
+- 111 merged: chooseCutOff() in src/domain/intent-calibration.ts (tuning picks, held-out accepts; AC20 wrong cards of all asks).
 - Fake measurement: `npm run intent:measure -- --fake` (no keys).
 
 ## Open questions
+
+- 111: wrong must-pass phrases are still named on stderr (and in 115's issue) even when held-out. Hide held-out names there too?
 
 - 107: run `npm run intent:reading -- setup` twice against the AppHost's Langfuse (:3300) to confirm the API paths (AC2). CSM role in Langfuse: Viewer may not add scores; Member in that project?
 - Latent: the 102 test "names every must-pass phrase that was wrong" reads the real phrases.json and will break on the first real-use phrase that expects a card.
