@@ -32,6 +32,9 @@ fast typist would wait behind answers to text that is already gone.
   answer but the newest and aborts the request it replaces. The server passes
   the request's abort signal on to the vendor. Confirming a task is a server
   action in `src/app/actions/`, like any other write.
+- The one write in a route handler: `intent.confirmed` and `intent.dismissed`
+  go to `POST /app/intent/usage` as a beacon, because a beacon sent while staff
+  leave the page cannot call a server action.
 - An ask whose first intent card has a typed detail answers twice on the one
   request, one JSON line each: the intent cards from the decision model at
   once, then the same cards with the typed details read and checked. Every
