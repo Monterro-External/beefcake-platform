@@ -14,7 +14,7 @@
  * passed in.
  */
 
-import { CATALOGUE_INTENTS, NO_CARD_ENTRIES, VIEW_MAP } from './intent-catalogue';
+import { CATALOGUE_INTENTS, NO_CARD_ENTRIES, VIEW_MAP, listViewOf } from './intent-catalogue';
 import type {
   CatalogueEntry,
   ChoiceField,
@@ -228,6 +228,10 @@ const ON_TOPIC_INSTRUCTIONS =
 const PERSONAL_DATA_INSTRUCTIONS =
   'Does the text hold personal data about a person: a name, an email address, a phone number or an access card id?';
 
+const VIEW_INSTRUCTIONS = 'Which page of the gym’s staff system would staff open for what the text asks?';
+
+const NO_VIEW_DESCRIPTION = 'The text asks for none of these pages, or for something no page shows.';
+
 /** What every member option is offered with: the text names this member. */
 export const MEMBER_OPTION_CRITERIA = 'The text names this member.';
 
@@ -331,12 +335,15 @@ function choiceOptions(field: ChoiceField, choices: FieldChoices): readonly Fiel
  * ask passes the whole intent catalogue (`INTENT_CATALOGUE`): the intents, the
  * signposts and Something else last, by name and description (BCPLA-109).
  *
- * The view question (the view map, BCPLA-112) belongs here too, as a question
- * of its own beside the intent question, never as more options in it.
+ * The view question (the view map, BCPLA-112) is asked when `views` are
+ * given, as a question of its own beside the intent question, never as more
+ * options in it: the views by name and description, and No page last. The ask
+ * passes the whole view map; a caller reading a pause as it was before the
+ * view map passes none.
  */
 export function buildChooseQuestions(
   catalogue: readonly CatalogueEntry[],
-  _views: readonly ViewEntry[] = [],
+  views: readonly ViewEntry[] = [],
 ): DecisionQuestions {
   return {
     [INTENT_QUESTION]: {
@@ -344,6 +351,18 @@ export function buildChooseQuestions(
       instructions: 'Which task is the text asking for?',
       options: Object.fromEntries(catalogue.map((entry) => [entry.name, entry.description])),
     },
+    ...(views.length === 0
+      ? {}
+      : {
+          [VIEW_QUESTION]: {
+            type: 'choice',
+            instructions: VIEW_INSTRUCTIONS,
+            options: {
+              ...Object.fromEntries(views.map((view) => [view.name, view.description])),
+              [NO_VIEW]: NO_VIEW_DESCRIPTION,
+            },
+          } satisfies DecisionQuestion,
+        }),
     [ON_TOPIC_QUESTION]: { type: 'yes_no', instructions: ON_TOPIC_INSTRUCTIONS },
     [PERSONAL_DATA_QUESTION]: { type: 'yes_no', instructions: PERSONAL_DATA_INSTRUCTIONS },
   };
@@ -490,18 +509,69 @@ export interface ViewLink {
   readonly href: string;
 }
 
+/**
+ * The one view to offer a view link to, or null. Only when no intent card
+ * opens after an on-topic yes: a winning signpost points to its own view;
+ * otherwise the view question's top view, at `appear` or above and above No
+ * page. A view that needs an id (one member, one class, one payment run) is
+ * linked to its list view, which is all a link without an id can open. Never
+ * for an ask the role is not allowed to do (an intent the role may not do ranks
+ * first, at `appear` or above), and never to a view the role may not open, as
+ * the nav decides (`mayOpen`).
+ *
+ * `intents` are the role's (`intentsFor(role)`); `shown` the intent cards on
+ * screen, which stay down to `stay`.
+ */
 export function rankViews<I extends IntentDescription>(
-  _intents: readonly I[],
-  _answers: DecisionAnswers,
-  _mayOpen: (permission: ViewPermission) => boolean,
-  _shown: readonly string[] = [],
-  _views: readonly ViewEntry[] = VIEW_MAP,
+  intents: readonly I[],
+  answers: DecisionAnswers,
+  mayOpen: (permission: ViewPermission) => boolean,
+  shown: readonly string[] = [],
+  views: readonly ViewEntry[] = VIEW_MAP,
 ): ViewEntry | null {
-  throw new Error('not implemented');
+  if (yesProbability(answers, ON_TOPIC_QUESTION) < INTENT_THRESHOLDS.onTopic) return null;
+  if (rankIntents(intents, answers, shown).length > 0) return null;
+  if (notAllowed(intents, answers)) return null;
+  const signpost = chosenSignpost(answers);
+  const signpostView = signpost === null ? undefined : NO_CARD_ENTRIES.find((entry) => entry.id === signpost);
+  const chosen =
+    signpostView !== undefined && 'view' in signpostView
+      ? views.find((view) => view.id === signpostView.view)
+      : topView(answers, views);
+  const view = chosen === undefined ? undefined : listViewOf(chosen, views);
+  if (view === undefined) return null;
+  return view.permission === null || mayOpen(view.permission) ? view : null;
 }
 
-export function viewLink(_view: ViewEntry, _search: string): ViewLink {
-  throw new Error('not implemented');
+/** An intent the role may not do ranks first in the intent question, at `appear` or above. */
+function notAllowed(intents: readonly IntentDescription[], answers: DecisionAnswers): boolean {
+  const probabilities = choiceProbabilities(answers, INTENT_QUESTION);
+  const [top] = Object.entries(probabilities).sort(([, a], [, b]) => b - a);
+  if (top === undefined || top[1] < INTENT_THRESHOLDS.appear) return false;
+  const [name] = top;
+  return CATALOGUE_INTENTS.some((intent) => intent.name === name) && !intents.some((intent) => intent.name === name);
+}
+
+/** The view question's first view, at `appear` or above and above No page: a tie goes to No page. */
+function topView(answers: DecisionAnswers, views: readonly ViewEntry[]): ViewEntry | undefined {
+  const probabilities = choiceProbabilities(answers, VIEW_QUESTION);
+  let best: { readonly view: ViewEntry; readonly probability: number } | undefined;
+  for (const view of views) {
+    const probability = probabilities[view.name] ?? 0;
+    if (best === undefined || probability > best.probability) best = { view, probability };
+  }
+  if (best === undefined || best.probability < INTENT_THRESHOLDS.appear) return undefined;
+  return best.probability > (probabilities[NO_VIEW] ?? 0) ? best.view : undefined;
+}
+
+/**
+ * The link to a view. A view that is searched for members (Members) opens
+ * searched for `search`, the words the member lookup matched, as Find a
+ * member's "Show all in Members" does, and unsearched when they are empty.
+ */
+export function viewLink(view: ViewEntry, search: string): ViewLink {
+  const query = view.memberSearch !== undefined && search !== '' ? `?${new URLSearchParams({ [view.memberSearch]: search }).toString()}` : '';
+  return { viewId: view.id, name: view.name, area: view.area, href: `${view.path}${query}` };
 }
 
 export type FieldReading =

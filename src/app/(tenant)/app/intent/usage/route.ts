@@ -57,13 +57,13 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json(
       {
         error: 'Malformed usage event',
-        hint: 'Send { event: "confirmed", intentId, msToConfirm, pauses, fieldsCorrected } or { event: "dismissed", intentId, msShown } as JSON, with whole numbers.',
+        hint: 'Send { event: "confirmed", intentId, msToConfirm, pauses, fieldsCorrected } or { event: "dismissed", intentId, msShown } as JSON, with whole numbers; or { event: "view-reported", viewId, traceId }.',
       },
       { status: 400, headers: NO_STORE },
     );
   }
   return NextResponse.json(
-    { error: outcome.reason === 'off' ? 'The intent box is off for this tenant' : 'No such intent for this role' },
+    { error: outcome.reason === 'off' ? 'The intent box is off for this tenant' : 'No such intent or view for this role' },
     { status: 403, headers: NO_STORE },
   );
 }

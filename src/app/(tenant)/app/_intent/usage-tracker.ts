@@ -14,7 +14,8 @@
  * answer had one, so the server can put the outcome on that trace (BCPLA-106).
  * Wrong? sends the one outcome of its trace (BCPLA-116): no later event names a
  * reported trace, so `reported` is never replaced by what staff do next with
- * the same answer.
+ * the same answer. Wrong? on a view link sends only that outcome, with no
+ * usage event (BCPLA-112).
  *
  * Like the box's memory, it lives and dies with the box.
  */
@@ -35,6 +36,14 @@ const USAGE_PATH = '/app/intent/usage';
 /** A usage event as the box sends it: with the trace id of the ask whose intent card it was, when there is one. */
 export type SentUsage = UsageEvent & { readonly traceId?: string };
 
+/** Wrong? on a view link (BCPLA-112): no usage event, only the outcome `reported` on its ask's trace. */
+export interface ViewReported {
+  readonly event: 'view-reported';
+  readonly viewId: string;
+  readonly traceId: string;
+}
+
+
 export interface UsageTracker {
   /** A keystroke in the box left this text in it. */
   typed(text: string): void;
@@ -53,7 +62,7 @@ export interface UsageTracker {
   left(): void;
 }
 
-function sendUsage(event: SentUsage): void {
+function sendUsage(event: SentUsage | ViewReported): void {
   const body = JSON.stringify(event);
   try {
     if (navigator.sendBeacon(USAGE_PATH, new Blob([body], { type: 'application/json' }))) return;
@@ -68,6 +77,11 @@ function sendUsage(event: SentUsage): void {
   }).catch(() => undefined);
 }
 
+/**
+ * `send` is typed for usage events, which is all most callers (and tests of
+ * intent cards) ever hand it; Wrong? on a view link hands it a `ViewReported`
+ * too, which the default sender posts like any other.
+ */
 export function createUsageTracker(
   send: (event: SentUsage) => void = sendUsage,
   now: () => number = () => performance.now(),
@@ -80,9 +94,9 @@ export function createUsageTracker(
   const traced = (event: UsageEvent, traceId: string | undefined): SentUsage =>
     traceId === undefined || reportedTraces.has(traceId) ? event : { ...event, traceId };
   /** A failed send is dropped: it never keeps an intent card open. */
-  function trySend(event: SentUsage): void {
+  function trySend(event: SentUsage | ViewReported): void {
     try {
-      send(event);
+      (send as (event: SentUsage | ViewReported) => void)(event);
     } catch {
       // Dropped.
     }
@@ -110,8 +124,11 @@ export function createUsageTracker(
       closing(reported(usage, intentId, now()));
       if (trace !== undefined) reportedTraces.add(trace);
     },
-    reportedView() {
-      throw new Error('not implemented');
+    reportedView(viewId, traceId) {
+      // Without a trace there is nothing to score, and a view link has no event.
+      if (traceId === undefined || reportedTraces.has(traceId)) return;
+      reportedTraces.add(traceId);
+      trySend({ event: 'view-reported', viewId, traceId });
     },
     left: () => closing(left(usage, now())),
   };

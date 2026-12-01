@@ -444,6 +444,7 @@ member's language, so a few words change there and nowhere else:
 | Subscription | membership | subscription |
 | Site | gym | site |
 | Access event | visit | check-in when granted, denied when refused |
+| View link | n/a | *Open* plus the view's name as the nav shows it: *Open Payments*, *Open Classes* |
 | Reported (an outcome) | n/a | *Wrong?* on the text button at the foot of an intent card or view link; *Thanks, we'll look at it.* under the intent box after it |
 
 An access event is never called an *event* on screen: an Event is a row in

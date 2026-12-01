@@ -4,7 +4,9 @@
  * In order (ADR-0010, ADR-0011): count the ask against the tenant's daily cap,
  * look the typed words up in the tenant's own members, and ask the decision
  * model in two steps. Step 1, choose: the on-topic check, the personal-data
- * question and the intent catalogue by name and description. Step 2, fill: the
+ * question, the intent catalogue by name and description, and the view
+ * question (the view map). When no intent card opens, the answer carries at
+ * most one view link (`rankViews()`). Step 2, fill: the
  * field questions of the intent cards shown, at most three. The fields of the
  * cards shown on the last pause go in the same request as step 1, so while the
  * cards stay the same a pause is one request. Only a new winner waits for step
@@ -33,7 +35,7 @@ import type { TenantScope } from '@/db/repositories/scope';
 import * as subscriptionsRepo from '@/db/repositories/subscriptions';
 import * as tenantsRepo from '@/db/repositories/tenants';
 import type { PlainDate, Timezone } from '@/domain/dates';
-import { INTENT_CATALOGUE } from '@/domain/intent-catalogue';
+import { INTENT_CATALOGUE, VIEW_MAP, type ViewPermission } from '@/domain/intent-catalogue';
 import { msUntilNextLocalDay } from '@/domain/intent-limits';
 import type { LookedUp } from '@/domain/intent-log';
 import { PERSONAL_DATA_NOTICE } from '@/domain/intent-opt-in';
@@ -54,12 +56,14 @@ import {
   holdsPersonalData,
   intentsFor,
   rankIntents,
+  rankViews,
   shownIntents,
   typedDetailsToRead,
   typedReadings,
+  viewLink,
 } from '@/domain/intents';
 import type { IntentEngineFailure, Integrations } from '@/integrations';
-import type { Role } from '@/lib/session';
+import { PERMISSIONS, type Role } from '@/lib/session';
 import { type AskCounts, countsWithinCap, processAskCounts } from './ask-cap';
 import { recordEngineOutage } from './engine-outage';
 import { INTENT_PREVIEWS } from './previews';
@@ -143,7 +147,7 @@ export async function askIntents(
     {
       text,
       questions: {
-        ...buildChooseQuestions(input.catalogue ?? INTENT_CATALOGUE),
+        ...buildChooseQuestions(input.catalogue ?? INTENT_CATALOGUE, VIEW_MAP),
         ...buildFillQuestions(fillWithChoice, lookup.candidates, choices),
       },
     },
@@ -153,9 +157,18 @@ export async function askIntents(
 
   const tenant = tenantsRepo.requireTenant(scope);
   const ranked = rankIntents(intents, chosen.answers, input.shown);
-  // A signpost or Something else ranked first: no intent card opens (BCPLA-112 offers its view link).
-  const signpost = chosenSignpost(chosen.answers);
-  if (signpost !== null) return { available: true, cards: [], signpost };
+  // No intent card opens: at most one view link, to a winning signpost's view or the view
+  // question's top view, if the role may open it (BCPLA-112).
+  if (ranked.length === 0) {
+    const signpost = chosenSignpost(chosen.answers);
+    const view = rankViews(intents, chosen.answers, mayOpenAs(input.role), input.shown);
+    return {
+      available: true,
+      cards: [],
+      ...(signpost === null ? {} : { signpost }),
+      ...(view === null ? {} : { view: viewLink(view, lookup.search) }),
+    };
+  }
   const personalDataNotice = holdsPersonalData(chosen.answers) ? PERSONAL_DATA_NOTICE : null;
   type Ranked = (typeof ranked)[number];
   /** One intent card. The typed details, as far as they are read, belong to the first card. */
@@ -253,6 +266,11 @@ function engineFailed(scope: TenantScope, failure: IntentEngineFailure, now: Dat
   if (failure.reason === 'aborted') return { aborted: true };
   if (now !== undefined) recordEngineOutage(scope, failure, now);
   return { available: false };
+}
+
+/** Whether a role may open a page that checks this permission, as the nav decides. */
+function mayOpenAs(role: Role): (permission: ViewPermission) => boolean {
+  return (permission) => (PERMISSIONS[permission] as readonly Role[]).includes(role);
 }
 
 /** The tenant's sites and active plans: the allowed values of those fields on every ask. */

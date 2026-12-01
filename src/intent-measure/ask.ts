@@ -54,7 +54,7 @@ export function measuredAsk(options: MeasuredAskOptions): MeasuredAsk {
     }
     return {
       ok: true,
-      answer: answerOf(outcome.cards, outcome.signpost ?? null),
+      answer: answerOf(outcome.cards, outcome.signpost ?? null, outcome.view?.viewId ?? null),
       cards: outcome.cards.map((card) => ({
         intentId: card.intentId,
         probability: card.probability,
