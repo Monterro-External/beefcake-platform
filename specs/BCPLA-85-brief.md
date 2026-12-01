@@ -350,7 +350,7 @@ Feature: Intent box on the tenant surface
 | AC2 | AS-21, AS-22 | the acceptance event, and the switch hidden for `key_account` tenants: unit |
 | AC3 | AS-23 | nothing sent before acknowledgement: unit on the ask route |
 | AC4 | AS-1, AS-17, AS-18, AS-19 | appear and stay thresholds, the on-topic check, at most three cards: unit (seam 1) |
-| AC5 | AS-3, AS-4, AS-5, AS-6 | field state thresholds, at most 3 chips: unit |
+| AC5 | AS-1, AS-3, AS-4, AS-5, AS-6 | field state thresholds, at most 3 chips: unit |
 | AC6 | AS-9 | both checks for a typed detail, a value not in the text stays a suggestion: unit |
 | AC7 | AS-1, AS-2 | the freeze preview over a month end and in a leap year, each refusal: unit |
 | AC8 | AS-8 | ending a finished freeze is refused: unit |
