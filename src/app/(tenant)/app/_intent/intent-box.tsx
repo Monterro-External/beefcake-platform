@@ -43,7 +43,7 @@ import { cn } from '@/lib/cn';
 import { createAnswerMemory } from './answer-memory';
 import { readAnswers } from './answer-stream';
 import { type Settled, withSettled } from './settled';
-import { completionFor } from './completion';
+import { completionFor, predictedIntent } from './completion';
 import type { ConfirmResult } from './confirm';
 import { IntentCardView } from './intent-card';
 import { isAcceptKey, isActKey, isFocusShortcut } from './keys';
@@ -75,11 +75,11 @@ type Edits = Readonly<Record<string, Readonly<Record<string, string>>>>;
 const NOTICE_UNACKNOWLEDGED = 409;
 
 export function IntentBox({
-  intentNames = [],
+  intents = [],
   noticeAcknowledged,
 }: {
-  /** The names of the intents this user's role may do, for the completion. */
-  intentNames?: readonly string[];
+  /** The intents this user's role may do, by name and area: the completion, and the waiting card's area. */
+  intents?: readonly { readonly name: string; readonly area: string }[];
   /** Whether this staff user has acknowledged the first-use notice. Until then nothing is asked. */
   noticeAcknowledged: boolean;
 }) {
@@ -324,7 +324,9 @@ export function IntentBox({
 
   // A confirmed intent card keeps its place; the next answer's cards fill the others, most probable first.
   const shown = withSettled(cards, settled);
-  const completion = completionFor(text, [...cards.map((card) => card.name), ...intentNames]);
+  const completion = completionFor(text, [...cards.map((card) => card.name), ...intents.map((intent) => intent.name)]);
+  // The first stage of the intent card: the area of the intent the completion predicts, before the answer is in.
+  const waitingArea = predictedIntent(text, intents)?.area;
 
   return (
     <div className="relative hidden border-b border-line bg-surface-raised md:block" aria-busy={busy}>
@@ -386,7 +388,7 @@ export function IntentBox({
               </div>
             ) : shown.length === 0 ? (
               <div className="lg:w-1/2">
-                <Card>
+                <Card title={waitingArea}>
                   <div className="space-y-2">
                     <Skeleton className="w-1/3" />
                     <Skeleton />

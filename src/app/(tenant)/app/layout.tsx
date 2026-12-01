@@ -60,7 +60,7 @@ export default async function TenantLayout({ children }: { children: ReactNode }
       belowHeader={
         showsIntentBox(session) ? (
           <IntentBox
-            intentNames={intentsFor(session.user.role).map((intent) => intent.name)}
+            intents={intentsFor(session.user.role).map(({ name, area }) => ({ name, area }))}
             noticeAcknowledged={hasAcknowledgedIntentNotice(session.user.intentNoticeAcknowledgedAt)}
           />
         ) : null

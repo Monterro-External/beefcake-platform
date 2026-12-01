@@ -16,3 +16,14 @@ export function completionFor(typed: string, names: readonly string[]): string {
   const name = names.find((candidate) => candidate.toLowerCase().startsWith(start));
   return name === undefined ? '' : name.slice(typed.length);
 }
+
+/**
+ * The intent the completion predicts: the first whose name the typed text
+ * starts, ignoring case, or that is typed in full. Its area is the first stage
+ * of the intent card, shown while the intent engine has not answered yet.
+ */
+export function predictedIntent<I extends { readonly name: string }>(typed: string, intents: readonly I[]): I | null {
+  if (typed === '') return null;
+  const start = typed.toLowerCase();
+  return intents.find((intent) => intent.name.toLowerCase().startsWith(start)) ?? null;
+}

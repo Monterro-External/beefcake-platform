@@ -79,4 +79,21 @@ test.describe('Typing in the intent box', { tag: ['@intent-box'] }, () => {
 
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
+
+  test('while the answer is on its way the card shows the predicted area over skeleton rows', { tag: '@edge' }, async ({
+    page,
+    context,
+    intentBox: arrange,
+  }) => {
+    arrange.flag('Puls Träning', true);
+    await arrange.fake({ slowMs: 3_000 });
+    // Change a setting is the owner's.
+    await openAs(page, context, 'owner', 'Puls Träning');
+
+    await intentBox(page).fill('change a sett');
+    // Before any answer: the area of the intent the completion predicts, and skeleton rows.
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+    await expect(page.getByRole('status', { name: 'Working it out' }).first()).toBeVisible();
+    await expect(intentCard(page, 'Change a setting')).toHaveCount(0);
+  });
 });
