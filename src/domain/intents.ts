@@ -439,6 +439,11 @@ function choiceProbabilities(answers: DecisionAnswers, name: string): Readonly<R
   return answer?.type === 'choice' ? answer.probabilities : {};
 }
 
+/** The on-topic check said yes: the text is a task on the tenant surface. */
+export function isOnTopic(answers: DecisionAnswers): boolean {
+  return yesProbability(answers, ON_TOPIC_QUESTION) >= INTENT_THRESHOLDS.onTopic;
+}
+
 /** The text holds personal data, by the decision model's answer: every intent card then says so. */
 export function holdsPersonalData(answers: DecisionAnswers): boolean {
   return yesProbability(answers, PERSONAL_DATA_QUESTION) >= INTENT_THRESHOLDS.personalData;

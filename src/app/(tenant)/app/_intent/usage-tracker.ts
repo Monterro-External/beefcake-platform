@@ -15,7 +15,8 @@
  * Wrong? sends the one outcome of its trace (BCPLA-116): no later event names a
  * reported trace, so `reported` is never replaced by what staff do next with
  * the same answer. Wrong? on a view link sends only that outcome, with no
- * usage event (BCPLA-112).
+ * usage event (BCPLA-112). A missed ask sends only its trace and the view
+ * opened by hand (BCPLA-117).
  *
  * Like the box's memory, it lives and dies with the box.
  */
@@ -36,9 +37,12 @@ const USAGE_PATH = '/app/intent/usage';
 /** A usage event as the box sends it: with the trace id of the ask whose intent card it was, when there is one. */
 export type SentUsage = UsageEvent & { readonly traceId?: string };
 
-/** Wrong? on a view link (BCPLA-112): no usage event, only the outcome `reported` on its ask's trace. */
+/**
+ * Wrong? on a view link (BCPLA-112), or a missed ask (BCPLA-117): no usage
+ * event, only a score on its ask's trace (`reported`, or `missed` with the view).
+ */
 export interface ViewReported {
-  readonly event: 'view-reported';
+  readonly event: 'view-reported' | 'missed';
   readonly viewId: string;
   readonly traceId: string;
 }
@@ -132,8 +136,8 @@ export function createUsageTracker(
       reportedTraces.add(traceId);
       trySend({ event: 'view-reported', viewId, traceId });
     },
-    missed() {
-      throw new Error('not implemented');
+    missed(viewId, traceId) {
+      trySend({ event: 'missed', viewId, traceId });
     },
     left: () => closing(left(usage, now())),
   };
