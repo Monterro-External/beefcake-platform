@@ -25,9 +25,9 @@ Delete this file before the PR is merged.
 | 115 | Weekly scheduled live measurement | 102 | merged |
 | 116 | "Wrong?" | 106 | merged |
 | 111 | Calibration, held-out phrases | 102, 104 | merged |
-| 112 | View map: one Open link | 109, 110 | in progress |
+| 112 | View map: one Open link | 109, 110 | merged |
 | 114 | Candidate model version | 103 | merged |
-| 117 | Missed asks on the trace | 106, 112 | todo |
+| 117 | Missed asks on the trace | 106, 112 | in progress |
 | 107 | Weekly reading, real use into phrase set | 104, 106 | merged |
 | 113 | Description template, measured | 109, 111 | in progress |
 | 119 | Cut-offs from the measurement | 112, 113 | todo |
@@ -53,6 +53,7 @@ AS-1..AS-12: not yet written.
 - 109 merged: signposts give-notice/book-class/who-has-not-paid + Something else; answer carries `signpost`, no render yet (112). `--without-something-else` for the keep/drop comparison.
 - 107 merged: `npm run intent:reading -- setup|queue|drafts|add|note`, runbook docs/runbooks/intent-box-weekly-reading.md. Langfuse reading client unverified against a real Langfuse.
 - 111 merged: chooseCutOff() in src/domain/intent-calibration.ts (tuning picks, held-out accepts; AC20 wrong cards of all asks).
+- 112 merged: view link (region "View link", link "Open <view>", Wrong?). Script the fake: signpost `decide: { on_topic: 0.95, intent: { 'Book a class': 0.8 } }`; view `decide: { on_topic: 0.95, intent: { 'Something else': 0.8 }, view: { Payments: 0.8 } }`; no view `view: { 'No page': 0.8 }`. Edited existing tests intent-two-steps and intent-signposts for the view question, and after merging 111 its own summary test uses a tuning phrase (111 hides held-out names). Disclose.
 - Fake measurement: `npm run intent:measure -- --fake` (no keys).
 
 ## Open questions
