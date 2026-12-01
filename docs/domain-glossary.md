@@ -271,6 +271,9 @@ are a public contract. Add a new action rather than repurposing an old one.
 
 **Error** is a row in `errors`: something went wrong, with a module and usually a
 tenant attached, so support can answer "is it just us" without a log search.
+An error with no tenant is a **platform error**. **Recorded history** starts at
+the fleet's first error: before it nothing was recorded, which is not the same as
+no errors, and a tenant with no errors after it genuinely had none.
 
 **Outbox** is every notification we would have sent. In development and CI
 nothing leaves the machine; the fake email and SMS gateways write here, and the

@@ -7,7 +7,7 @@ Tags go on Gherkin scenarios and, with the same spelling, on Playwright tests:
 | Tag | Kind | Meaning |
 |---|---|---|
 | `@BCPLA-<n>` | Spec | The BCPLA Spec issue that holds the scenario's Gherkin. Find every test for one change. |
-| `@registration`, `@booking`, `@membership`, `@payments`, `@access` | Area | One feature, named from `docs/domain-glossary.md`. Add a new area here first. |
+| `@registration`, `@booking`, `@membership`, `@payments`, `@access`, `@signals` | Area | One feature, named from `docs/domain-glossary.md`. Add a new area here first. |
 | `@happy` | Type | The behaviour works as intended. |
 | `@edge` | Type | A limit, an empty value, a duplicate, a date or time-zone boundary. |
 | `@error` | Type | What the user sees when it goes wrong. |
