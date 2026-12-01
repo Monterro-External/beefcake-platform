@@ -81,8 +81,8 @@ single most common upsell.
 **Subscription** is a member on a plan. The `status` column holds the **stored
 status**, what someone asked for: `pending`, `active`, `cancelling`, `cancelled`.
 Say stored status, never *intent*: an intent is a task typed in the intent box.
-Whether a
-subscription is **frozen** is a fact about the `freezes` table, and whether it has
+The type `SubscriptionIntent` keeps the old word until a coming Spec renames it
+`StoredStatus`. Whether a subscription is **frozen** is a fact about the `freezes` table, and whether it has
 **ended** is a fact about `ends_on` and today's date. Both are computed, never
 stored. `effectiveStatus()` in `src/domain/subscriptions.ts` is the function that
 combines them, and it is what the UI shows. A stored `cancelling` records that
