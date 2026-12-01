@@ -9,11 +9,12 @@
 
 import { setNumericSetting } from '@/app/actions/settings';
 import { type ActionResult, freezeSubscription } from '@/app/actions/subscriptions';
-import type { ConfirmArguments, IntentId } from '@/domain/intents';
+import type { ConfirmArguments, ConfirmedIntentId } from '@/domain/intents';
 
 export type ConfirmFunction = (args: ConfirmArguments) => Promise<ActionResult>;
 
-export const INTENT_CONFIRMS: Readonly<Record<IntentId, ConfirmFunction>> = {
+/** One entry per do and change intent. A know intent has no Confirm, so none here. */
+export const INTENT_CONFIRMS: Readonly<Record<ConfirmedIntentId, ConfirmFunction>> = {
   'freeze-subscription': (args) =>
     freezeSubscription(String(args.subscriptionId), String(args.startsOn), Number(args.months), String(args.reason)),
   'change-setting': (args) => setNumericSetting(String(args.key), String(args.value)),

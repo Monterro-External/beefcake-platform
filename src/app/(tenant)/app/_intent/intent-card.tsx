@@ -16,9 +16,10 @@
 import { type ReactNode, useTransition } from 'react';
 import type { ActionResult } from '@/app/actions/subscriptions';
 import { Button, Callout, Card, Field, Input, Select, Skeleton } from '@/components/ui';
-import type { CardField, IntentCard } from '@/domain/intents';
+import type { CardField, IntentCard, IntentId } from '@/domain/intents';
 import { cn } from '@/lib/cn';
-import { INTENT_CONFIRMS } from './confirm';
+import { AnswerView } from './answer';
+import { type ConfirmFunction, INTENT_CONFIRMS } from './confirm';
 import { FieldCaption, FieldStateFrame } from './field-states';
 
 export function IntentCardView({
@@ -28,6 +29,7 @@ export function IntentCardView({
   settled,
   onEdit,
   onResult,
+  onLeave,
 }: {
   card: IntentCard;
   /** Values staff set by hand on this intent card, as typed, by field id. */
@@ -38,15 +40,19 @@ export function IntentCardView({
   settled: boolean;
   onEdit: (fieldId: string, value: string) => void;
   onResult: (result: ActionResult) => void;
+  /** Staff followed a link in the intent card's answer to another page. */
+  onLeave: () => void;
 }) {
   const [pending, startTransition] = useTransition();
   const headingId = `intent-${card.intentId}`;
 
   function confirm(): void {
     const args = card.confirm;
-    if (args === null) return;
+    // A know intent has no entry: its intent card has no Confirm to press.
+    const run = (INTENT_CONFIRMS as Partial<Record<IntentId, ConfirmFunction>>)[card.intentId];
+    if (args === null || run === undefined) return;
     startTransition(async () => {
-      onResult(await INTENT_CONFIRMS[card.intentId](args));
+      onResult(await run(args));
     });
   }
 
@@ -68,6 +74,8 @@ export function IntentCardView({
             />
           ))}
         </div>
+
+        {card.answer !== null && <AnswerView answer={card.answer} onLeave={onLeave} />}
 
         {card.comparison !== null && !settled && (
           <p className="mt-3">

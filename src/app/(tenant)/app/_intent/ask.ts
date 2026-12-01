@@ -103,9 +103,17 @@ export async function askIntents(
       values === null
         ? null
         : INTENT_PREVIEWS[intent.id](
-            { scope, settings, today: input.today, locale: tenant.locale as Locale, tenantName: tenant.name },
+            {
+              scope,
+              settings,
+              today: input.today,
+              locale: tenant.locale as Locale,
+              tenantName: tenant.name,
+              search: lookup.search,
+            },
             values,
           );
+    const carriesOut = preview?.ok === true && 'confirm' in preview ? preview : null;
     return {
       intentId: intent.id,
       name: intent.name,
@@ -113,10 +121,11 @@ export async function askIntents(
       kind: intent.kind,
       probability,
       fields,
-      consequence: preview?.ok === true ? preview.consequence : null,
-      comparison: preview?.ok === true ? (preview.comparison ?? null) : null,
+      consequence: carriesOut?.consequence ?? null,
+      comparison: carriesOut?.comparison ?? null,
       refusal: preview?.ok === false ? preview.refusal : null,
-      confirm: preview?.ok === true ? preview.confirm : null,
+      confirm: carriesOut?.confirm ?? null,
+      answer: preview?.ok === true && 'answer' in preview ? preview.answer : null,
     };
   });
   return { available: true, cards };

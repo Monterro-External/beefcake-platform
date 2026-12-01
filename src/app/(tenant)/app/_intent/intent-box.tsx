@@ -341,6 +341,8 @@ export function IntentBox({
                       settled={settled[card.intentId] !== undefined}
                       onEdit={(fieldId, value) => onEdit(card.intentId, fieldId, value)}
                       onResult={(result) => onResult(card, result)}
+                      // A link in an answer opens another page: the box empties, so no card lies over it.
+                      onLeave={() => onType('')}
                     />
                   </div>
                 ))}
