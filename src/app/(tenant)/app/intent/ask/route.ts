@@ -5,6 +5,10 @@
  * keeps only the newest answer and aborts the request it replaces, which server
  * actions cannot do. The request's abort signal is passed on to the vendor.
  *
+ * An ask that reads typed details answers twice, one JSON line each: the intent
+ * cards as the decision model's answer gives them, at once, and then the cards
+ * with the details read (`answer-stream.ts`). Every other ask is one JSON body.
+ *
  * Whose members are looked up comes from the session alone. Nothing is saved
  * here: confirming an intent card is the page's own server action.
  */
@@ -12,12 +16,13 @@
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { isIntentRole } from '@/domain/intents';
+import { type AskAnswer, isIntentRole } from '@/domain/intents';
 import { createIntegrations } from '@/integrations';
 import { timezoneForCountry } from '@/jobs/runner';
 import { clock } from '@/lib/clock';
 import { getSession, tenantScopeFor } from '@/lib/session';
-import { askIntents } from '../../_intent/ask';
+import { ANSWER_STREAM_TYPE, answerLine } from '../../_intent/answer-stream';
+import { type AskOutcome, askIntents } from '../../_intent/ask';
 import { FAKE_SCRIPT_COOKIE, fakeScriptFrom } from '../../_intent/fake-script';
 
 export const dynamic = 'force-dynamic';
@@ -47,7 +52,11 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   const jar = await cookies();
-  const outcome = await askIntents(
+  let open: (answer: AskAnswer) => void = () => undefined;
+  const opened = new Promise<{ readonly opened: AskAnswer }>((resolve) => {
+    open = (answer) => resolve({ opened: answer });
+  });
+  const asking = askIntents(
     tenantScopeFor(session),
     {
       text: body.data.text,
@@ -57,11 +66,34 @@ export async function POST(request: Request): Promise<NextResponse> {
       pinned: body.data.pinned,
       shown: body.data.shown,
       signal: request.signal,
+      onOpen: (answer) => open(answer),
     },
     createIntegrations({ salt: 'beefcake', intentScript: fakeScriptFrom(jar.get(FAKE_SCRIPT_COOKIE)?.value) }),
   );
 
+  const first = await Promise.race([asking.then((outcome) => ({ outcome })), opened]);
+  if ('opened' in first) return answeredTwice(first.opened, asking);
+
   // Replaced by a newer ask: the client is no longer listening.
-  if ('aborted' in outcome) return new NextResponse(null, { status: 499, headers: NO_STORE });
-  return NextResponse.json(outcome, { headers: NO_STORE });
+  if ('aborted' in first.outcome) return new NextResponse(null, { status: 499, headers: NO_STORE });
+  return NextResponse.json(first.outcome, { headers: NO_STORE });
+}
+
+/** The intent cards now, and the answer with the typed details read when the ask is done. */
+function answeredTwice(opened: AskAnswer, asking: Promise<AskOutcome>): NextResponse {
+  const encoder = new TextEncoder();
+  const lines = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      controller.enqueue(encoder.encode(answerLine(opened)));
+      try {
+        const outcome = await asking;
+        // Replaced by a newer ask: nobody reads the rest.
+        if (!('aborted' in outcome)) controller.enqueue(encoder.encode(answerLine(outcome)));
+        controller.close();
+      } catch (error) {
+        controller.error(error);
+      }
+    },
+  });
+  return new NextResponse(lines, { headers: { ...NO_STORE, 'content-type': ANSWER_STREAM_TYPE } });
 }

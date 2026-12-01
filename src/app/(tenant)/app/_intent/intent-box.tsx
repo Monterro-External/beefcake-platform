@@ -20,12 +20,13 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import type { ActionResult } from '@/app/actions/subscriptions';
 import { Card, Completion, FocusRing, Input, Skeleton } from '@/components/ui';
 import type { AskAnswer, IntentCard } from '@/domain/intents';
 import { cn } from '@/lib/cn';
 import { createAnswerMemory } from './answer-memory';
+import { readAnswers } from './answer-stream';
 import { completionFor } from './completion';
+import type { ConfirmResult } from './confirm';
 import { IntentCardView } from './intent-card';
 import { isAcceptKey, isActKey, isFocusShortcut } from './keys';
 
@@ -55,7 +56,7 @@ export function IntentBox({
   const [hidden, setHidden] = useState(false);
   /** Values staff set by hand, by intent id and field id. Kept while the text grows. */
   const [edits, setEdits] = useState<Edits>({});
-  const [results, setResults] = useState<Readonly<Record<string, ActionResult>>>({});
+  const [results, setResults] = useState<Readonly<Record<string, ConfirmResult>>>({});
   /** Confirmed intent cards, as they were at Confirm. They stay until the text changes. */
   const [settled, setSettled] = useState<Readonly<Record<string, IntentCard>>>({});
   /** Bumped after a confirm, to ask again with the same text. */
@@ -102,16 +103,23 @@ export function IntentBox({
             signal: abort.signal,
           });
           if (!response.ok) throw new Error(`ask failed with ${response.status}`);
-          const answer = (await response.json()) as AskAnswer;
-          if (abort.signal.aborted) return;
-          clearTimeout(giveUp);
-          if (!answer.available) {
-            setHidden(true);
-            return;
+          // One answer, or two when typed details are read: the cards open on the first
+          // and the second replaces them. The box stays busy until the last is in.
+          let last: AskAnswer | null = null;
+          for await (const answer of readAnswers(response)) {
+            if (abort.signal.aborted) return;
+            clearTimeout(giveUp);
+            if (!answer.available) {
+              setHidden(true);
+              return;
+            }
+            last = answer;
+            shownIds.current = answer.cards.map((card) => card.intentId);
+            setCards(answer.cards);
           }
-          memory.remember(typed, edits, answer.cards);
-          shownIds.current = answer.cards.map((card) => card.intentId);
-          setCards(answer.cards);
+          if (abort.signal.aborted) return;
+          if (last === null) throw new Error('ask answered nothing');
+          memory.remember(typed, edits, last.cards);
           setBusy(false);
         } catch {
           // A replaced ask is not a failure. Anything else hides the box, quietly.
@@ -187,7 +195,7 @@ export function IntentBox({
     }
   }
 
-  function onResult(card: IntentCard, result: ActionResult): void {
+  function onResult(card: IntentCard, result: ConfirmResult): void {
     setResults((current) => ({ ...current, [card.intentId]: result }));
     if (!result.ok) return;
     setSettled((current) => ({ ...current, [card.intentId]: card }));

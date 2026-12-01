@@ -6,6 +6,13 @@
  * most three intent cards, each with a state per field and, once its required
  * fields are filled, its consequence or refusal from the intent's preview.
  *
+ * Only when the first intent card has a typed-detail field (a name, an email)
+ * there is a third step: the generative model copies the typed details out of
+ * the text, and the decision model is asked whether the text states each value
+ * read out. The cards are handed to `onOpen` before that step, so the intent
+ * card opens on the decision model's answer and does not wait. A failure of the
+ * generative model only leaves the typed details empty.
+ *
  * The route handler next door calls this with the session's scope and role. It
  * is the seam the unit tests use, with a seeded database and the fake engine.
  * Only the vendor call is awaited; the lookups are synchronous.
@@ -13,18 +20,24 @@
 
 import * as membersRepo from '@/db/repositories/members';
 import type { TenantScope } from '@/db/repositories/scope';
+import * as subscriptionsRepo from '@/db/repositories/subscriptions';
 import * as tenantsRepo from '@/db/repositories/tenants';
 import type { PlainDate } from '@/domain/dates';
 import {
   type AskAnswer,
+  type FieldChoices,
   INTENTS,
   type IntentCard,
   type MemberCandidate,
+  type TypedReadings,
   buildFields,
   buildQuestions,
+  buildStatedQuestions,
   filledValues,
   intentsFor,
   rankIntents,
+  typedDetailsToRead,
+  typedReadings,
 } from '@/domain/intents';
 import type { Integrations } from '@/integrations';
 import type { Locale } from '@/lib/format';
@@ -47,6 +60,12 @@ export interface AskInput {
   readonly shown?: readonly string[];
   /** The request's abort signal, passed on to the vendor. */
   readonly signal?: AbortSignal;
+  /**
+   * Called with the intent cards as the decision model's answer gives them,
+   * when typed details are still to be read: the intent card opens on this and
+   * the answer the ask returns replaces it. Not called when nothing is read.
+   */
+  readonly onOpen?: (answer: AskAnswer) => void;
 }
 
 /** `aborted` when a newer ask replaced this one: not an answer, and not a failure. */
@@ -68,16 +87,20 @@ export async function askIntents(
   if (text === '' || intents.length === 0) return NO_CARDS;
 
   const lookup = membersRepo.lookUpMembers(scope, text);
+  const choices = tenantChoices(scope);
   const answer = await integrations.intent.decide(
     // The model chooses among every intent, so a task this role may not do is read as that task
     // and gets no intent card, instead of the nearest task the role may do.
-    { text, questions: buildQuestions(intents, lookup.candidates, INTENTS) },
+    { text, questions: buildQuestions(intents, lookup.candidates, INTENTS, choices) },
     input.signal,
   );
   if (!answer.ok) return answer.reason === 'aborted' ? { aborted: true } : { available: false };
 
   const tenant = tenantsRepo.requireTenant(scope);
-  const cards = rankIntents(intents, answer.answers, input.shown).map(({ intent, probability }): IntentCard => {
+  const ranked = rankIntents(intents, answer.answers, input.shown);
+  type Ranked = (typeof ranked)[number];
+  /** One intent card. The typed details, as far as they are read, belong to the first card. */
+  const cardWith = (typed: TypedReadings) => ({ intent, probability }: Ranked, index: number): IntentCard => {
     const pinned = input.pinned?.[intent.id] ?? {};
     const fields = buildFields(intent, answer.answers, {
       today: input.today,
@@ -86,6 +109,8 @@ export async function askIntents(
       tooManyMembers: lookup.candidates.length === 0 && lookup.total > 0 ? lookup.total : null,
       pinned,
       pinnedMembers: pinnedMembers(scope, intent.fields, pinned),
+      choices,
+      typed: index === 0 ? typed : {},
     });
     const values = filledValues(fields);
     const preview =
@@ -107,8 +132,40 @@ export async function askIntents(
       refusal: preview?.ok === false ? preview.refusal : null,
       confirm: preview?.ok === true ? preview.confirm : null,
     };
-  });
-  return { available: true, cards };
+  };
+  const unread: AskAnswer = { available: true, cards: ranked.map(cardWith({})) };
+
+  // Step 3, for the first intent card only, and only for details staff have not typed in by hand.
+  const [first] = ranked;
+  const details = first === undefined ? {} : typedDetailsToRead(first.intent, input.pinned?.[first.intent.id]);
+  if (first === undefined || Object.keys(details).length === 0) return unread;
+  input.onOpen?.(unread);
+
+  const read = await integrations.intent.read({ text, details }, input.signal);
+  if (!read.ok) return read.reason === 'aborted' ? { aborted: true } : unread;
+  const questions = buildStatedQuestions(first.intent, read.values);
+  if (Object.keys(questions).length === 0) return unread;
+
+  // A value nobody checked is not shown: the typed details stay empty for staff to fill in.
+  const check = await integrations.intent.decide({ text, questions }, input.signal);
+  if (!check.ok) return check.reason === 'aborted' ? { aborted: true } : unread;
+  return { available: true, cards: ranked.map(cardWith(typedReadings(first.intent, read.values, check.answers))) };
+}
+
+/** The tenant's sites and active plans: the allowed values of those fields on every ask. */
+function tenantChoices(scope: TenantScope): FieldChoices {
+  return {
+    sites: tenantsRepo.listSites(scope).map((site) => ({
+      value: site.id,
+      label: site.name,
+      criteria: `The text names the site ${site.name}.`,
+    })),
+    plans: subscriptionsRepo.listPlans(scope, { activeOnly: true }).map((plan) => ({
+      value: plan.id,
+      label: plan.name,
+      criteria: `The text names the plan ${plan.name}.`,
+    })),
+  };
 }
 
 /** The members behind hand-picked member values, read through the tenant's own scope. */

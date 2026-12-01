@@ -13,12 +13,14 @@
 import * as membersRepo from '@/db/repositories/members';
 import type { TenantScope } from '@/db/repositories/scope';
 import * as subscriptionsRepo from '@/db/repositories/subscriptions';
+import * as tenantsRepo from '@/db/repositories/tenants';
 import { type PlainDate, isPlainDate } from '@/domain/dates';
 import { freezeConsequence, freezeRefusalText, previewFreeze } from '@/domain/freezes';
-import type { CardComparison, ConfirmArguments, IntentId } from '@/domain/intents';
+import { type CardComparison, type ConfirmArguments, type IntentId, isOn } from '@/domain/intents';
+import { previewRegistration, registrationConsequence, registrationRefusalText } from '@/domain/registration';
 import { previewSettingChange, settingChangeConsequence, settingChangeRefusalText } from '@/domain/setting-change';
 import type { TenantSettings } from '@/domain/tenant-settings';
-import { type Locale, date as formatDate, integer } from '@/lib/format';
+import { type Locale, amountOf, date as formatDate, integer } from '@/lib/format';
 
 export interface PreviewContext {
   readonly scope: TenantScope;
@@ -95,7 +97,44 @@ function previewChangeSetting(context: PreviewContext, values: Readonly<Record<s
   };
 }
 
+function previewRegisterMember(context: PreviewContext, values: Readonly<Record<string, string>>): IntentPreview {
+  const { scope, today, locale } = context;
+  const site = tenantsRepo.getSite(scope, values.site ?? '');
+  const plan = subscriptionsRepo.getPlan(scope, values.plan ?? '');
+  const preview = previewRegistration(
+    { name: values.name ?? '', email: values.email ?? '' },
+    {
+      site,
+      // The same snapshot the registration action prorates from.
+      plan: plan === null ? null : { id: plan.id, name: plan.name, priceMinor: plan.priceMinor, currency: plan.currency },
+      today,
+    },
+  );
+  if (!preview.ok || site === null || plan === null) {
+    return { ok: false, refusal: registrationRefusalText(preview.ok ? 'no_site' : preview.reason) };
+  }
+
+  return {
+    ok: true,
+    consequence: registrationConsequence(
+      preview,
+      (day) => formatDate(day, locale),
+      (charge) => amountOf(charge, locale),
+    ),
+    confirm: {
+      name: preview.name,
+      email: preview.email,
+      phone: values.phone ?? '',
+      birthYear: Number(values.birthYear),
+      siteId: site.id,
+      planId: plan.id,
+      issueCard: isOn(values.issueCard),
+    },
+  };
+}
+
 export const INTENT_PREVIEWS: Readonly<Record<IntentId, PreviewFunction>> = {
   'freeze-subscription': previewFreezeSubscription,
   'change-setting': previewChangeSetting,
+  'register-member': previewRegisterMember,
 };

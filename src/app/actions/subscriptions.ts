@@ -40,7 +40,13 @@ import {
 import { memberStatusChange } from '@/domain/members';
 import { endsOnAfterBindingMoved, planCancellation } from '@/domain/cancellation';
 import { canChangePlan, effectiveStatus } from '@/domain/subscriptions';
-import { prorateFirstPeriod, proratePlanChange } from '@/domain/proration';
+import { proratePlanChange } from '@/domain/proration';
+import {
+  firstCharge,
+  normaliseRegistration,
+  registrationDetailsRefusal,
+  registrationRefusalText,
+} from '@/domain/registration';
 import { createIntegrations } from '@/integrations';
 import { clock } from '@/lib/clock';
 import { timezoneForCountry } from '@/jobs/runner';
@@ -524,31 +530,26 @@ export async function createMember(input: NewMemberInput): Promise<CreateMemberR
   const ctx = await context();
   requirePermission(ctx.session, 'members.write');
 
-  const name = input.name.trim();
-  const email = input.email.trim().toLowerCase();
-  if (name.length < 2) return { ok: false, message: 'A name is required.' };
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-    return { ok: false, message: 'That does not look like an email address.' };
-  }
+  const { name, email } = normaliseRegistration(input);
+  const refused = registrationDetailsRefusal({ name, email });
+  if (refused !== null) return { ok: false, message: registrationRefusalText(refused) };
 
   const site = ctx.scope.db
     .select()
     .from(sites)
     .where(and(eq(sites.tenantId, ctx.scope.tenantId), eq(sites.id, input.siteId)))
     .get();
-  if (site === undefined) return { ok: false, message: 'No such site.' };
+  if (site === undefined) return { ok: false, message: registrationRefusalText('no_site') };
 
   const plan = subscriptionsRepo.getPlan(ctx.scope, input.planId);
-  if (plan === null) return { ok: false, message: 'No such plan.' };
+  if (plan === null) return { ok: false, message: registrationRefusalText('no_plan') };
 
   const existing = ctx.scope.db
     .select({ id: members.id })
     .from(members)
     .where(and(eq(members.tenantId, ctx.scope.tenantId), eq(members.email, email)))
     .get();
-  if (existing !== undefined) {
-    return { ok: false, message: 'Somebody at this gym already uses that email address.' };
-  }
+  if (existing !== undefined) return { ok: false, message: registrationRefusalText('email_in_use') };
 
   const memberId = newId('member');
   const subscriptionId = newId('subscription');
@@ -557,11 +558,10 @@ export async function createMember(input: NewMemberInput): Promise<CreateMemberR
   // card is a physical object that can walk into any of our customers' gyms.
   const cardId = input.issueCard ? `card_${memberId.slice(4)}` : null;
 
-  const firstPeriod = prorateFirstPeriod({
-    period: { from: firstDayOfMonth(ctx.today), to: lastDayOfMonth(ctx.today) },
-    startsOn: ctx.today,
-    plan: { id: plan.id, name: plan.name, priceMinor: plan.priceMinor, currency: plan.currency },
-  });
+  const firstPeriod = firstCharge(
+    { id: plan.id, name: plan.name, priceMinor: plan.priceMinor, currency: plan.currency },
+    ctx.today,
+  );
 
   ctx.scope.db.transaction(() => {
     ctx.scope.db

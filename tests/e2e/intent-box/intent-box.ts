@@ -18,6 +18,9 @@ import { type Persona, personaFor, seededToday, signIn, withDb } from '../helper
  *  - `member({ name, ... })`: a member by that name with an active subscription
  *    and exactly the freezes asked for, replaced if a run left one behind and
  *    removed afterwards with whatever the test did to them;
+ *  - `noMember({ email, name })`: nobody at the tenant has that email or that
+ *    name, now and again afterwards, so a member the test registers through an
+ *    intent card is gone before the next run or retry;
  *  - `fake(script)`: scripts the deterministic fake intent engine for this
  *    browser context: an answer for one exact text, a model unavailable or slow.
  *    It is a cookie the ask route reads outside production
@@ -262,6 +265,25 @@ export function removeMembers(memberIds: readonly string[]): void {
   });
 }
 
+export interface MemberWanted {
+  /** Defaults to Puls Träning. */
+  readonly tenantName?: string;
+  readonly email?: string;
+  readonly name?: string;
+}
+
+/** The ids of the tenant's members with this email or this name, as registered. */
+export function memberIdsOf(wanted: MemberWanted): string[] {
+  const tenantId = tenantIdOf(wanted.tenantName ?? 'Puls Träning');
+  return withDb((db) =>
+    (
+      db
+        .prepare('select id from members where tenant_id = ? and (email = ? or name = ?) order by id')
+        .all(tenantId, wanted.email ?? null, wanted.name ?? null) as { id: string }[]
+    ).map((row) => row.id),
+  );
+}
+
 /** The freezes on a subscription, oldest first, read from the database. */
 export function freezesOf(subscriptionId: string): { startsOn: string; endsOn: string; months: number; reason: string }[] {
   return withDb(
@@ -315,6 +337,8 @@ export interface IntentBoxArrangements {
   /** Set one tenant setting. What it was, and the events of a change the test makes, are put back afterwards. */
   setting(tenantName: string, key: string, value: string): void;
   member(options: ArrangedMemberOptions): ArrangedMember;
+  /** Nobody at the tenant has this email or name: removed now, and again when the test ends. */
+  noMember(wanted: MemberWanted): void;
   fake(script: FakeScript): Promise<void>;
 }
 
@@ -323,6 +347,7 @@ export const test = base.extend<{ intentBox: IntentBoxArrangements }>({
     const flags = new Map<string, string | null>();
     const settings: { tenantId: string; key: string; value: string | null; events: string[] }[] = [];
     const members: string[] = [];
+    const unwanted: MemberWanted[] = [];
     try {
       await provide({
         flag(tenantName, on) {
@@ -342,9 +367,14 @@ export const test = base.extend<{ intentBox: IntentBoxArrangements }>({
           members.push(member.memberId);
           return member;
         },
+        noMember(wanted) {
+          unwanted.push(wanted);
+          removeMembers(memberIdsOf(wanted));
+        },
         fake: (script) => scriptFake(context, script),
       });
     } finally {
+      for (const wanted of unwanted) removeMembers(memberIdsOf(wanted));
       removeMembers(members);
       for (const [tenantId, value] of flags) writeFlag(tenantId, value);
       for (const { tenantId, key, value, events } of settings) {

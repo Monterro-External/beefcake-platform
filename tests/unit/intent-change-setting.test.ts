@@ -79,6 +79,7 @@ describe('the questions when a role may not do every intent', () => {
     expect(intent?.type === 'choice' ? Object.keys(intent.options) : []).toEqual([
       'Freeze a subscription',
       'Change a setting',
+      'Register a new member',
     ]);
   });
 
