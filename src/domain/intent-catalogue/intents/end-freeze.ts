@@ -1,0 +1,26 @@
+import { type IntentDescription, INTENT_ROLES } from '../entry';
+
+/**
+ * End a freeze has one field: the member. The freeze it ends follows from the
+ * member's freezes, the current one, else the next upcoming one
+ * (`freezeToEnd()`), and the card's consequence names it.
+ */
+export const END_FREEZE = {
+  id: 'end-freeze',
+  name: 'End a freeze',
+  description:
+    'Staff want to end a member’s freeze early, or remove one that is booked, so the subscription runs again: unfreeze it, take it off freeze.',
+  view: 'member',
+  area: 'Members',
+  kind: 'do',
+  roles: INTENT_ROLES,
+  fields: [
+    {
+      id: 'member',
+      label: 'Member',
+      kind: 'member',
+      required: true,
+      mentioned: 'Does the text name the member whose freeze is to end?',
+    },
+  ],
+} as const satisfies IntentDescription;
