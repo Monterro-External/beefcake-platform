@@ -21,6 +21,7 @@ import {
   typed,
 } from '@/domain/intent-usage';
 import { type TestDb, createTestDb } from '../helpers/test-db';
+import type { Role } from '@/lib/session';
 
 const FREEZE = 'freeze-subscription';
 const SETTING = 'change-setting';
@@ -222,7 +223,7 @@ describe('recording intent box usage', () => {
   });
 
   describe('refuses, and records nothing,', () => {
-    function refused(role: string, body: unknown, of: TenantScope = scope) {
+    function refused(role: Role, body: unknown, of: TenantScope = scope) {
       const before = [...eventsOf('intent.confirmed', of), ...eventsOf('intent.dismissed', of)].length;
       const outcome = recordUsage(of, { role, body, at: AT });
       expect([...eventsOf('intent.confirmed', of), ...eventsOf('intent.dismissed', of)]).toHaveLength(before);

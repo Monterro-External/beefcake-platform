@@ -17,6 +17,7 @@ import type { TenantScope } from '@/db/repositories/scope';
 import * as tenantsRepo from '@/db/repositories/tenants';
 import { MAX_USAGE_COUNT, MAX_USAGE_MS } from '@/domain/intent-usage';
 import { intentsFor } from '@/domain/intents';
+import type { Role } from '@/lib/session';
 
 const ms = z.number().int().min(0).max(MAX_USAGE_MS);
 const count = z.number().int().min(0).max(MAX_USAGE_COUNT);
@@ -29,7 +30,7 @@ const usageSchema = z.discriminatedUnion('event', [
 
 export interface UsageInput {
   /** The role of the user whose box measured it. */
-  readonly role: string;
+  readonly role: Role;
   /** What the browser sent, unparsed. */
   readonly body: unknown;
   readonly at: string;

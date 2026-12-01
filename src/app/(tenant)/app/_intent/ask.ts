@@ -45,6 +45,7 @@ import {
   typedReadings,
 } from '@/domain/intents';
 import type { Integrations } from '@/integrations';
+import type { Role } from '@/lib/session';
 import { type AskCounts, countsWithinCap, processAskCounts } from './ask-cap';
 import { INTENT_PREVIEWS } from './previews';
 
@@ -57,7 +58,7 @@ export type PinnedValues = Readonly<Record<string, Readonly<Record<string, strin
 export interface AskInput {
   readonly text: string;
   /** The asking user's role. An intent the role may not do gets no intent card. */
-  readonly role: string;
+  readonly role: Role;
   /** Today where the tenant is, as the server actions see it. */
   readonly today: PlainDate;
   /**

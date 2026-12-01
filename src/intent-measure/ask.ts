@@ -9,6 +9,7 @@ import type { TenantScope } from '@/db/repositories/scope';
 import type { PlainDate } from '@/domain/dates';
 import { answerOf } from '@/domain/intent-evals';
 import { type IntentEngine, observeIntentEngine } from '@/integrations';
+import type { Role } from '@/lib/session';
 import type { MeasuredAsk, MeasuredCall } from './run';
 
 export interface MeasuredAskOptions {
@@ -17,7 +18,7 @@ export interface MeasuredAskOptions {
   /** Today where the tenant is. */
   readonly today: PlainDate;
   /** The role that asks. The owner gets a card for every intent. */
-  readonly role?: string;
+  readonly role?: Role;
 }
 
 export function measuredAsk(options: MeasuredAskOptions): MeasuredAsk {

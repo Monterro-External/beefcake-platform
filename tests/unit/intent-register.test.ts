@@ -93,7 +93,7 @@ function states(card: IntentCard | undefined) {
 
 describe('registering a new member from the intent box', () => {
   it('returns the Register a new member card under Members first, to every tenant role', async () => {
-    for (const role of ['owner', 'site_manager', 'front_desk']) {
+    for (const role of ['owner', 'site_manager', 'front_desk'] as const) {
       const [card] = (await ask(TEXT, { role })).cards;
       expect([card?.area, card?.name, card?.kind]).toEqual(['Members', 'Register a new member', 'do']);
     }

@@ -27,6 +27,7 @@ import {
 } from '@/domain/intent-opt-in';
 import { FEATURE_FLAGS } from '@/domain/tenant-settings';
 import { type FakeIntentEngine, createIntegrations } from '@/integrations';
+import type { Role } from '@/lib/session';
 
 let dir: string;
 let connection: Connection;
@@ -198,7 +199,7 @@ describe('the owner turns the intent box on', () => {
 describe('the first-use notice', () => {
   const TEXT = 'freeze sara lind 2 months injury';
 
-  async function ask(tenant: string, role: string) {
+  async function ask(tenant: string, role: Role) {
     const integrations = createIntegrations({});
     const scope = scopeAs(tenant, role);
     const outcome = await askAfterNotice(scope, { text: TEXT, role, today: PINNED_TODAY }, integrations);

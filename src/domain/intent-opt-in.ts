@@ -55,9 +55,12 @@ export function flagsInGenericList(): FeatureFlag[] {
   return FEATURE_FLAGS.filter((flag) => !hasOwnSwitch(flag));
 }
 
+/** The segment whose owners are not offered the switch: key accounts get the box through their CSM. */
+export const KEY_ACCOUNT_SEGMENT = 'key_account';
+
 /** Whether Settings shows this user the intent box switch at all. */
 export function offersIntentBoxSwitch(role: string | null, segment: string): boolean {
-  return role === 'owner' && segment !== 'key_account';
+  return role === 'owner' && segment !== KEY_ACCOUNT_SEGMENT;
 }
 
 export interface IntentBoxSwitchRequest {
@@ -74,7 +77,7 @@ export type IntentBoxSwitchDecision =
 
 export const INTENT_BOX_SWITCH_REFUSALS = {
   not_offered: 'The intent box cannot be turned on or off from here.',
-  not_accepted: 'Accept TypeSafe and Grunden as sub-processors to turn the intent box on.',
+  not_accepted: `Accept ${subProcessorNames().join(' and ')} as sub-processors to turn the intent box on.`,
 } as const satisfies Record<Extract<IntentBoxSwitchDecision, { ok: false }>['reason'], string>;
 
 /**

@@ -275,7 +275,7 @@ describe('the ask for Change a setting', () => {
     expect(card).toMatchObject({ comparison: null, consequence: null, refusal: null, confirm: null });
   });
 
-  it.each(['site_manager', 'front_desk'])('returns no card at all to the %s, the same as no match', async (role) => {
+  it.each(['site_manager', 'front_desk'] as const)('returns no card at all to the %s, the same as no match', async (role) => {
     const { cards, engine } = await ask('notice period 60 days', { role });
     expect(cards).toEqual([]);
     expect(JSON.stringify(engine.calls)).not.toContain('change-setting.');
