@@ -4,6 +4,70 @@ Newest first. One entry per decision, with the variants weighed and why. Rejecte
 and "neither" outcomes are recorded too, so a later scan does not propose them
 again. The evidence for each entry is in the linked session report.
 
+## 2026-12-01: an "AI features" standard (BCPLA-118)
+
+Decided under Per Hassle's instruction to take the recommended answer, in the
+BCPLA-101 Spec ("Closing the guide's last gaps"), after checking it against the
+Monterro guide to AI evals (November 2026 working draft). The intent box met the
+guide only because its Spec was checked page by page; the standard makes the
+next feature that asks an outside model meet it from its first pull request,
+without anyone re-reading the guide. Each rule below is one gap the intent box
+had before BCPLA-101. Rejected: a checked rule (a lint or a CI job). The rules
+are judgement calls about data and people, and the only CI job holding vendor
+keys is the weekly measurement (ADR-0010, BCPLA-115).
+
+**AI1. A phrase set in the repo, holding back included.** Why: a set made of
+what the team happened to think of is mostly typical asks; the gaps are unusual
+asks and asks where the right answer is to decline (guide p. 10). The intent
+box's first set had no not-allowed and no no-intent phrases. The set outlives
+any tool, so it is kept as plain data in the repo (p. 20, ADR-0010). Rule:
+[CODING_STANDARDS.md#ai-features](../../CODING_STANDARDS.md#ai-features).
+
+**AI2. Must-pass phrases.** Why: three runs out of four sounds good while one
+customer in four gets the costly mistake (p. 14), and the team agrees beforehand
+which tasks must pass (p. 17). Without them a phrase that used to pass could
+start failing inside an average nobody questioned. Rule:
+[CODING_STANDARDS.md#ai-features](../../CODING_STANDARDS.md#ai-features).
+
+**AI3. A measurement quoted in the pull request.** Why: a model version, the
+instructions, a cut-off or a new tool the model can use each count as a change,
+and a change waits when a task that used to pass now fails (p. 17). One score
+says little; compared from one version to the next it shows better or worse
+(p. 7), and a product review asks for the score today and a month ago (p. 19).
+A committed result per measurement answers both. Each task runs several times
+because one run hides an intermittent mistake (p. 14). One change per pull
+request, so a moved score has one cause. Rule:
+[CODING_STANDARDS.md#ai-features](../../CODING_STANDARDS.md#ai-features).
+
+**AI4. Pinned versions with candidate runs.** Why: the vendor updates or
+replaces its model regularly (p. 17), so an unpinned name changes behaviour
+with no pull request. A team with a working measurement knows within days
+whether a better or cheaper model is worth switching to (p. 17 and 19); a
+candidate run gives that answer without the feature ever serving the candidate.
+Rule: [CODING_STANDARDS.md#ai-features](../../CODING_STANDARDS.md#ai-features).
+
+**AI5. Recording with masking and a retention limit settled before launch.**
+Why: checking real use means storing it, so where it is kept, who reads it, for
+how long, and whether personal data is masked are settled before recording
+starts (p. 18 and 19). Staff type member names into the intent box; BCPLA-73
+and BCPLA-98 settled masking, 30 days and erasure per tenant first. Rule:
+[CODING_STANDARDS.md#ai-features](../../CODING_STANDARDS.md#ai-features).
+
+**AI6. A named owner and a weekly reading.** Why: a measurement needs an owner
+like any other part of the product, shared by a product owner, a subject expert
+and an engineer (p. 19). Reading is most of the work (p. 20): 100 traces to
+begin with and 10 to 20 a week after (p. 11 and 18). Before BCPLA-101 nobody
+read what staff typed. Rule:
+[CODING_STANDARDS.md#ai-features](../../CODING_STANDARDS.md#ai-features).
+
+**AI7. Outcomes from real use back into the phrase set.** Why: categories cover
+what the team can imagine and real use shows what it could not (p. 11); a
+failure in production becomes a new task, so the next version has to handle it
+(p. 16 and 18). Traces are deleted after 30 days, so a mistake not written into
+the repo by then is lost (ADR-0010). A set every version passes has stopped
+noticing changes and needs harder phrases (p. 17). Rule:
+[CODING_STANDARDS.md#ai-features](../../CODING_STANDARDS.md#ai-features).
+
 ## 2026-10-25: the rules live in the root CODING_STANDARDS.md
 
 Decided by Per Hassle. The first scan put the rules in one file per area under

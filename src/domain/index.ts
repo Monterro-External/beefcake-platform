@@ -13,3 +13,4 @@ export * as health from './health';
 export * as billing from './billing';
 export * as calendarFile from './calendar-file';
 export * as intents from './intents';
+export * as intentCatalogue from './intent-catalogue';

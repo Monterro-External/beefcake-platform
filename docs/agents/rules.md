@@ -79,6 +79,9 @@ is what makes "did the job actually notify the member" checkable. The intent
 engine is the one exception: its fake keeps its calls in memory, since typed
 staff text is not a notification (ADR-0010).
 
+Before adding or changing a call to an outside model, read the AI features
+section of `CODING_STANDARDS.md`: it ships with a phrase set and a measurement.
+
 The two door adapters exist because the vendors disagree: `access-provider-a`
 sends ISO-8601 with an offset, `access-provider-b` a bare local wall-clock string
 with no zone. That is why `normalise()` requires the site timezone. The adapter's
