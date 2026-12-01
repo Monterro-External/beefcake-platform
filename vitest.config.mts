@@ -7,6 +7,9 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  // tsconfig.json keeps `jsx: preserve` for Next; a unit test that renders a
+  // component from src/components/ui needs the JSX compiled.
+  oxc: { jsx: { runtime: 'automatic' } },
   test: {
     include: ['tests/unit/**/*.test.ts'],
     environment: 'node',
