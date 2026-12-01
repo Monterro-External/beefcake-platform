@@ -18,6 +18,11 @@ import { type Persona, personaFor, seededToday, signIn, withDb } from '../helper
  *  - `member({ name, ... })`: a member by that name with an active subscription
  *    and exactly the freezes asked for, replaced if a run left one behind and
  *    removed afterwards with whatever the test did to them;
+ *  - `neverUsed(role, tenantName)`: that staff user has not acknowledged the
+ *    first-use notice. EVERY OTHER test starts with the notice already
+ *    acknowledged by all tenant staff (the automatic `noticeAcknowledged`
+ *    fixture, undone afterwards), so the box asks at once; only a scenario
+ *    about the notice calls this;
  *  - `fake(script)`: scripts the deterministic fake intent engine for this
  *    browser context: an answer for one exact text, a model unavailable or slow.
  *    It is a cookie the ask route reads outside production
@@ -81,6 +86,61 @@ function writeFlag(tenantId: string, value: string | null): void {
       `insert into tenant_settings (tenant_id, key, value, updated_at) values (?, ?, ?, ?)
        on conflict (tenant_id, key) do update set value = excluded.value, updated_at = excluded.updated_at`,
     ).run(tenantId, FLAG_KEY, value, `${seededToday()}T06:00:00.000Z`);
+  });
+}
+
+/** What the owner's switch recorded (the acceptance and the flag change), removed with the flag's restore. */
+function removeFlagEvents(tenantId: string): void {
+  withWritableDb((db) => {
+    db.prepare("delete from events where tenant_id = ? and subject_type = 'flag' and subject_id = 'intent_box'").run(tenantId);
+  });
+}
+
+/** The events recorded about a tenant's intent box flag, oldest first. */
+export function intentBoxFlagEvents(tenantId: string): { action: string; actorId: string | null; payload: unknown }[] {
+  return withDb((db) =>
+    (
+      db
+        .prepare(
+          `select action, actor_id as actorId, payload_json as payload from events
+            where tenant_id = ? and subject_type = 'flag' and subject_id = 'intent_box' order by at, action`,
+        )
+        .all(tenantId) as { action: string; actorId: string | null; payload: string }[]
+    ).map((row) => ({ ...row, payload: JSON.parse(row.payload) as unknown })),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The first-use notice
+// ---------------------------------------------------------------------------
+
+/**
+ * Mark the first-use notice acknowledged for every tenant staff user who has
+ * not acknowledged it, and say who they were so it can be undone.
+ */
+function acknowledgeNoticeForAllStaff(): string[] {
+  return withWritableDb((db) => {
+    const staff = (
+      db
+        .prepare(
+          `select id from users
+            where role in ('owner', 'site_manager', 'front_desk') and intent_notice_acknowledged_at is null`,
+        )
+        .all() as { id: string }[]
+    ).map((row) => row.id);
+    db.prepare(
+      `update users set intent_notice_acknowledged_at = ?
+        where role in ('owner', 'site_manager', 'front_desk') and intent_notice_acknowledged_at is null`,
+    ).run(`${seededToday()}T06:00:00.000Z`);
+    return staff;
+  });
+}
+
+function unacknowledgeNotice(userIds: readonly string[]): void {
+  if (userIds.length === 0) return;
+  withWritableDb((db) => {
+    const clear = db.prepare('update users set intent_notice_acknowledged_at = null where id = ?');
+    for (const userId of userIds) clear.run(userId);
   });
 }
 
@@ -315,11 +375,33 @@ export interface IntentBoxArrangements {
   /** Set one tenant setting. What it was, and the events of a change the test makes, are put back afterwards. */
   setting(tenantName: string, key: string, value: string): void;
   member(options: ArrangedMemberOptions): ArrangedMember;
+  /**
+   * The tenant's first user of this role (the one `openAs` signs in) has never
+   * used the intent box: they have not acknowledged the first-use notice.
+   */
+  neverUsed(role: string, tenantName: string): Persona;
   fake(script: FakeScript): Promise<void>;
 }
 
-export const test = base.extend<{ intentBox: IntentBoxArrangements }>({
-  intentBox: async ({ context }, provide) => {
+export const test = base.extend<{ intentBox: IntentBoxArrangements; noticeAcknowledged: void }>({
+  /**
+   * Automatic, for every test built on this `test`: all tenant staff have
+   * already acknowledged the first-use notice, so the box asks straight away.
+   * Put back when the test ends. `intentBox.neverUsed()` undoes it for one user.
+   */
+  noticeAcknowledged: [
+    async ({}, provide) => {
+      const staff = acknowledgeNoticeForAllStaff();
+      try {
+        await provide();
+      } finally {
+        unacknowledgeNotice(staff);
+      }
+    },
+    { auto: true },
+  ],
+  // Depends on `noticeAcknowledged` so that `neverUsed()` always runs after it.
+  intentBox: async ({ context, noticeAcknowledged: _acknowledged }, provide) => {
     const flags = new Map<string, string | null>();
     const settings: { tenantId: string; key: string; value: string | null; events: string[] }[] = [];
     const members: string[] = [];
@@ -342,11 +424,19 @@ export const test = base.extend<{ intentBox: IntentBoxArrangements }>({
           members.push(member.memberId);
           return member;
         },
+        neverUsed(role, tenantName) {
+          const persona = personaFor(role, tenantName);
+          unacknowledgeNotice([persona.userId]);
+          return persona;
+        },
         fake: (script) => scriptFake(context, script),
       });
     } finally {
       removeMembers(members);
-      for (const [tenantId, value] of flags) writeFlag(tenantId, value);
+      for (const [tenantId, value] of flags) {
+        writeFlag(tenantId, value);
+        removeFlagEvents(tenantId);
+      }
       for (const { tenantId, key, value, events } of settings) {
         writeSetting(tenantId, key, value);
         const added = settingEventIds(tenantId, key).filter((id) => !events.includes(id));
