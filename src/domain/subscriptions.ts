@@ -11,8 +11,8 @@
 import { type PlainDate } from './dates';
 import { type StoredFreeze, isFrozenOn } from './freezes';
 
-/** What is stored on the row. */
-export type SubscriptionIntent = 'pending' | 'active' | 'cancelling' | 'cancelled';
+/** The stored status: what is on the row, what someone asked for. */
+export type StoredStatus = 'pending' | 'active' | 'cancelling' | 'cancelled';
 
 /** What the member and the operator actually see. */
 export type EffectiveStatus = 'pending' | 'active' | 'frozen' | 'cancelling' | 'ended';
@@ -21,7 +21,7 @@ export interface SubscriptionRecord {
   readonly id: string;
   readonly memberId: string;
   readonly planId: string;
-  readonly status: SubscriptionIntent;
+  readonly status: StoredStatus;
   readonly startedOn: PlainDate;
   readonly endsOn: PlainDate | null;
   readonly bindingUntil: PlainDate | null;

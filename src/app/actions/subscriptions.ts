@@ -34,6 +34,7 @@ import {
   decideFreeze,
   extendBinding,
   freezeAfterRemoval,
+  freezeRefusalText,
   releaseBinding,
 } from '@/domain/freezes';
 import { memberStatusChange } from '@/domain/members';
@@ -116,13 +117,6 @@ function moveBinding(
   return endsOn;
 }
 
-const FREEZE_REJECTIONS: Record<string, string> = {
-  starts_in_past: 'A freeze cannot start in the past.',
-  too_long: 'That is longer than this operator allows.',
-  annual_limit: 'That would break the annual freeze limit.',
-  overlaps_existing: 'The member already has a freeze covering those dates.',
-};
-
 export async function freezeSubscription(
   subscriptionId: string,
   startsOn: string,
@@ -149,7 +143,7 @@ export async function freezeSubscription(
   );
 
   if (!decision.ok) {
-    return { ok: false, message: FREEZE_REJECTIONS[decision.reason] ?? 'That freeze is not allowed.' };
+    return { ok: false, message: freezeRefusalText(decision) };
   }
 
   const period = decision.period;
