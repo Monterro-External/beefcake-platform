@@ -42,15 +42,24 @@ export function Card({
   children,
   className,
   footer,
+  floating = false,
 }: {
   title?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
   className?: string;
   footer?: ReactNode;
+  /** Lies over the page (the intent box's cards): lifted with the overlay shadow and an accent border. */
+  floating?: boolean;
 }) {
   return (
-    <section className={cn('rounded border border-line bg-surface-raised', className)}>
+    <section
+      className={cn(
+        'rounded border border-line bg-surface-raised',
+        floating && 'border-accent-line shadow-overlay',
+        className,
+      )}
+    >
       {(title !== undefined || actions !== undefined) && (
         <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
           <h2 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{title}</h2>

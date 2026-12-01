@@ -10,7 +10,8 @@
     "source": "src/app/globals.css",
     "machineReadable": "tokens/tokens.json",
     "rule": "Every Figma variable name maps to the Tailwind class of the same leaf name. Figma 'status/good-soft' is the class 'good-soft', used as bg-good-soft or text-good-soft. Figma 'space/16' is Tailwind step 4 (p-4, gap-4): the Figma name is the pixel value because Figma variable names cannot contain a dot. Figma 'text/sm' is text-sm.",
-    "motion": "Motion tokens (decision card 9) are for the intent box's five moves only: card enter, skeleton pulse, skeleton to field, rank change, leave. Figma 'motion/motion-fast' (120 ms) is the class duration-motion-fast, 'motion/motion-base' (200 ms) is duration-motion-base and 'motion/ease-out' is ease-out. Figma has no duration or easing variable type, so the durations are number variables in milliseconds and the easing is named in each prototype transition. Under prefers-reduced-motion nothing animates; a design never needs a reduced-motion variant."
+    "motion": "Motion tokens (decision card 9) are for the intent box's five moves only: card enter, skeleton pulse, skeleton to field, rank change, leave. Figma 'motion/motion-fast' (120 ms) is the class duration-motion-fast, 'motion/motion-base' (200 ms) is duration-motion-base and 'motion/ease-out' is ease-out. Figma has no duration or easing variable type, so the durations are number variables in milliseconds and the easing is named in each prototype transition. Under prefers-reduced-motion nothing animates; a design never needs a reduced-motion variant.",
+    "shadow": "One elevation, for a card that floats over the page (the intent box's cards and its notice). Figma effect style 'shadow/overlay' is the class shadow-overlay; it goes with an accent-line border. Page cards stay flat. In code it is Card's floating prop."
   },
   "components": {
     "Button": {

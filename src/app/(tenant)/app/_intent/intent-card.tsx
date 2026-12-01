@@ -81,7 +81,7 @@ export function IntentCardView({
 
   return (
     <div role="group" aria-labelledby={headingId} className="transition-opacity duration-motion-base ease-out">
-      <Card title={card.area}>
+      <Card title={card.area} floating>
         <h3 id={headingId} className="mb-3 font-medium">
           {card.name}
         </h3>

@@ -53,6 +53,13 @@
   /* 11px. The other four steps in the scale are Tailwind's own xs, sm, xl, 2xl. */
   --text-2xs: 0.6875rem;
 
+  /*
+   * The one elevation: a card that floats over the page (the intent box's
+   * cards and its notice) and would otherwise read as part of the page under it.
+   * Page cards stay flat. The class is shadow-overlay.
+   */
+  --shadow-overlay: 0 1px 3px oklch(0.22 0.01 250 / 0.12), 0 8px 24px oklch(0.22 0.01 250 / 0.16);
+
   /* The shell's max width, was max-w-[92rem] in two places. */
   --container-shell: 92rem;
 
