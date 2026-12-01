@@ -512,8 +512,9 @@ describe('scoring a view phrase on its view link', () => {
   });
 
   it('reports the view links per language and a wrong one in the summary, without failing must-pass', async () => {
+    // A tuning phrase: held-out phrases are never named in the summary (BCPLA-111).
     const measurement = await runMeasurement({
-      phrases: [payments],
+      phrases: [{ ...payments, split: 'tuning' }],
       runs: 1,
       ask: () => Promise.resolve({ ok: true, answer: answered(null), cards: [], calls: [] }),
       log: null,
