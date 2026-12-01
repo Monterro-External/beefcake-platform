@@ -38,6 +38,7 @@ import {
   scoreAnswer,
   signpostsByLanguage,
 } from '@/domain/intent-evals';
+import { type ModelPrices, type SpeedAndCost, percentile, speedAndCost } from '@/domain/intent-speed-cost';
 import type { IntentEngineCall } from '@/integrations';
 import type { IntentRole } from '@/domain/intents';
 
@@ -137,6 +138,8 @@ export interface MeasureOptions {
   readonly onProgress?: (done: number, total: number) => void;
   /** The latest committed measurement to compare with. Null or left out for a first measurement. */
   readonly previous?: PreviousMeasurement | null;
+  /** The price of each model's version, for the cost per 1,000 asks. Unpriced when left out. */
+  readonly prices?: ModelPrices;
 }
 
 /** One ask of the measurement, as the result file keeps it. */
@@ -183,6 +186,12 @@ export interface Measurement {
   readonly signposts: readonly LanguageSignposts[];
   /** The bar met and every must-pass phrase right. */
   readonly passes: boolean;
+  /** The prices the cost was worked out with. */
+  readonly prices: ModelPrices;
+  /** Each model's p50 and p95 time and cost per 1,000 asks, over every language and per language. Reported, not checked. */
+  readonly speed: readonly SpeedAndCost[];
+  /** The compared measurement's speed and cost, shown beside these. Empty on a first measurement or one made before BCPLA-103. */
+  readonly previousSpeed: readonly SpeedAndCost[];
   readonly results: readonly MeasuredResult[];
 }
 
@@ -293,6 +302,7 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
 
   const bar = barByLanguage(results, runs);
   const meetsBar = bar.length > 0 && bar.every((language) => language.meets);
+  const prices = options.prices ?? { decide: null, read: null };
   const mustPass = {
     phrases: phrases.filter((phrase) => mustPassCheck(phrase) !== null).length,
     failures: mustPassFailures(phrases, results),
@@ -311,6 +321,9 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
     comparison: compareMeasurements(results, options.previous ?? null),
     signposts: signpostsByLanguage(results),
     passes: meetsBar && mustPass.failures.length === 0,
+    prices,
+    speed: speedAndCost(results, versions, prices),
+    previousSpeed: options.previous?.speed ?? [],
     results,
   };
 }
@@ -348,9 +361,34 @@ function verdict(measurement: Measurement): string {
   return `The measurement fails: ${reasons.join(', and ')}.`;
 }
 
-function percentile(sorted: readonly number[], p: number): number | null {
-  if (sorted.length === 0) return null;
-  return sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)] ?? null;
+const MODEL_NAMES = { decide: 'decision', read: 'generative' } as const;
+
+function cost(row: Pick<SpeedAndCost, 'costPerThousandAsks' | 'currency' | 'placeholderPrice'> | undefined): string {
+  if (row?.costPerThousandAsks === null || row?.costPerThousandAsks === undefined) return 'n/a';
+  return `${row.costPerThousandAsks.toFixed(4)} ${row.currency ?? ''}${row.placeholderPrice ? '*' : ''}`;
+}
+
+/** Each model's speed and cost, per language, beside the previous measurement's. */
+function speedLines(speed: readonly SpeedAndCost[], previous: readonly SpeedAndCost[]): string[] {
+  const lines = [
+    '',
+    '## Speed and cost',
+    '',
+    "Each model's time per ask (its calls in the ask added up) and its cost per 1,000 asks, from the tokens the vendor reported and the price of the version. Reported, not held to a bar.",
+    '',
+    '| Model | Language | p50 ms | p95 ms | Cost per 1,000 asks | Before: p50 ms | Before: p95 ms | Before: cost per 1,000 asks |',
+    '|---|---|---|---|---|---|---|---|',
+  ];
+  for (const row of speed) {
+    const before = previous.find((each) => each.model === row.model && each.lang === row.lang);
+    lines.push(
+      `| ${MODEL_NAMES[row.model]} \`${row.version}\` | ${row.lang ?? 'all'} | ${row.p50Ms ?? 'n/a'} | ${row.p95Ms ?? 'n/a'} | ${cost(row)} | ${before?.p50Ms ?? 'n/a'} | ${before?.p95Ms ?? 'n/a'} | ${cost(before)} |`,
+    );
+  }
+  if ([...speed, ...previous].some((row) => row.placeholderPrice)) {
+    lines.push('', '* A placeholder price, not the vendor’s: that cost only shows the shape of the figure.');
+  }
+  return lines;
 }
 
 /** The measurement as Markdown: one row per language against the bar, then every miss. */
@@ -410,6 +448,8 @@ export function measurementSummary(measurement: Measurement, resultFile: string)
   if (comparison.previous !== null) {
     refs(comparison.added.length === 0 ? 'Phrases added since:' : `Phrases added since: ${comparison.added.length}.`, comparison.added);
   }
+
+  lines.push(...speedLines(measurement.speed, measurement.previousSpeed));
 
   lines.push('', '## Signposts and Something else', '');
   if (measurement.signposts.length === 0) lines.push('No phrase of the kind no intent was measured.');

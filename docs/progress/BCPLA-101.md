@@ -15,20 +15,20 @@ Delete this file before the PR is merged.
 |---|---|---|---|
 | 102 | Must-pass, margins of error, comparison | — | merged |
 | 105 | Daily outcome report from events | — | merged |
-| 106 | Outcome on the Langfuse trace | — | in progress |
+| 106 | Outcome on the Langfuse trace | — | merged |
 | 108 | One file per catalogue entry, view map | — | merged |
 | 118 | "AI features" standard | — | merged |
-| 103 | Latency and cost per ask | 102 | in progress |
-| 104 | Phrase set to 120 per language | 102 | in progress |
+| 103 | Latency and cost per ask | 102 | merged |
+| 104 | Phrase set to 120 per language | 102 | merged |
 | 109 | Signposts and Something else | 102, 108 | in progress |
 | 110 | Ask in two steps | 108 | in progress |
-| 115 | Weekly scheduled live measurement | 102 | in progress |
-| 116 | "Wrong?" | 106 | todo |
-| 111 | Calibration, held-out phrases | 102, 104 | todo |
+| 115 | Weekly scheduled live measurement | 102 | merged |
+| 116 | "Wrong?" | 106 | merged |
+| 111 | Calibration, held-out phrases | 102, 104 | in progress |
 | 112 | View map: one Open link | 109, 110 | todo |
-| 114 | Candidate model version | 103 | todo |
+| 114 | Candidate model version | 103 | in progress |
 | 117 | Missed asks on the trace | 106, 112 | todo |
-| 107 | Weekly reading, real use into phrase set | 104, 106 | todo |
+| 107 | Weekly reading, real use into phrase set | 104, 106 | in progress |
 | 113 | Description template, measured | 109, 111 | todo |
 | 119 | Cut-offs from the measurement | 112, 113 | todo |
 
@@ -43,9 +43,22 @@ AS-1..AS-12: not yet written.
 - 108 decisions: an intent's view is the page where the task is done (member page for freeze); views every role may open have permission null.
 - 105 merged (a428310). From now on "Test:" commits carry throwing stubs instead of --no-verify (one --no-verify was refused).
 - 102 merged. Its test commit 4cf7195 was corrected in 49cc7f9, before any code: a Wilson rounding slip (12/12 low end 75.8%, not 75.7%) and a BCPLA-99 dataset-item test not yet moved to the new phrase shape. Disclose in the report.
+- 106 merged. Decision for 116: "Wrong?" writes the event intent.dismissed and the single outcome score `reported` on the trace (one outcome per trace; never dismissed then reported).
+- 115 merged. Workflow `.github/workflows/intent-measurement.yml`; secrets Per must add: TYPESAFE_API_KEY, GRUNDEN_API_KEY, LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, LANGFUSE_BASE_URL (a Langfuse reachable from GitHub). Drop = at least one regression in a language.
+- 103 merged. Test commit 9873ab8 corrected in 9b310d3 before code (the harness asked a scripted engine that reports no tokens). Existing test tests/unit/intents.test.ts now expects the fake's `tokens: 50`, as the ticket requires. Disclose both.
+- 116 merged. Wrong? on unconfirmed intent cards closes all cards of that answer; one `reported` score. View-link Wrong? is 112's (score the trace directly, no event).
+- 104 merged: 600 phrases (120 × sv/no/fi/da/en), 200 held-out, 555 must-pass. Superseded count tests (100 phrases) replaced in its Test: commits, as the ticket requires. Merge conflict was only an import line.
 - Fake measurement: `npm run intent:measure -- --fake` (no keys).
 
 ## Open questions
+
+- 104: the live measurement to quote in the PR needs Per's keys: `INTENT_ENGINE=live npm run intent:measure`, then commit the result.
+
+- 116: Wrong? closes every intent card of the answer, not only the one pressed (the score is per ask). OK?
+
+- 103: model prices are placeholders (0.20 / 0.30 USD per million tokens, marked *). Real prices for jev-1.14.0 and deepseek-v4.1-flash-1017? Separate input/output rates?
+
+- 115: which hosted Langfuse for the weekly run (or keep it --no-langfuse)? Should missing the bar alone (no must-pass failure, no regression) open the issue? Today it does not.
 
 - 105: the report counts how many fields were corrected, not which ones; `intent.confirmed` carries only a count and the Spec keeps the events' contract. Add field ids to the payload?
 

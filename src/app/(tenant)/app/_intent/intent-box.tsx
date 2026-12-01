@@ -24,7 +24,10 @@
  * is given up, and the box says so.
  *
  * A confirmed intent card, and intent cards that close without Confirm, are
- * each sent as a usage event (`usage-tracker.ts`); nothing else leaves the box.
+ * each sent as a usage event (`usage-tracker.ts`), with the trace id of the ask
+ * that showed them, so the outcome lands on that trace; nothing else leaves the box.
+ * "Wrong?" at the foot of an intent card closes the intent cards and thanks staff
+ * until they type again; it is sent as a dismissal marked reported (BCPLA-116).
  *
  * By screen width: from 1024 px the intent cards lie side by side. From 768 px
  * (a tablet at the desk) they stack in one column, the first open and each
@@ -48,6 +51,7 @@ import type { ConfirmResult } from './confirm';
 import { IntentCardView } from './intent-card';
 import { isAcceptKey, isActKey, isFocusShortcut } from './keys';
 import { createUsageTracker } from './usage-tracker';
+import { ReportedThanks } from './wrong';
 
 /** The pause in typing after which the intent engine is asked. */
 const ASK_PAUSE_MS = TYPING_PAUSE_MS;
@@ -89,6 +93,10 @@ export function IntentBox({
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [acknowledging, startAcknowledging] = useTransition();
   const [cards, setCards] = useState<readonly IntentCard[]>([]);
+  /** The trace id of the ask that answered with `cards`, sent back with the usage event for the outcome score. */
+  const [traceId, setTraceId] = useState<string | undefined>(undefined);
+  /** The trace id of each remembered answer, by its cards: the memory keeps cards only. */
+  const [traceOf] = useState(() => new WeakMap<readonly IntentCard[], string>());
   /** Typed or edited, and the answer for it is not in yet. */
   const [busy, setBusy] = useState(false);
   const [hidden, setHidden] = useState(false);
@@ -109,16 +117,18 @@ export function IntentBox({
   const shownIds = useRef<readonly string[]>([]);
   /** The last ask got no answer in 10 seconds. Cleared by the next keystroke. */
   const [gaveUp, setGaveUp] = useState(false);
+  /** Staff pressed Wrong?: the intent cards are closed and the thanks shows. Cleared by the next keystroke. */
+  const [reported, setReported] = useState(false);
   const cardsRegion = useRef<HTMLDivElement>(null);
   /** Enter was pressed while an answer was pending: act on the first card when it is in. */
   const actWhenAnswered = useRef(false);
   const [memory] = useState(createAnswerMemory);
   /** Measures the task for the usage events `intent.confirmed` and `intent.dismissed`. */
   const [usage] = useState(() => createUsageTracker());
-  const topIntentId = hidden || gaveUp ? null : (cards[0]?.intentId ?? null);
+  const topIntentId = hidden || gaveUp || reported ? null : (cards[0]?.intentId ?? null);
 
   // Intent cards going from some to none without a Confirm is a dismissal; so is leaving with one open.
-  useEffect(() => usage.shown(topIntentId), [usage, topIntentId]);
+  useEffect(() => usage.shown(topIntentId, traceId), [usage, topIntentId, traceId]);
   useEffect(() => {
     const onLeave = (): void => usage.left();
     window.addEventListener('pagehide', onLeave);
@@ -191,7 +201,9 @@ export function IntentBox({
             }
             last = answer;
             shownIds.current = answer.cards.map((card) => card.intentId);
+            if (answer.traceId !== undefined) traceOf.set(answer.cards, answer.traceId);
             setCards(answer.cards);
+            setTraceId(answer.traceId);
           }
           if (abort.signal.aborted) return;
           if (last === null) throw new Error('ask answered nothing');
@@ -214,7 +226,7 @@ export function IntentBox({
       clearTimeout(giveUp);
       abort.abort();
     };
-  }, [text, edits, round, reask, memory, acknowledged]);
+  }, [text, edits, round, reask, memory, acknowledged, traceOf]);
 
   useEffect(() => {
     if (busy || !actWhenAnswered.current) return;
@@ -235,6 +247,7 @@ export function IntentBox({
     }
     shownIds.current = remembered.map((card) => card.intentId);
     setCards(remembered);
+    setTraceId(traceOf.get(remembered));
     setBusy(false);
   }
 
@@ -245,6 +258,7 @@ export function IntentBox({
     setResults({});
     setSettled({});
     setGaveUp(false);
+    setReported(false);
     actWhenAnswered.current = false;
     if (!acknowledged) {
       setNoticeOpen(true);
@@ -299,10 +313,18 @@ export function IntentBox({
     const cardEdits = Object.entries(edits[card.intentId] ?? {}).map(
       ([fieldId, value]) => [fieldId, { value, by: setBy[card.intentId]?.[fieldId] ?? 'hand' }] as const,
     );
-    usage.confirmed(card.intentId, fieldsCorrectedByHand(Object.fromEntries(cardEdits)));
+    usage.confirmed(card.intentId, fieldsCorrectedByHand(Object.fromEntries(cardEdits)), traceId);
     // What was answered before the confirm is out of date now.
     memory.forget();
     setRound((current) => current + 1);
+  }
+
+  /** Wrong? on an intent card: the cards close, and staff are thanked until they type again. */
+  function onReport(card: IntentCard): void {
+    usage.reported(card.intentId);
+    setReported(true);
+    actWhenAnswered.current = false;
+    input.current?.focus();
   }
 
   function onAcknowledge(): void {
@@ -377,10 +399,12 @@ export function IntentBox({
         </div>
       )}
 
-      {acknowledged && (shown.length > 0 || busy || gaveUp) && (
+      {acknowledged && (shown.length > 0 || busy || gaveUp || reported) && (
         <div className="absolute inset-x-0 top-full z-10">
           <div className={cn('mx-auto max-w-shell px-6 pt-2', TOUCH_TARGETS)}>
-            {gaveUp ? (
+            {reported ? (
+              <ReportedThanks />
+            ) : gaveUp ? (
               <div className="lg:w-1/2">
                 <Card floating>
                   <p role="status">{GAVE_UP_TEXT}</p>
@@ -428,6 +452,7 @@ export function IntentBox({
                           onResult={(result) => onResult(card, index, result)}
                           // A link in an answer opens another page: the box empties, so no card lies over it.
                           onLeave={() => onType('')}
+                          onReport={() => onReport(card)}
                         />
                       </div>
                     </div>

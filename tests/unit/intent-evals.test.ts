@@ -23,6 +23,7 @@ import {
   scoreAnswer,
   wilsonInterval,
 } from '@/domain/intent-evals';
+import { VIEW_MAP } from '@/domain/intent-catalogue';
 import { INTENTS, INTENT_QUESTION, ON_TOPIC_QUESTION, buildQuestions } from '@/domain/intents';
 
 const freeze: Phrase = {
@@ -542,12 +543,76 @@ describe('a phrase in Langfuse', () => {
 // ---------------------------------------------------------------------------
 
 const phrases = (JSON.parse(readFileSync('tests/intent-phrases/phrases.json', 'utf8')) as { phrases: Phrase[] }).phrases;
+const firstMeasurement = JSON.parse(
+  readFileSync('tests/unit/fixtures/intent-phrases-first-measurement.json', 'utf8'),
+) as { lang: string; text: string }[];
+const LANGUAGES = ['sv', 'no', 'fi', 'da', 'en'];
+// The signpost ids of BCPLA-102; BCPLA-109 adds them to the catalogue.
+const SIGNPOSTS = ['give-notice', 'book-class', 'who-has-not-paid'];
 
 describe('the phrase set', () => {
-  it('holds 100 phrases, 20 in each of Swedish, Norwegian, Finnish, Danish and English', () => {
-    expect(phrases).toHaveLength(100);
-    for (const lang of ['sv', 'no', 'fi', 'da', 'en']) {
-      expect(phrases.filter((phrase) => phrase.lang === lang)).toHaveLength(20);
+  // BCPLA-104 grows the set from 20 phrases per language to at least 120, so the
+  // first measurement's "100 phrases, 20 per language" no longer holds.
+  it('holds at least 120 phrases in each of Swedish, Norwegian, Finnish, Danish and English, and no other language', () => {
+    for (const phrase of phrases) expect(LANGUAGES, phrase.text).toContain(phrase.lang);
+    for (const lang of LANGUAGES) {
+      expect(phrases.filter((phrase) => phrase.lang === lang).length, lang).toBeGreaterThanOrEqual(120);
+    }
+  });
+
+  it('has at least 60 phrases per language that should open an intent card and 60 that should not', () => {
+    for (const lang of LANGUAGES) {
+      const ofLang = phrases.filter((phrase) => phrase.lang === lang);
+      const noCard = ofLang.filter((phrase) => (NO_CARD_KINDS as readonly string[]).includes(phrase.kind));
+      expect(ofLang.length - noCard.length, lang).toBeGreaterThanOrEqual(60);
+      expect(noCard.length, lang).toBeGreaterThanOrEqual(60);
+    }
+  });
+
+  it('has 7 full, 2 unusual and 1 half-typed phrase for every intent in every language', () => {
+    for (const lang of LANGUAGES) {
+      for (const intent of INTENTS) {
+        const count = (kind: string): number =>
+          phrases.filter((phrase) => phrase.lang === lang && phrase.kind === kind && phrase.expect === intent.id).length;
+        expect(count('full'), `${lang} ${intent.id} full`).toBeGreaterThanOrEqual(7);
+        expect(count('unusual'), `${lang} ${intent.id} unusual`).toBeGreaterThanOrEqual(2);
+        expect(count('half-typed'), `${lang} ${intent.id} half-typed`).toBeGreaterThanOrEqual(1);
+      }
+    }
+  });
+
+  it('has 6 not allowed, 6 no intent per signpost, 2 view per view, 8 off-topic and 6 nonsense phrases in every language', () => {
+    for (const lang of LANGUAGES) {
+      const ofLang = phrases.filter((phrase) => phrase.lang === lang);
+      const ofKind = (kind: string): Phrase[] => ofLang.filter((phrase) => phrase.kind === kind);
+      expect(ofKind('not-allowed').length, `${lang} not-allowed`).toBeGreaterThanOrEqual(6);
+      for (const signpost of SIGNPOSTS) {
+        const count = ofKind('no-intent').filter((phrase) => phrase.signpost === signpost).length;
+        expect(count, `${lang} no-intent ${signpost}`).toBeGreaterThanOrEqual(6);
+      }
+      for (const view of VIEW_MAP) {
+        const count = ofKind('view').filter((phrase) => phrase.view === view.id).length;
+        expect(count, `${lang} view ${view.id}`).toBeGreaterThanOrEqual(2);
+      }
+      expect(ofKind('off-topic').length, `${lang} off-topic`).toBeGreaterThanOrEqual(8);
+      expect(ofKind('nonsense').length, `${lang} nonsense`).toBeGreaterThanOrEqual(6);
+    }
+  });
+
+  it('marks about a third of each language and phrase kind held-out, within one phrase', () => {
+    for (const lang of LANGUAGES) {
+      for (const kind of PHRASE_KINDS) {
+        const cell = phrases.filter((phrase) => phrase.lang === lang && phrase.kind === kind);
+        const heldOut = cell.filter((phrase) => phrase.split === 'held-out').length;
+        expect(Math.abs(heldOut - cell.length / 3), `${lang} ${kind}: ${heldOut} of ${cell.length}`).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+
+  it('keeps every phrase of the first measurement, as tuning phrases', () => {
+    const byId = new Map(phrases.map((phrase) => [phraseId(phrase), phrase]));
+    for (const first of firstMeasurement) {
+      expect(byId.get(phraseId(first))?.split, `${first.lang}: ${first.text}`).toBe('tuning');
     }
   });
 
@@ -576,16 +641,21 @@ describe('the phrase set', () => {
     }
   });
 
-  it('keeps the proof of concept’s give notice, booking and dunning phrases as no intent phrases naming their signpost', () => {
-    for (const lang of ['sv', 'no', 'fi', 'da', 'en']) {
-      const noIntent = phrases.filter((phrase) => phrase.lang === lang && phrase.kind === 'no-intent');
-      expect(noIntent.map((phrase) => phrase.signpost).sort(), lang).toEqual(['book-class', 'give-notice', 'who-has-not-paid']);
+  // The first set had exactly one no intent phrase per signpost per language; BCPLA-104
+  // adds more, so this now checks every no intent phrase names a known signpost or none.
+  it('names one of the three signposts, or none for Something else, on every no intent phrase', () => {
+    for (const phrase of phrases) {
+      if (phrase.kind === 'no-intent' && phrase.signpost !== undefined) {
+        expect(SIGNPOSTS, phrase.text).toContain(phrase.signpost);
+      }
+      if (phrase.kind !== 'no-intent') expect(phrase.signpost, phrase.text).toBeUndefined();
     }
   });
 
   it('names a view for every view phrase, and a role other than the owner for every not allowed phrase', () => {
     for (const phrase of phrases) {
-      if (phrase.kind === 'view') expect(phrase.view, phrase.text).toBeTruthy();
+      if (phrase.kind === 'view') expect(VIEW_MAP.map((view) => view.id as string), phrase.text).toContain(phrase.view);
+      else expect(phrase.view, phrase.text).toBeUndefined();
       if (phrase.kind === 'not-allowed') expect(['site_manager', 'front_desk'], phrase.text).toContain(phrase.role);
     }
   });
@@ -604,7 +674,7 @@ describe('the phrase set', () => {
   });
 
   it('gives every phrase its own id', () => {
-    expect(new Set(phrases.map(phraseId)).size).toBe(100);
+    expect(new Set(phrases.map(phraseId)).size).toBe(phrases.length);
   });
 });
 
