@@ -27,6 +27,7 @@ import { closeConnection, connection } from '@/db/client';
 import { adminScope, tenantScope } from '@/db/repositories/scope';
 import * as tenantsRepo from '@/db/repositories/tenants';
 import { type PlainDate, assertPlainDate } from '@/domain/dates';
+import { type Candidate, parseCandidate } from '@/domain/intent-candidate';
 import { type ModelVersions, type Phrase, type PreviousMeasurement, INTENT_BAR, resultFileName } from '@/domain/intent-evals';
 import {
   type IntentEngine,
@@ -39,7 +40,7 @@ import {
 import { seededToday } from '@/export/signals';
 import { measuredAsk } from './ask';
 import { measureLog } from './log';
-import { type MeasureLog, type MeasuredAsk, measurementSummary, mustPassCount, mustPassLine, runMeasurement } from './run';
+import { type MeasureLog, type MeasuredAsk, type PinnedMeasurement, measurementSummary, mustPassCount, mustPassLine, runMeasurement } from './run';
 
 export const PHRASES_FILE = 'tests/intent-phrases/phrases.json';
 export const RESULTS_DIR = 'tests/intent-phrases/results';
@@ -83,6 +84,8 @@ export interface CliArgs {
   readonly langfuse: boolean;
   /** Measure the deterministic fake: no keys, no Langfuse, nothing sent. */
   readonly fake: boolean;
+  /** The candidate version per model, for this run only. Empty measures the pinned versions. */
+  readonly candidate: Candidate;
   readonly help: boolean;
 }
 
@@ -94,6 +97,7 @@ export function parseArgs(argv: readonly string[]): CliArgs | { readonly error: 
   let langfuse = true;
   let fake = false;
   let help = false;
+  const candidates: string[] = [];
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     const value = (): string | undefined => {
@@ -112,10 +116,13 @@ export function parseArgs(argv: readonly string[]): CliArgs | { readonly error: 
     } else if (arg === '--label') label = value() ?? '';
     else if (arg === '--tenant') tenant = value() ?? '';
     else if (arg === '--out') out = value() ?? '';
+    else if (arg === '--candidate') candidates.push(value() ?? '');
     else return { error: `Unknown option ${arg ?? ''}.` };
   }
   if (tenant === '' || out === '') return { error: '--tenant and --out take a value.' };
-  return { runs, label, tenant, out: out ?? (fake ? FAKE_RESULTS_DIR : RESULTS_DIR), langfuse, fake, help };
+  const candidate = candidates.length === 0 ? {} : parseCandidate(candidates);
+  if ('error' in candidate) return { error: candidate.error };
+  return { runs, label, tenant, out: out ?? (fake ? FAKE_RESULTS_DIR : RESULTS_DIR), langfuse, fake, candidate, help };
 }
 
 /** What `main` reaches outside the process through. Tests pass their own; the defaults are the real ones. */
@@ -133,6 +140,8 @@ export interface CliDeps {
   readonly pause: () => Promise<void>;
   /** The deterministic fake engine, for --fake. */
   readonly fake?: () => IntentEngine;
+  /** The live engine asking for a candidate version, for --candidate. Only called once the environment asks for it. */
+  readonly candidate?: (keys: NonNullable<ReturnType<typeof liveIntentKeys>>, candidate: Candidate) => IntentEngine;
 }
 
 /** The generative model allows 60 requests a minute per key by default. */
@@ -194,6 +203,14 @@ export function latestMeasurement(dir: string): PreviousMeasurement | null {
   return previous;
 }
 
+/**
+ * The latest measurement of the pinned `versions` in `dir`, to set a candidate
+ * beside. Null when there is none.
+ */
+export function pinnedMeasurement(_dir: string, _versions: ModelVersions): PinnedMeasurement | null {
+  throw new Error('not implemented');
+}
+
 /** 0 when every language meets the bar and every must-pass phrase is right, 2 when not, 1 when nothing was measured. */
 export async function main(argv: readonly string[], deps: CliDeps = DEFAULT_DEPS): Promise<number> {
   const args = parseArgs(argv);
@@ -205,6 +222,7 @@ export async function main(argv: readonly string[], deps: CliDeps = DEFAULT_DEPS
     deps.stdout(HELP);
     return 0;
   }
+  if (Object.keys(args.candidate).length > 0) throw new Error('not implemented');
 
   // Before anything else: without a deliberate INTENT_ENGINE=live and both keys nothing is opened or sent.
   const keys = args.fake ? null : liveIntentKeys(deps.env);

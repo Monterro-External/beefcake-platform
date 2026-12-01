@@ -14,6 +14,7 @@
  * a pull request with a fresh run of the phrase set, never a setting.
  */
 
+import type { Candidate } from '@/domain/intent-candidate';
 import type { ModelVersions } from '@/domain/intent-evals';
 import type { ModelPrice, ModelPrices } from '@/domain/intent-speed-cost';
 import type { DecisionAnswer, DecisionQuestion } from '@/domain/intents';
@@ -223,4 +224,14 @@ export function createLiveIntentEngine(options: LiveIntentEngineOptions): Intent
       return { ok: true, values, tokens: typeof tokens === 'number' ? tokens : null };
     },
   };
+}
+
+/**
+ * The live engine asking the vendors for a candidate version in place of the
+ * pinned one, for one measurement (`npm run intent:measure -- --candidate`,
+ * BCPLA-114). Only the measurement builds it: `createIntegrations()`, and so
+ * the intent box, never does.
+ */
+export function createCandidateIntentEngine(_options: LiveIntentEngineOptions, _candidate: Candidate): IntentEngine {
+  throw new Error('not implemented');
 }

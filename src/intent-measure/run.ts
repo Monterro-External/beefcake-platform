@@ -137,6 +137,26 @@ export interface MeasureOptions {
   readonly previous?: PreviousMeasurement | null;
   /** The price of each model's version, for the cost per 1,000 asks. Unpriced when left out. */
   readonly prices?: ModelPrices;
+  /**
+   * Measures a candidate version (BCPLA-114): the pinned versions' measurement
+   * it is set beside and compared with, in place of `previous`.
+   */
+  readonly pinned?: PinnedMeasurement;
+}
+
+/** The pinned versions' committed measurement a candidate version is set beside (BCPLA-114). */
+export interface PinnedMeasurement extends PreviousMeasurement {
+  readonly day: string;
+  readonly versions: ModelVersions;
+  readonly bar: readonly LanguageBar[];
+  readonly mustPass: Measurement['mustPass'];
+  readonly speed: readonly SpeedAndCost[];
+}
+
+/** A measurement of a candidate version: the pinned versions and the pinned measurement beside it. */
+export interface CandidateRun {
+  readonly pinned: ModelVersions;
+  readonly against: Omit<PinnedMeasurement, 'results'>;
 }
 
 /** One ask of the measurement, as the result file keeps it. */
@@ -183,6 +203,8 @@ export interface Measurement {
   readonly speed: readonly SpeedAndCost[];
   /** The compared measurement's speed and cost, shown beside these. Empty on a first measurement or one made before BCPLA-103. */
   readonly previousSpeed: readonly SpeedAndCost[];
+  /** Set when this measures a candidate version: never the baseline of a later comparison. Null for the pinned versions. */
+  readonly candidate: CandidateRun | null;
   readonly results: readonly MeasuredResult[];
 }
 
@@ -195,6 +217,7 @@ function firstDecideMs(calls: readonly MeasuredCall[]): number | null {
 
 export async function runMeasurement(options: MeasureOptions): Promise<Measurement> {
   const { phrases, ask, log, versions, day } = options;
+  if (options.pinned !== undefined) throw new Error('not implemented');
   const runs = options.runs ?? INTENT_BAR.runs;
   const label = options.label ?? '';
   const now = options.now ?? (() => new Date());
@@ -310,6 +333,7 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
     prices,
     speed: speedAndCost(results, versions, prices),
     previousSpeed: options.previous?.speed ?? [],
+    candidate: null,
     results,
   };
 }
