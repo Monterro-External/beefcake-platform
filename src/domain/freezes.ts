@@ -210,3 +210,51 @@ export function decideFreeze(
 
   return { ok: true, period };
 }
+
+/** What a subscription has before a freeze is booked on it. */
+export interface FreezeFacts {
+  readonly existing: readonly StoredFreeze[];
+  readonly bindingUntil: PlainDate | null;
+  readonly rules: FreezeRules;
+  readonly today: PlainDate;
+}
+
+export type FreezePreview =
+  | {
+      readonly ok: true;
+      readonly period: FreezePeriod;
+      /** Where the binding date moves, or null when the subscription has no binding period. */
+      readonly binding: { readonly from: PlainDate; readonly to: PlainDate } | null;
+    }
+  | FreezeRejection;
+
+/**
+ * What freezing would do, without doing it: the period from the same decision
+ * the freeze action makes, and where the binding date moves. An intent card
+ * shows this before Confirm, so it has to agree with the action to the day.
+ */
+export function previewFreeze(request: FreezeRequest, facts: FreezeFacts): FreezePreview {
+  const decision = decideFreeze(request, facts.existing, facts.rules, facts.today);
+  if (!decision.ok) return decision;
+  const to = extendBinding(facts.bindingUntil, decision.period);
+  return {
+    ok: true,
+    period: decision.period,
+    binding: facts.bindingUntil === null || to === null ? null : { from: facts.bindingUntil, to },
+  };
+}
+
+/**
+ * The consequence of a freeze, as the sentence an intent card shows before
+ * Confirm. `formatDate` is the caller's, so the dates read in the tenant's locale.
+ */
+export function freezeConsequence(
+  memberName: string,
+  preview: Extract<FreezePreview, { ok: true }>,
+  formatDate: (day: PlainDate) => string,
+): string {
+  const { period, binding } = preview;
+  const frozen = `${memberName}'s subscription is frozen from ${formatDate(period.startsOn)} to ${formatDate(period.endsOn)}, and runs again from ${formatDate(period.resumesOn)}.`;
+  if (binding === null) return frozen;
+  return `${frozen} The binding period moves from ${formatDate(binding.from)} to ${formatDate(binding.to)}.`;
+}

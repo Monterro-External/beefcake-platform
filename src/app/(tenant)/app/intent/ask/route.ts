@@ -1,0 +1,67 @@
+/**
+ * The intent box's ask: typed text in, ranked intent cards out (ADR-0010).
+ *
+ * A route handler, not a server action: the box asks on every pause in typing,
+ * keeps only the newest answer and aborts the request it replaces, which server
+ * actions cannot do. The request's abort signal is passed on to the vendor.
+ *
+ * Whose members are looked up comes from the session alone. Nothing is saved
+ * here: confirming an intent card is the page's own server action.
+ */
+
+import { cookies } from 'next/headers';
+import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { isIntentRole } from '@/domain/intents';
+import { createIntegrations } from '@/integrations';
+import { timezoneForCountry } from '@/jobs/runner';
+import { clock } from '@/lib/clock';
+import { getSession, tenantScopeFor } from '@/lib/session';
+import { askIntents } from '../../_intent/ask';
+import { FAKE_SCRIPT_COOKIE, fakeScriptFrom } from '../../_intent/fake-script';
+
+export const dynamic = 'force-dynamic';
+
+const NO_STORE = { 'cache-control': 'no-store' } as const;
+
+const bodySchema = z.object({
+  text: z.string().max(2000),
+  pinned: z.record(z.string(), z.record(z.string(), z.string().max(200))).optional(),
+  shown: z.array(z.string().max(100)).max(10).optional(),
+});
+
+export async function POST(request: Request): Promise<NextResponse> {
+  const session = await getSession();
+  const tenant = session.tenant;
+  // Tenant staff only. Impersonating Beefcake staff look; they do not do.
+  if (session.isBeefcakeStaff || tenant === null || !isIntentRole(session.user.role)) {
+    return NextResponse.json({ error: 'The intent box is for tenant staff' }, { status: 403, headers: NO_STORE });
+  }
+
+  const body = bodySchema.safeParse(await request.json().catch(() => null));
+  if (!body.success) {
+    return NextResponse.json(
+      { error: 'Malformed ask', hint: 'Send { text, pinned?, shown? } as JSON.' },
+      { status: 400, headers: NO_STORE },
+    );
+  }
+
+  const jar = await cookies();
+  const outcome = await askIntents(
+    tenantScopeFor(session),
+    {
+      text: body.data.text,
+      role: session.user.role,
+      // The same day the server actions use, so the intent card and Confirm agree.
+      today: clock().today(timezoneForCountry(tenant.country)),
+      pinned: body.data.pinned,
+      shown: body.data.shown,
+      signal: request.signal,
+    },
+    createIntegrations({ salt: 'beefcake', intentScript: fakeScriptFrom(jar.get(FAKE_SCRIPT_COOKIE)?.value) }),
+  );
+
+  // Replaced by a newer ask: the client is no longer listening.
+  if ('aborted' in outcome) return new NextResponse(null, { status: 499, headers: NO_STORE });
+  return NextResponse.json(outcome, { headers: NO_STORE });
+}

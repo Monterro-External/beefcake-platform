@@ -26,6 +26,7 @@ export const SETTING_KEYS = [
   'flag_new_reports',
   'flag_self_serve_freeze',
   'flag_waitlist_auto_promote',
+  'flag_intent_box',
 ] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 
@@ -50,6 +51,8 @@ export const FEATURE_FLAGS = [
   'new_reports',
   'self_serve_freeze',
   'waitlist_auto_promote',
+  // The intent box sends typed text to two model vendors: off until the owner turns it on.
+  'intent_box',
 ] as const;
 export type FeatureFlag = (typeof FEATURE_FLAGS)[number];
 
@@ -67,6 +70,7 @@ export const DEFAULT_SETTINGS: TenantSettings = {
     new_reports: false,
     self_serve_freeze: false,
     waitlist_auto_promote: true,
+    intent_box: false,
   },
 };
 
@@ -116,6 +120,7 @@ export function readSettings(rows: readonly SettingRow[]): TenantSettings {
         'flag_waitlist_auto_promote',
         DEFAULT_SETTINGS.flags.waitlist_auto_promote,
       ),
+      intent_box: readBool(map, 'flag_intent_box', DEFAULT_SETTINGS.flags.intent_box),
     },
   };
 }

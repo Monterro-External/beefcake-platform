@@ -44,6 +44,11 @@ describe('reading values', () => {
     expect(readSettings([{ key: 'flag_member_app', value: '0' }]).flags.member_app).toBe(false);
   });
 
+  it('keeps the intent box off until the tenant turns it on', () => {
+    expect(readSettings([]).flags.intent_box).toBe(false);
+    expect(readSettings([{ key: 'flag_intent_box', value: 'true' }]).flags.intent_box).toBe(true);
+  });
+
   it('falls back to the default on an unparseable value rather than NaN', () => {
     const settings = readSettings([{ key: 'retry_attempts', value: 'three' }]);
     expect(settings.retryAttempts).toBe(DEFAULT_SETTINGS.retryAttempts);
