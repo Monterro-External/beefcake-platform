@@ -13,12 +13,13 @@
  * answered, as the page does.
  */
 
-import { useTransition } from 'react';
+import { type ReactNode, useTransition } from 'react';
 import type { ActionResult } from '@/app/actions/subscriptions';
 import { Button, Callout, Card, Field, Input, Select, Skeleton } from '@/components/ui';
 import type { CardField, IntentCard } from '@/domain/intents';
 import { cn } from '@/lib/cn';
 import { INTENT_CONFIRMS } from './confirm';
+import { FieldCaption, FieldStateFrame } from './field-states';
 
 export function IntentCardView({
   card,
@@ -96,8 +97,9 @@ export function IntentCardView({
 
 /**
  * One field: the control its kind always gets, showing its field state. A new
- * field kind adds a case here; a new way to show a state (chips for candidates,
- * Accept for a suggestion) changes the case for that state.
+ * field kind adds a case here. Candidates and a suggestion are drawn the same
+ * way for every kind, by `FieldStateFrame` around the control: chips to choose
+ * from, or the suggested value on a tint with Accept.
  */
 function FieldRow({
   field,
@@ -110,11 +112,27 @@ function FieldRow({
   disabled: boolean;
   onEdit: (value: string) => void;
 }) {
+  // A suggestion is shown in the control, on its tint, but is not the field's value yet.
+  const suggested = field.state === 'suggested' ? field.candidates[0] : undefined;
   // What staff typed wins over the answer, so a control never jumps while it is edited.
-  const value = edit ?? field.value ?? '';
+  const value = edit ?? field.value ?? suggested?.value ?? '';
+  const frame = (control: ReactNode) => (
+    <FieldStateFrame field={field} disabled={disabled} onPick={onEdit}>
+      {control}
+    </FieldStateFrame>
+  );
 
   switch (field.kind) {
     case 'member':
+      if (field.state === 'candidates') return frame(<FieldCaption label={field.label} />);
+      if (suggested !== undefined) {
+        return frame(
+          <FieldCaption label={field.label}>
+            <span className="mt-1 block font-medium">{suggested.label}</span>
+            {suggested.detail !== null && <span className="block text-ink-muted">{suggested.detail}</span>}
+          </FieldCaption>,
+        );
+      }
       if (field.state !== 'filled') {
         return (
           <Field label={field.label}>
@@ -123,13 +141,23 @@ function FieldRow({
         );
       }
       return (
-        <Field label={field.label} hint={field.detail ?? undefined}>
-          <Input readOnly value={field.valueLabel ?? ''} />
-        </Field>
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <Field label={field.label} hint={field.detail ?? undefined}>
+              <Input readOnly value={field.valueLabel ?? ''} />
+            </Field>
+          </div>
+          {/* A member chosen by hand stays whatever is typed next, so staff need a way to let go of it. */}
+          {field.pinned && !disabled && (
+            <Button className="mt-5" onClick={() => onEdit('')}>
+              Change
+            </Button>
+          )}
+        </div>
       );
 
     case 'choice':
-      return (
+      return frame(
         <Field label={field.label}>
           <Select
             className={cn('w-full', value === '' && 'text-ink-muted')}
@@ -144,11 +172,11 @@ function FieldRow({
               </option>
             ))}
           </Select>
-        </Field>
+        </Field>,
       );
 
     case 'number':
-      return (
+      return frame(
         <Field label={field.label}>
           <span className="flex items-center gap-2">
             <Input
@@ -163,7 +191,7 @@ function FieldRow({
             />
             {field.unit !== null && <span className="text-ink-muted">{field.unit}</span>}
           </span>
-        </Field>
+        </Field>,
       );
 
     case 'date':
