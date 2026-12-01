@@ -43,8 +43,9 @@ its section of `CODING_STANDARDS.md`. This file is the map.
 | Integrations and fakes | `src/integrations/` | `createIntegrations()`, `PaymentProvider`, `AccessProvider.normalise` |
 | Door adapters | `src/integrations/access/` | `createAccessProviderA()` (ISO + offset), `createAccessProviderB()` (bare wall clock) |
 | Seed | `src/db/seed/` | `seedDatabase()`, `anchorsFor()`, `SCALES`; `createRng()`, `unitFor()` in `src/lib/rng.ts` |
-| Signal exports and reports | `src/export/` | `exportSignals()`, `tenantHealth()`, `churnWithPaymentLag()` |
+| Signal exports and reports | `src/export/` | `exportSignals()`, `tenantHealth()`, `churnWithPaymentLag()`, `intentOutcomesByDay()` (intent box outcome report, `tallyIntentOutcomes()` in `src/domain/intent-outcomes.ts`) |
 | Surfaces | `src/app/(tenant)`, `(member)`, `(admin)` | `/app`, `/me`, `/admin`; server actions in `src/app/actions/` |
+| Intent catalogue and view map | `src/domain/intent-catalogue/` (one file per intent and per view) | `CATALOGUE_INTENTS`, `VIEW_MAP`, `viewById()`, `catalogueGaps()`, `IntentDescription`, `ViewEntry` (ADR-0011) |
 | Intent box | `src/domain/intents.ts`, `src/app/(tenant)/app/_intent/`, `src/integrations/intent/` | `INTENTS`, `buildQuestions()`, `askIntents()`, `INTENT_PREVIEWS`, `INTENT_CONFIRMS`, `createFakeIntentEngine()`; route `/app/intent/ask`; usage events: `src/domain/intent-usage.ts`, `recordUsage()`, route `/app/intent/usage` |
 | Intent box opt-in and first-use notice | `src/domain/intent-opt-in.ts`, `_intent/opt-in.ts`, `src/app/actions/intent-box.ts` | `INTENT_SUB_PROCESSORS`, `offersIntentBoxSwitch()`, `switchIntentBox()`, `askAfterNotice()`, `usersRepo.acknowledgeIntentNotice()` |
 | Live intent engine, breaker, daily cap | `src/integrations/intent/`, `src/domain/intent-limits.ts`, `_intent/ask-cap.ts` | `createLiveIntentEngine()`, `liveIntentKeys()`, `withBreaker()`, `countAsk()`, `JEV_MODEL`, `GRUNDEN_MODEL` |
@@ -68,6 +69,7 @@ INTENT_ENGINE=live npm run intent:measure  # the phrase set against the live mod
 npm run intent:measure -- --fake           # the same runner against the deterministic fake: no keys, nothing sent; writes to data/intent-measure-fake/
 npm run jobs:payment-run -- --now 2026-09-25 --tenant ten_000000b --dry-run
 npm run export:signals -- --since 2026-01-01 --out ../beefcake-product/signals/platform/
+npm run report:intent-outcomes -- --since 2026-11-01 --tenant 'Puls Träning'   # intent cards confirmed, corrected, dismissed per day; every tenant without --tenant
 npm run db:studio                          # browse data/beefcake.db ($BEEFCAKE_DB to relocate)
 ```
 
@@ -139,7 +141,7 @@ Implementing a screen from a Figma URL follows `docs/agents/design-system.md`.
 ## Docs
 
 - `docs/agents/rules.md`: shared engineering rules and files requiring discussion.
-- `CODING_STANDARDS.md`: coding standards per area, each rule with an example to copy. Why each rule exists is in `docs/coding-standards/decisions.md`; open questions and scan sessions live beside it.
+- `CODING_STANDARDS.md`: coding standards per area, each rule with an example to copy. Why each rule exists is in `docs/coding-standards/decisions.md`; open questions and scan sessions live beside it. Its [AI features](CODING_STANDARDS.md#ai-features) section is the standard for any feature that asks an outside model.
 - `docs/gitflow.md`: branches, pull requests, releases, hotfixes and CI.
 - `docs/domain-glossary.md`: canonical vocabulary with edge cases; the three layers, segments, plans, money, classes, access, signals. No root `GLOSSARY.md`.
 - `docs/adr/0001-tenant-id-on-every-table.md`: isolation via `tenant_id` everywhere plus a repository layer.

@@ -1,43 +1,61 @@
 /**
  * Intents: the tasks staff can ask for by typing them in the intent box
- * (docs/domain-glossary.md "Intent box", ADR-0010).
+ * (docs/domain-glossary.md "Intent box", ADR-0010, ADR-0011).
  *
- * An intent is described once: a name, a sentence saying when it applies, its
- * area, its kind, who may do it and its fields. Everything else is generated
- * from that description: the questions the decision model is asked, how its
- * answers become field states, and the intent card. Nothing here is written per
- * intent, so a new intent is a new description in `INTENTS` (plus its preview
- * and its confirm binding next to the card).
+ * An intent is described once, in its own file in `intent-catalogue/intents/`:
+ * a name, a description, the view where staff do it, its area, its kind, who
+ * may do it and its fields. Everything else is generated from that entry: the
+ * questions the decision model is asked, how its answers become field states,
+ * and the intent card. Nothing here is written per intent, so a new intent is a
+ * new entry in the catalogue (plus its preview and its confirm binding next to
+ * the card).
  *
  * Pure: no database, no clock, no vendor. The member candidates and today are
  * passed in.
  */
 
+import { CATALOGUE_INTENTS } from './intent-catalogue';
+import type {
+  ChoiceField,
+  FieldChoices,
+  FieldKind,
+  FieldOption,
+  IntentArea,
+  IntentDescription,
+  IntentField,
+  IntentKind,
+  NumberField,
+  TextField,
+} from './intent-catalogue/entry';
 import { type PlainDate, isPlainDate } from './dates';
-import { FREEZE_REASONS } from './freezes';
-import { NUMERIC_SETTINGS } from './setting-change';
 import { datesTyped } from './typed-dates';
 
-export const INTENT_AREAS = [
-  'Overview',
-  'Members',
-  'Classes',
-  'Payments',
-  'Access',
-  'Reports',
-  'Settings',
-] as const;
-export type IntentArea = (typeof INTENT_AREAS)[number];
-
-export const INTENT_KINDS = ['do', 'know', 'change'] as const;
-export type IntentKind = (typeof INTENT_KINDS)[number];
-
-/** The roles that work on the tenant surface. Each intent lists the ones that may do it. */
-export const INTENT_ROLES = ['owner', 'site_manager', 'front_desk'] as const;
-export type IntentRole = (typeof INTENT_ROLES)[number];
-
-export const FIELD_KINDS = ['member', 'choice', 'number', 'date', 'text', 'on_off'] as const;
-export type FieldKind = (typeof FIELD_KINDS)[number];
+export {
+  CHOICE_SOURCES,
+  FIELD_KINDS,
+  INTENT_AREAS,
+  INTENT_KINDS,
+  INTENT_ROLES,
+  TYPED_DETAILS,
+} from './intent-catalogue/entry';
+export type {
+  ChoiceField,
+  ChoiceSource,
+  DateField,
+  FieldChoices,
+  FieldKind,
+  FieldOption,
+  IntentArea,
+  IntentDescription,
+  IntentField,
+  IntentKind,
+  IntentRole,
+  MemberField,
+  NumberField,
+  OnOffField,
+  TextField,
+  TypedDetail,
+} from './intent-catalogue/entry';
 
 export const FIELD_STATES = ['skeleton', 'candidates', 'suggested', 'filled'] as const;
 export type FieldState = (typeof FIELD_STATES)[number];
@@ -65,320 +83,12 @@ export const MAX_MEMBER_CANDIDATES = 5;
 /** The most values a field in the candidates state offers. */
 export const MAX_FIELD_CANDIDATES = 3;
 
-// ---------------------------------------------------------------------------
-// Descriptions
-// ---------------------------------------------------------------------------
-
-/** One allowed value of a choice field, with the sentence telling the model what counts as it. */
-export interface FieldOption {
-  readonly value: string;
-  readonly label: string;
-  readonly criteria: string;
-}
-
-interface FieldBase {
-  readonly id: string;
-  readonly label: string;
-  readonly required: boolean;
-  /** Behind the intent card's More: there to change, seldom needed. */
-  readonly more?: boolean;
-}
-
-/** What a tenant has that a choice field can offer as its values on every ask. */
-export const CHOICE_SOURCES = ['sites', 'plans'] as const;
-export type ChoiceSource = (typeof CHOICE_SOURCES)[number];
-/** The tenant's own values per source, looked up for the ask. */
-export type FieldChoices = Readonly<Partial<Record<ChoiceSource, readonly FieldOption[]>>>;
-
-/** The typed details the generative model copies out of the text. */
-export const TYPED_DETAILS = ['name', 'email', 'phone'] as const;
-export type TypedDetail = (typeof TYPED_DETAILS)[number];
-
-/** A member of the tenant, looked up from the typed words and offered as candidates. */
-export interface MemberField extends FieldBase {
-  readonly kind: 'member';
-  /** The yes/no the model is asked to decide whether the text states this field at all. */
-  readonly mentioned: string;
-}
-
-export interface ChoiceField extends FieldBase {
-  readonly kind: 'choice';
-  readonly mentioned: string;
-  readonly options: readonly FieldOption[];
-  /** The values are the tenant's own (its sites, its active plans) instead of `options`. */
-  readonly optionsFrom?: ChoiceSource;
-}
-
-/** A whole number in a range, such as a length in months. */
-export interface NumberField extends FieldBase {
-  readonly kind: 'number';
-  readonly mentioned: string;
-  readonly min: number;
-  readonly max: number;
-  /** Shown after the value. Left out when the unit depends on another field. */
-  readonly unit?: { readonly one: string; readonly other: string };
-  /**
-   * Read from the text as typed instead of being picked from min to max by the
-   * decision model: for a range too wide to list, or one that depends on
-   * another field. The model is only asked whether the text gives the number.
-   */
-  readonly asTyped?: boolean;
-  /**
-   * Not asked of the model: it starts at this many years before today's year,
-   * as the registration form prefills a birth year, and staff change it.
-   */
-  readonly defaultsTo?: { readonly yearsBeforeToday: number };
-}
-
 /**
- * A calendar day. It starts at its default and staff change it. With
- * `mentioned` it is also a typed detail (AC6): a date typed in the text is read
- * as typed (`datesTyped()`), and the decision model is only asked whether the
- * text gives this day; filled at 0.85, otherwise at most a suggestion.
+ * The intents the intent box offers: the catalogue's intents, in its order. A
+ * new intent is a new entry there, and the compiler then asks for its preview
+ * and, unless it is a know intent, its confirm binding.
  */
-export interface DateField extends FieldBase {
-  readonly kind: 'date';
-  readonly defaultsTo: 'today';
-  readonly mentioned?: string;
-}
-
-/**
- * A typed detail: text no list holds, such as a name or an email address. The
- * generative model copies it out of the typed text and the decision model then
- * checks that the text states it. Never picked from options.
- */
-export interface TextField extends FieldBase {
-  readonly kind: 'text';
-  readonly detail: TypedDetail;
-  /** What the generative model is asked to copy out of the text. */
-  readonly reads: string;
-}
-
-/** Yes or no. Not asked of the model: it starts at its default and staff change it. */
-export interface OnOffField extends FieldBase {
-  readonly kind: 'on_off';
-  readonly defaultsTo: boolean;
-}
-
-export type IntentField = MemberField | ChoiceField | NumberField | DateField | TextField | OnOffField;
-
-export interface IntentDescription {
-  readonly id: string;
-  /** The task, in the staff screens' words. */
-  readonly name: string;
-  readonly area: IntentArea;
-  readonly kind: IntentKind;
-  /** When this intent applies. The model reads it literally. */
-  readonly when: string;
-  readonly roles: readonly IntentRole[];
-  /** Required fields first. */
-  readonly fields: readonly IntentField[];
-}
-
-const FREEZE_SUBSCRIPTION = {
-  id: 'freeze-subscription',
-  name: 'Freeze a subscription',
-  area: 'Members',
-  kind: 'do',
-  when: 'Staff want to freeze a member’s subscription: pause it for a whole number of months, for example for travel, an injury, parental leave or work.',
-  roles: INTENT_ROLES,
-  fields: [
-    {
-      id: 'member',
-      label: 'Member',
-      kind: 'member',
-      required: true,
-      mentioned: 'Does the text name the member whose subscription is to be frozen?',
-    },
-    {
-      id: 'startsOn',
-      label: 'Start date',
-      kind: 'date',
-      required: true,
-      defaultsTo: 'today',
-      mentioned: 'Does the text give the date the freeze starts?',
-    },
-    {
-      id: 'months',
-      label: 'Length',
-      kind: 'number',
-      required: true,
-      mentioned: 'Does the text say how long the freeze is, as a number of months?',
-      min: 1,
-      max: 12,
-      unit: { one: 'month', other: 'months' },
-    },
-    {
-      id: 'reason',
-      label: 'Reason',
-      kind: 'choice',
-      required: true,
-      mentioned: 'Does the text say why the member wants the freeze?',
-      // The same values the member page's freeze form saves.
-      options: FREEZE_REASONS,
-    },
-  ],
-} as const satisfies IntentDescription;
-
-const CHANGE_SETTING = {
-  id: 'change-setting',
-  name: 'Change a setting',
-  area: 'Settings',
-  kind: 'change',
-  // Worded without "freeze": the task here is the limit, not freezing somebody.
-  when: 'The owner wants to change one of the gym’s numeric settings: the notice period in days, the number of payment retry attempts, the days between retries, the access grace in hours, the longest single period a subscription may be frozen in months, or the frozen months allowed per year.',
-  roles: ['owner'],
-  fields: [
-    {
-      id: 'setting',
-      label: 'Setting',
-      kind: 'choice',
-      required: true,
-      mentioned: 'Does the text name the setting to change?',
-      options: NUMERIC_SETTINGS.map((setting) => ({
-        value: setting.key,
-        label: setting.label,
-        criteria: setting.criteria,
-      })),
-    },
-    {
-      id: 'value',
-      label: 'New value',
-      kind: 'number',
-      required: true,
-      mentioned:
-        'Does the text give the new value as a number, for example a number of days, hours, months or attempts?',
-      // Wider than any setting's own range: the preview refuses outside that, in the Settings page's words.
-      min: 0,
-      max: 9999,
-      asTyped: true,
-    },
-  ],
-} as const satisfies IntentDescription;
-
-const REGISTER_MEMBER = {
-  id: 'register-member',
-  name: 'Register a new member',
-  area: 'Members',
-  kind: 'do',
-  when: 'Staff want to register a new member: sign up somebody who is joining the gym today, with their name, email address, home site and plan.',
-  roles: INTENT_ROLES,
-  fields: [
-    {
-      id: 'name',
-      label: 'Name',
-      kind: 'text',
-      required: true,
-      detail: 'name',
-      reads: 'the full name of the person who is joining, exactly as written',
-    },
-    { id: 'email', label: 'Email', kind: 'text', required: true, detail: 'email', reads: 'an email address' },
-    {
-      id: 'site',
-      label: 'Home site',
-      kind: 'choice',
-      required: true,
-      mentioned: 'Does the text name the site the new member will train at?',
-      options: [],
-      optionsFrom: 'sites',
-    },
-    {
-      id: 'plan',
-      label: 'Plan',
-      kind: 'choice',
-      required: true,
-      mentioned: 'Does the text name the plan the new member is joining on?',
-      options: [],
-      optionsFrom: 'plans',
-    },
-    { id: 'phone', label: 'Phone', kind: 'text', required: false, more: true, detail: 'phone', reads: 'a phone number' },
-    {
-      id: 'birthYear',
-      label: 'Birth year',
-      kind: 'number',
-      required: false,
-      more: true,
-      mentioned: 'Does the text give the year the new member was born?',
-      min: 1900,
-      max: 2100,
-      // The registration form's own prefill.
-      defaultsTo: { yearsBeforeToday: 32 },
-    },
-    { id: 'issueCard', label: 'Issue an access card', kind: 'on_off', required: false, more: true, defaultsTo: true },
-  ],
-} as const satisfies IntentDescription;
-
-/**
- * Find a member has no field: what it searches for is the part of the typed
- * text that points at members (`MemberLookup.search`), and its answer is the
- * Members list's own search.
- */
-const FIND_MEMBER = {
-  id: 'find-member',
-  name: 'Find a member',
-  area: 'Members',
-  kind: 'know',
-  when: 'Staff want to find or look up a member, or typed only a person’s name, an email, a phone number or a card id.',
-  roles: INTENT_ROLES,
-  fields: [],
-} as const satisfies IntentDescription;
-
-const SHOW_SUBSCRIPTION = {
-  id: 'show-subscription',
-  name: "Show a member's subscription",
-  area: 'Members',
-  kind: 'know',
-  // The last sentence is there because Danish "vis mettes medlemskab" picked
-  // cancelling (measured 1 December). `npm run intent:measure` measures it again.
-  when: 'Staff want to see, show or look at a member’s subscription: its plan, price, binding date, access card and status. Showing or looking at a subscription is this task, not cancelling it.',
-  roles: INTENT_ROLES,
-  fields: [
-    {
-      id: 'member',
-      label: 'Member',
-      kind: 'member',
-      required: true,
-      mentioned: 'Does the text name the member whose subscription is to be shown?',
-    },
-  ],
-} as const satisfies IntentDescription;
-
-/**
- * End a freeze has one field: the member. The freeze it ends follows from the
- * member's freezes, the current one, else the next upcoming one
- * (`freezeToEnd()`), and the card's consequence names it.
- */
-const END_FREEZE = {
-  id: 'end-freeze',
-  name: 'End a freeze',
-  area: 'Members',
-  kind: 'do',
-  when: 'Staff want to end a member’s freeze early, or remove one that is booked, so the subscription runs again: unfreeze it, take it off freeze.',
-  roles: INTENT_ROLES,
-  fields: [
-    {
-      id: 'member',
-      label: 'Member',
-      kind: 'member',
-      required: true,
-      mentioned: 'Does the text name the member whose freeze is to end?',
-    },
-  ],
-} as const satisfies IntentDescription;
-
-/**
- * The intents the intent box offers. A new intent is added here, and the
- * compiler then asks for its preview and, unless it is a know intent, its
- * confirm binding.
- */
-export const INTENTS = [
-  FREEZE_SUBSCRIPTION,
-  CHANGE_SETTING,
-  REGISTER_MEMBER,
-  FIND_MEMBER,
-  SHOW_SUBSCRIPTION,
-  END_FREEZE,
-] as const satisfies readonly IntentDescription[];
+export const INTENTS = CATALOGUE_INTENTS;
 export type IntentId = (typeof INTENTS)[number]['id'];
 /** The intents with a Confirm. A know intent answers; it has nothing to carry out. */
 export type ConfirmedIntentId = Exclude<(typeof INTENTS)[number], { readonly kind: 'know' }>['id'];
@@ -621,7 +331,7 @@ export function buildQuestions(
     [INTENT_QUESTION]: {
       type: 'choice',
       instructions: 'Which task is the text asking for?',
-      options: Object.fromEntries(catalogue.map((intent) => [intent.name, intent.when])),
+      options: Object.fromEntries(catalogue.map((intent) => [intent.name, intent.description])),
     },
     [ON_TOPIC_QUESTION]: { type: 'yes_no', instructions: ON_TOPIC_INSTRUCTIONS },
     [PERSONAL_DATA_QUESTION]: { type: 'yes_no', instructions: PERSONAL_DATA_INSTRUCTIONS },

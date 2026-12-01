@@ -17,17 +17,22 @@ import {
   accessEvents,
   accessSyncState,
   charges,
+  events,
   members,
   paymentRuns,
   sites,
   subscriptions,
+  tenants,
+  users,
 } from '@/db/schema';
-import { type TenantScope, guard } from '@/db/repositories/scope';
+import type { Db } from '@/db/client';
+import { type AdminScope, type TenantScope, guard } from '@/db/repositories/scope';
 import * as classesRepo from '@/db/repositories/classes';
 import {
   type BillingPeriod,
   type PlainDate,
   TIMEZONES,
+  type Timezone,
   addDays,
   billingPeriodOf,
   differenceInDays,
@@ -37,6 +42,12 @@ import {
 import type { Currency, Money } from '@/domain/money';
 import { type SiteClassFill, tallyClassFill } from '@/domain/class-fill';
 import { type HealthInputs, type HealthScore, scoreTenantHealth } from '@/domain/health';
+import {
+  type IntentOutcomeGroup,
+  type IntentOutcomeRow,
+  tallyIntentOutcomes,
+} from '@/domain/intent-outcomes';
+import { timezoneForCountry } from '@/jobs/runner';
 
 export interface ReportWindow {
   readonly from: PlainDate;
@@ -568,6 +579,97 @@ export function tenantHealth(scope: TenantScope, today: PlainDate, now: Date): H
   };
 
   return { inputs, score: scoreTenantHealth(inputs), activeMembers: active };
+}
+
+// ---------------------------------------------------------------------------
+// Intent box outcomes
+// ---------------------------------------------------------------------------
+
+export type { IntentOutcomeRow } from '@/domain/intent-outcomes';
+
+/** The two usage events the outcome report reads, and nothing else. */
+const OUTCOME_ACTIONS = ['intent.confirmed', 'intent.dismissed'] as const;
+
+/**
+ * Confirmed, corrected and dismissed intent cards per intent and site-local
+ * day, from `since` on, with the share of each and the fields corrected by
+ * hand (BCPLA-105). A card counts on its day in the timezone of the staff
+ * user's site, or of the tenant's country for staff with no home site.
+ */
+export function intentOutcomesByDay(scope: TenantScope, since: PlainDate): IntentOutcomeRow[] {
+  const groups = intentOutcomeGroups(scope.db, since, scope.tenantId);
+  guard(scope, 'events', groups);
+  return tallyIntentOutcomes(groups.map(toOutcomeGroup), since);
+}
+
+/** The outcome report for every tenant, each counted apart. */
+export function allIntentOutcomesByDay(admin: AdminScope, since: PlainDate): IntentOutcomeRow[] {
+  return tallyIntentOutcomes(intentOutcomeGroups(admin.db, since, null).map(toOutcomeGroup), since);
+}
+
+interface OutcomeQueryRow {
+  readonly tenantId: string | null;
+  readonly intentId: string | null;
+  readonly siteTimezone: Timezone | null;
+  readonly country: string;
+  readonly hourStart: string;
+  readonly confirmed: number;
+  readonly corrected: number;
+  readonly dismissed: number;
+  readonly fieldsCorrected: number;
+}
+
+/**
+ * One grouped query over `events`: per tenant, intent, the staff user's
+ * timezone and UTC hour. Read through the `(action, at)` index; at Nordic
+ * Fitness Group's volume it returns a row per hour with intent cards, not a
+ * row per card. Every joined table is filtered on the event's tenant.
+ */
+function intentOutcomeGroups(db: Db, since: PlainDate, tenantId: string | null): OutcomeQueryRow[] {
+  // The earliest start of `since` across the Nordic timezones; the tally drops
+  // the hours before `since` in each staff user's own timezone.
+  const from = new Date(Math.min(...TIMEZONES.map((timezone) => startOfDay(since, timezone).getTime())));
+  const fieldsCorrected = sql<number>`coalesce(json_extract(${events.payloadJson}, '$.fields_corrected'), 0)`;
+  const isConfirmed = sql`${events.action} = 'intent.confirmed'`;
+  const hourStart = sql<string>`strftime('%Y-%m-%dT%H:00:00.000Z', ${events.at})`;
+  return db
+    .select({
+      tenantId: events.tenantId,
+      intentId: events.subjectId,
+      siteTimezone: sites.timezone,
+      country: tenants.country,
+      hourStart,
+      confirmed: sql<number>`sum(case when ${isConfirmed} and ${fieldsCorrected} = 0 then 1 else 0 end)`,
+      corrected: sql<number>`sum(case when ${isConfirmed} and ${fieldsCorrected} > 0 then 1 else 0 end)`,
+      dismissed: sql<number>`sum(case when ${events.action} = 'intent.dismissed' then 1 else 0 end)`,
+      fieldsCorrected: sql<number>`sum(case when ${isConfirmed} then ${fieldsCorrected} else 0 end)`,
+    })
+    .from(events)
+    .innerJoin(tenants, eq(tenants.id, events.tenantId))
+    .leftJoin(users, and(eq(users.id, events.actorId), eq(users.tenantId, events.tenantId)))
+    .leftJoin(sites, and(eq(sites.id, users.siteId), eq(sites.tenantId, events.tenantId)))
+    .where(
+      and(
+        inArray(events.action, [...OUTCOME_ACTIONS]),
+        gte(events.at, from.toISOString()),
+        tenantId === null ? undefined : eq(events.tenantId, tenantId),
+      ),
+    )
+    .groupBy(events.tenantId, events.subjectId, sites.timezone, tenants.country, hourStart)
+    .all();
+}
+
+function toOutcomeGroup(row: OutcomeQueryRow): IntentOutcomeGroup {
+  return {
+    tenantId: row.tenantId ?? '',
+    intentId: row.intentId ?? '',
+    timezone: row.siteTimezone ?? timezoneForCountry(row.country),
+    hourStart: new Date(row.hourStart),
+    confirmed: row.confirmed,
+    corrected: row.corrected,
+    dismissed: row.dismissed,
+    fieldsCorrected: row.fieldsCorrected,
+  };
 }
 
 export { billingPeriodOf, lt, or };
