@@ -35,6 +35,7 @@ import {
   phraseId,
   scoreAnswer,
 } from '@/domain/intent-evals';
+import type { ModelPrices, SpeedAndCost } from '@/domain/intent-speed-cost';
 import type { IntentEngineCall } from '@/integrations';
 import type { IntentRole } from '@/domain/intents';
 
@@ -134,6 +135,8 @@ export interface MeasureOptions {
   readonly onProgress?: (done: number, total: number) => void;
   /** The latest committed measurement to compare with. Null or left out for a first measurement. */
   readonly previous?: PreviousMeasurement | null;
+  /** The price of each model's version, for the cost per 1,000 asks. Unpriced when left out. */
+  readonly prices?: ModelPrices;
 }
 
 /** One ask of the measurement, as the result file keeps it. */
@@ -174,6 +177,10 @@ export interface Measurement {
   readonly comparison: Comparison;
   /** The bar met and every must-pass phrase right. */
   readonly passes: boolean;
+  /** The prices the cost was worked out with. */
+  readonly prices: ModelPrices;
+  /** Each model's p50 and p95 time and cost per 1,000 asks, over every language and per language. Reported, not checked. */
+  readonly speed: readonly SpeedAndCost[];
   readonly results: readonly MeasuredResult[];
 }
 
@@ -297,6 +304,8 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
     mustPass,
     comparison: compareMeasurements(results, options.previous ?? null),
     passes: meetsBar && mustPass.failures.length === 0,
+    prices: options.prices ?? { decide: null, read: null },
+    speed: [],
     results,
   };
 }

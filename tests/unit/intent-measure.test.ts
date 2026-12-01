@@ -19,7 +19,7 @@ import { type Phrase, phraseId } from '@/domain/intent-evals';
 import { INTENT_ASK_TRACE } from '@/domain/intent-log';
 import { type LangfuseAnswer, type LangfuseRequest, createFakeIntentEngine } from '@/integrations';
 import { measuredAsk } from '@/intent-measure/ask';
-import { type CliDeps, main, parseArgs } from '@/intent-measure/cli';
+import { type CliDeps, latestMeasurement, main, parseArgs } from '@/intent-measure/cli';
 import { EXPERIMENT_TRACE, createMeasureLog, measureLog } from '@/intent-measure/log';
 import {
   type AskResult,
@@ -421,6 +421,84 @@ describe('the summary a pull request quotes', () => {
   });
 });
 
+describe('speed and cost in a measurement', () => {
+  const PRICES = {
+    decide: { currency: 'USD', perMillionTokens: 0.5, placeholder: false },
+    read: { currency: 'USD', perMillionTokens: 2, placeholder: true },
+  } as const;
+
+  /** Every ask one decision call of 160 ms and 200 tokens; registering also reads, 264 ms and 100 tokens. */
+  async function costedAsk(text: string): Promise<AskResult> {
+    const right = await rightAsk(text);
+    const calls: MeasuredCall[] = [{ ...decide(160), tokens: 200 }];
+    if (text === register.text) calls.push({ ...read, tokens: 100 });
+    return { ...right, calls };
+  }
+
+  it('records each model’s p50 and p95 time and cost per 1,000 asks, with the prices it was given', async () => {
+    const measurement = await runMeasurement({ phrases: PHRASES, ask: costedAsk, log: null, versions: VERSIONS, day: DAY, prices: PRICES });
+    expect(measurement.prices).toEqual(PRICES);
+    expect(measurement.speed[0]).toMatchObject({ model: 'decide', version: 'jev-1.14.0', lang: null, p50Ms: 160, p95Ms: 160 });
+    expect(measurement.speed[0]?.costPerThousandAsks).toBeCloseTo(0.1, 10);
+    expect(measurement.speed.map((row) => `${row.model} ${row.lang ?? 'all'}`)).toEqual([
+      'decide all',
+      'decide en',
+      'decide sv',
+      'read all',
+      'read en',
+      'read sv',
+    ]);
+  });
+
+  it('shows time and cost per model and language beside the previous measurement’s, and is checked against no bar', async () => {
+    const measurement = await runMeasurement({
+      phrases: PHRASES,
+      ask: costedAsk,
+      log: null,
+      versions: VERSIONS,
+      day: DAY,
+      prices: PRICES,
+      previous: {
+        file: '2026-11-20-jev-1.13.0-deepseek-v4.1-flash-1017.json',
+        results: [],
+        speed: [
+          {
+            model: 'decide',
+            version: 'jev-1.13.0',
+            lang: null,
+            p50Ms: 180,
+            p95Ms: 400,
+            costPerThousandAsks: 0.12,
+            currency: 'USD',
+            placeholderPrice: false,
+          },
+        ],
+      },
+    });
+    const summary = measurementSummary(measurement, 'result.json');
+    expect(summary).toContain('## Speed and cost');
+    expect(summary).toContain(
+      '| Model | Language | p50 ms | p95 ms | Cost per 1,000 asks | Before: p50 ms | Before: p95 ms | Before: cost per 1,000 asks |',
+    );
+    expect(summary).toContain('| decision `jev-1.14.0` | all | 160 | 160 | 0.1000 USD | 180 | 400 | 0.1200 USD |');
+    expect(summary).toContain('| decision `jev-1.14.0` | en | 160 | 160 | 0.1000 USD | n/a | n/a | n/a |');
+    expect(summary).toContain('| generative `deepseek-v4.1-flash-1017` | all | 264 | 264 | 0.0667 USD* | n/a | n/a | n/a |');
+    expect(summary).toContain('| generative `deepseek-v4.1-flash-1017` | en | n/a | n/a | 0.0000 USD* | n/a | n/a | n/a |');
+    expect(summary).toContain('| generative `deepseek-v4.1-flash-1017` | sv | 264 | 264 | 0.2000 USD* | n/a | n/a | n/a |');
+    expect(summary).toContain('* A placeholder price, not the vendor’s');
+    const at = (heading: string): number => summary.indexOf(heading);
+    expect(at('## Compared with the last measurement')).toBeLessThan(at('## Speed and cost'));
+    expect(at('## Speed and cost')).toBeLessThan(at('## Misses'));
+  });
+
+  it('says n/a for the cost of a model whose version has no price', async () => {
+    const measurement = await runMeasurement({ phrases: PHRASES, ask: costedAsk, log: null, versions: VERSIONS, day: DAY });
+    expect(measurementSummary(measurement, 'result.json')).toContain(
+      '| decision `jev-1.14.0` | all | 160 | 160 | n/a | n/a | n/a | n/a |',
+    );
+  });
+});
+
 // ---------------------------------------------------------------------------
 // The command
 // ---------------------------------------------------------------------------
@@ -564,6 +642,22 @@ describe('npm run intent:measure', () => {
     };
     expect(written.comparison.previous).toBe('2026-12-05-fake-fake.json');
     expect(readFileSync(join(dir, '2026-12-06-fake-fake.md'), 'utf8')).toContain('Compared with `2026-12-05-fake-fake.json`.');
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('shows time and cost columns for a run against the fake, and the last run’s figures beside them', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'beefcake-intent-measure-speed-'));
+    const run = deps({ env: {}, fake: () => createFakeIntentEngine() });
+    await main(['--fake', '--out', dir, '--runs', '1'], { ...run, today: () => '2026-12-04' as PlainDate });
+    const first = readFileSync(join(dir, '2026-12-04-fake-fake.md'), 'utf8');
+    expect(first).toContain('## Speed and cost');
+    expect(first).toMatch(/\| decision `fake` \| all \| \d+ \| \d+ \| \d+\.\d{4} USD\* \| n\/a \| n\/a \| n\/a \|/);
+    expect(first).toMatch(/\| generative `fake` \| sv \| (\d+|n\/a) \| (\d+|n\/a) \| \d+\.\d{4} USD\* \|/);
+    expect(latestMeasurement(dir)?.speed?.length).toBeGreaterThan(0);
+
+    await main(['--fake', '--out', dir, '--runs', '1'], { ...run, today: () => '2026-12-05' as PlainDate });
+    const second = readFileSync(join(dir, '2026-12-05-fake-fake.md'), 'utf8');
+    expect(second).toMatch(/\| decision `fake` \| all \| \d+ \| \d+ \| \d+\.\d{4} USD\* \| \d+ \| \d+ \| \d+\.\d{4} USD\* \|/);
     rmSync(dir, { recursive: true, force: true });
   });
 
