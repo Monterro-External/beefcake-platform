@@ -23,7 +23,7 @@ its section of `CODING_STANDARDS.md`. This file is the map.
 - Drizzle ORM on better-sqlite3. Schema in `src/db/schema.ts`, SQL migrations in `src/db/migrations/`.
 - Tailwind 4; tokens in `tokens/tokens.json`; components in `src/components/ui`.
 - Vitest unit tests in `tests/unit/`, a handful of Playwright flows in `tests/e2e/`.
-- No queue, no auth in dev (persona switcher), no external services: fakes write to `outbox`.
+- No queue, no auth in dev (persona switcher), no external services by default: fakes write to `outbox`; the intent engine goes live only with `INTENT_ENGINE=live` (ADR-0010).
 - Ids are prefixed text (`ten_`, `sit_`, `mem_`, `sub_`, `chg_`), see `ID_PREFIXES` in `src/db/ids.ts`.
 
 ## Code by concept
@@ -143,6 +143,7 @@ Implementing a screen from a Figma URL follows `docs/agents/design-system.md`.
 - `docs/adr/0007-sqlite-for-now.md`: one SQLite file, and the conditions for leaving it.
 - `docs/adr/0008-three-surfaces-one-application.md`: tenant, member and admin in one Next.js app.
 - `docs/adr/0009-report-queries-in-export.md`: cross-entity report queries live in `src/export/reports.ts`.
+- `docs/adr/0010-intent-engine-is-the-first-live-service.md`: the intent engine's live clients, its fake, route handlers and the breaker.
 - `docs/runbooks/payment-run-failed.md`: 07:00 and the run has not finished, or a double charge.
 - `docs/runbooks/access-sync-stuck.md`: a door on a stale allow-list, or the sync-lag alert.
 - `docs/runbooks/tenant-onboarding.md`: signed contract to a gym that charges and opens its door.

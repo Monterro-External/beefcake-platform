@@ -1,0 +1,63 @@
+# 10. The intent engine is the first live external service
+
+- Status: accepted
+- Date: 2026-12-01
+- Deciders: Per Hassle
+
+## Context
+
+Until now every integration was a deterministic fake writing to `outbox`, and
+every call below a page was synchronous. The intent box (BCPRO-159) asks two
+outside models on each pause in typing: a decision model (TypeSafe's Jev) and a
+generative model (Grunden's). Its point is how those models behave, so a fake
+cannot stand in for them in production. A fake is still needed for tests, CI and
+everyday development.
+
+The alternatives were a server action per pause in typing, or a route handler.
+Server actions from one client run one at a time and cannot be aborted, so a
+fast typist would wait behind answers to text that is already gone.
+
+## Decision
+
+- `createIntegrations()` gains `intent: IntentEngine`, with one call per model:
+  decide and read. The deterministic fake in `src/integrations/intent/` is the
+  default. The live clients run only when `INTENT_ENGINE=live` is set and both
+  keys are present.
+- The fake ranks intents by word overlap with each intent's name and
+  when-sentence, and reads typed details only where they appear literally in the
+  text. It can be told to be slow or unavailable. It does not write to `outbox`,
+  because typed staff text is not a notification. The fake keeps its calls in
+  memory so tests can assert on them.
+- Asking happens in route handlers under `/app/intent/`. The client drops every
+  answer but the newest and aborts the request it replaces. The server passes
+  the request's abort signal on to the vendor. Confirming a task is a server
+  action in `src/app/actions/`, like any other write.
+- `src/domain/intents.ts` stays pure: it builds the questions and reads the
+  answers. Repository lookups stay synchronous. Only the vendor call is async.
+- Keys are secret parameters in the AppHost, held in the deployment's secret
+  store, and never in the repo or in tenant settings. Pinned model versions are
+  constants in code with no environment override, so a version change is a pull
+  request with a fresh measurement run.
+- A circuit breaker in the server process marks the engine unavailable after 3
+  failures or timeouts in a row, for 60 seconds. While it is open, the route
+  answers `{ available: false }` without calling the vendor. The client hides the
+  intent box on that answer or on any failed request, says nothing, and asks
+  again after 60 seconds. A failure of the generative model alone leaves typed
+  details empty.
+
+## Consequences
+
+"No external services" now means none by default. A test run, CI and
+`npm run dev` send nothing outside the machine unless someone sets
+`INTENT_ENGINE=live`.
+
+Typed text is not in `outbox`, so "what did the engine get" is answered from the
+fake's call log in tests and from Langfuse in a live run, not from the database.
+
+The breaker state is per server process. With more than one instance, each one
+learns about an outage on its own, which costs at most 3 failed requests per
+instance.
+
+The fake shows that a card is built correctly, not that the models rank well.
+That is measured against the live models on a fixed phrase set whenever a pinned
+version or an intent changes.
