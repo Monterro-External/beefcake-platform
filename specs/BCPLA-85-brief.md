@@ -134,7 +134,8 @@ Feature: Intent box on the tenant surface
   @happy
   Scenario: AS-8 Front desk ends a member's freeze from the intent box
     Given the intent box is on for Puls Träning
-    And Sara Lind of Puls Träning has a 2-month freeze that started 10 days ago
+    And Sara Lind of Puls Träning has a subscription in its binding period
+    And Sara Lind has a 2-month freeze that started 10 days ago and pushed her binding date out
     And the front desk at Puls Träning is on the overview
     When the front desk types "end sara lind's freeze" in the intent box
     Then the first intent card is "End a freeze" under Members
@@ -373,7 +374,7 @@ Reduced motion (no animation, a still skeleton) is checked by hand in review; Pl
 
 - **App:** `playwright.config.ts` starts its own `npm run dev` on `127.0.0.1:3100` (`E2E_PORT` to move it), against a database from `npm run db:reset -- --scale small`. Verified for the existing app. The intent box, its cards and the `intent_box` switch do not exist yet: **missing**, built by the Spec's tickets.
 - **Accounts:** personas through `personaFor(role, tenantName)` and `signIn` in `tests/e2e/helpers.ts`; front desk, site manager and owner exist for Puls Träning and Nordic Fitness Group. Verified.
-- **Data:** tests share one SQLite file and run serially (`workers: 1`). Members named in scenarios (Sara Lind, Anna Berg, Anna Holm, Erik Holm) are created by each test through `withDb` or `cleanMember`, so no test depends on seed names. The `intent_box` flag is set per test. Nordic Fitness Group's many Annas (AS-4, AS-13) come from the seed: a seeded database had 46 active members named Anna. Verified.
+- **Data:** tests share one SQLite file and run serially (`workers: 1`). `withDb` opens it read-only and `cleanMember` only picks an existing seed member, so neither can set up a named member. Sara Lind, Anna Berg and Anna Holm, their subscriptions, binding dates and freezes, and the `intent_box` flag come from a writable fixture under `tests/e2e/intent-box/` modelled on `tests/e2e/class-fill/hornstull.ts`: its own `better-sqlite3` handle, rows placed relative to the seeded today, everything removed when the test ends, pass or fail. This fixture is **missing**. Erik Holm is created through the card by the scenarios that register him; the fixture's teardown removes him by email. Nordic Fitness Group's many Annas (AS-4, AS-13) come from the seed: a seeded database had 46 active members named Anna. Verified.
 - **Outside services:** the intent engine is the deterministic fake from ADR-0010, the default in development and CI. The scriptable answers and the "unavailable" switches the scenarios need (Q2) are **missing** and come with the engine ticket. No test calls TypeSafe, Grunden or Langfuse.
 - **Seed test:** `tests/e2e/seed.spec.ts` signs in as Puls Träning's front desk and opens `/app`. Verified.
 
