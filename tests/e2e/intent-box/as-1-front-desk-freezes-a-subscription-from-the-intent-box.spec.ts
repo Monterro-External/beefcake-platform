@@ -39,7 +39,7 @@ function monthsLater(day: string, months: number): string {
 test.describe('Intent box on the tenant surface', { tag: ['@acceptance', '@intent-box'] }, () => {
   test.setTimeout(90_000);
 
-  test('AS-1 Front desk freezes a subscription from the intent box', { tag: ['@happy', '@BCPLA-85'] }, async ({
+  test('AS-1 Front desk freezes a subscription from the intent box', { tag: ['@happy', '@smoke', '@BCPLA-85'] }, async ({
     page,
     context,
     intentBox: arrange,
