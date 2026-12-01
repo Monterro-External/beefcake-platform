@@ -81,10 +81,8 @@ function previewFreezeSubscription(context: PreviewContext, values: Readonly<Rec
   const preview = previewFreeze(
     { startsOn, months },
     {
-      existing: subscriptionsRepo
-        .listFreezes(scope, subscription.id)
-        .map((freeze) => ({ startsOn: freeze.startsOn as PlainDate, endsOn: freeze.endsOn as PlainDate })),
-      bindingUntil: (subscription.bindingUntil as PlainDate | null) ?? null,
+      existing: subscriptionsRepo.freezeRecords(scope, subscription.id),
+      bindingUntil: subscriptionsRepo.toRecord(subscription).bindingUntil,
       rules: {
         maxFreezeMonths: settings.maxFreezeMonths,
         maxFreezeMonthsPerYear: settings.maxFreezeMonthsPerYear,
@@ -113,14 +111,7 @@ function previewEndFreeze(context: PreviewContext, values: Readonly<Record<strin
   const freeze =
     subscription === null
       ? null
-      : freezeToEnd(
-          subscriptionsRepo.listFreezes(scope, subscription.id).map((row) => ({
-            id: row.id,
-            startsOn: row.startsOn as PlainDate,
-            endsOn: row.endsOn as PlainDate,
-          })),
-          today,
-        );
+      : freezeToEnd(subscriptionsRepo.freezeRecords(scope, subscription.id), today);
   if (subscription === null || freeze === null) return { ok: false, refusal: `${member.name} has no freeze to end.` };
 
   const record = subscriptionsRepo.toRecord(subscription);
@@ -189,7 +180,8 @@ function answerShowSubscription(context: PreviewContext, values: Readonly<Record
   const member = membersRepo.getMember(scope, values.member ?? '');
   if (member === null) return { ok: false, refusal: 'No such member.' };
 
-  const subscription = subscriptionsRepo.currentSubscription(scope, member.id);
+  const row = subscriptionsRepo.currentSubscription(scope, member.id);
+  const subscription = row === null ? null : subscriptionsRepo.toRecord(row);
   const plan =
     subscription === null
       ? null
@@ -197,13 +189,7 @@ function answerShowSubscription(context: PreviewContext, values: Readonly<Record
   const state =
     subscription === null
       ? 'pending'
-      : effectiveStatus(
-          subscriptionsRepo.toRecord(subscription),
-          subscriptionsRepo
-            .listFreezes(scope, subscription.id)
-            .map((freeze) => ({ startsOn: freeze.startsOn as PlainDate, endsOn: freeze.endsOn as PlainDate })),
-          today,
-        );
+      : effectiveStatus(subscription, subscriptionsRepo.freezeRecords(scope, subscription.id), today);
 
   return {
     ok: true,
@@ -215,7 +201,7 @@ function answerShowSubscription(context: PreviewContext, values: Readonly<Record
         {
           label: 'Binding until',
           value:
-            subscription?.bindingUntil == null ? 'No binding' : formatDate(subscription.bindingUntil as PlainDate, locale),
+            subscription?.bindingUntil == null ? 'No binding' : formatDate(subscription.bindingUntil, locale),
         },
         { label: 'Card', value: member.cardId ?? 'No card issued' },
         { label: 'Status', value: humanise(state) },

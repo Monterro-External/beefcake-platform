@@ -112,11 +112,9 @@ function moveBinding(
   subscription: NonNullable<ReturnType<typeof subscriptionsRepo.getSubscription>>,
   bindingUntil: PlainDate,
 ): PlainDate | null {
+  const { noticeEndsOn, endsOn: endsBefore } = subscriptionsRepo.toRecord(subscription);
   const endsOn = endsOnAfterBindingMoved(
-    {
-      noticeEndsOn: subscription.noticeEndsOn as PlainDate | null,
-      endsOn: subscription.endsOn as PlainDate | null,
-    },
+    { noticeEndsOn, endsOn: endsBefore },
     bindingUntil,
     ctx.today,
     ctx.settings.billToEndOfPeriod,
@@ -136,9 +134,7 @@ export async function freezeSubscription(
   if (subscription === null) return { ok: false, message: 'No such membership.' };
   assertMayChange(ctx, subscription.memberId);
 
-  const existing = subscriptionsRepo
-    .listFreezes(ctx.scope, subscriptionId)
-    .map((freeze) => ({ startsOn: freeze.startsOn as PlainDate, endsOn: freeze.endsOn as PlainDate }));
+  const existing = subscriptionsRepo.freezeRecords(ctx.scope, subscriptionId);
 
   const decision = decideFreeze(
     { startsOn: assertPlainDate(startsOn), months },
@@ -173,7 +169,7 @@ export async function freezeSubscription(
       .run();
 
     // A frozen month is not a month of membership, so the binding period moves.
-    const extended = extendBinding((subscription.bindingUntil as PlainDate | null) ?? null, period);
+    const extended = extendBinding(subscriptionsRepo.toRecord(subscription).bindingUntil, period);
     if (extended !== null) moveBinding(ctx, subscription, extended);
   });
 
@@ -225,7 +221,7 @@ export async function cancelFreeze(freezeId: string): Promise<ActionResult> {
   const frozenSubscription = subscriptionsRepo.getSubscription(ctx.scope, freeze.subscriptionId);
   if (frozenSubscription === null) return { ok: false, message: 'No such membership.' };
   assertMayChange(ctx, frozenSubscription.memberId);
-  const booked = { startsOn: freeze.startsOn as PlainDate, endsOn: freeze.endsOn as PlainDate };
+  const booked = subscriptionsRepo.toFreezeRecord(freeze);
   const removable = decideFreezeRemoval(booked, ctx.today);
   if (!removable.ok) return { ok: false, message: freezeRemovalRefusalText(removable) };
 
@@ -234,11 +230,7 @@ export async function cancelFreeze(freezeId: string): Promise<ActionResult> {
   const kept = freezeAfterRemoval(booked, ctx.today);
   // The freeze pushed the binding period out by its whole length. Give back the
   // days that will now not be frozen.
-  const released = releaseBinding(
-    (frozenSubscription.bindingUntil as PlainDate | null) ?? null,
-    booked,
-    ctx.today,
-  );
+  const released = releaseBinding(subscriptionsRepo.toRecord(frozenSubscription).bindingUntil, booked, ctx.today);
 
   // Notice given while the binding period was pushed out ends too late now, so
   // the last day of membership moves back with it.
@@ -313,9 +305,7 @@ export async function changePlan(subscriptionId: string, planId: string): Promis
       // A new binding period starts today. Frozen days are not days of
       // membership, so a freeze running now or booked ahead pushes it out, which
       // is also what removing that freeze later gives back.
-      const freezes = subscriptionsRepo
-        .listFreezes(ctx.scope, subscriptionId)
-        .map((f) => ({ startsOn: f.startsOn as PlainDate, endsOn: f.endsOn as PlainDate }));
+      const freezes = subscriptionsRepo.freezeRecords(ctx.scope, subscriptionId);
       moveBinding(ctx, subscription, bindingFrom(ctx.today, target.bindingMonths, freezes));
     }
   });
@@ -356,7 +346,7 @@ export async function cancelSubscription(
 
   const plan = planCancellation({
     requestedOn: ctx.today,
-    bindingUntil: (subscription.bindingUntil as PlainDate | null) ?? null,
+    bindingUntil: subscriptionsRepo.toRecord(subscription).bindingUntil,
     rules: {
       noticePeriodDays: ctx.settings.noticePeriodDays,
       billToEndOfPeriod: ctx.settings.billToEndOfPeriod,
@@ -421,7 +411,8 @@ export async function withdrawCancellation(subscriptionId: string): Promise<Acti
   if (subscription.cancelledOn === null) {
     return { ok: false, message: 'No notice has been given.' };
   }
-  if (subscription.endsOn !== null && (subscription.endsOn as PlainDate) < ctx.today) {
+  const { endsOn } = subscriptionsRepo.toRecord(subscription);
+  if (endsOn !== null && endsOn < ctx.today) {
     return { ok: false, message: 'That membership has already ended. Sign the member up again.' };
   }
 
@@ -496,9 +487,7 @@ export async function statusOf(subscriptionId: string): Promise<string> {
   const ctx = await context();
   const subscription = subscriptionsRepo.getSubscription(ctx.scope, subscriptionId);
   if (subscription === null) return 'unknown';
-  const freezes = subscriptionsRepo
-    .listFreezes(ctx.scope, subscriptionId)
-    .map((freeze) => ({ startsOn: freeze.startsOn as PlainDate, endsOn: freeze.endsOn as PlainDate }));
+  const freezes = subscriptionsRepo.freezeRecords(ctx.scope, subscriptionId);
   return effectiveStatus(subscriptionsRepo.toRecord(subscription), freezes, ctx.today);
 }
 
