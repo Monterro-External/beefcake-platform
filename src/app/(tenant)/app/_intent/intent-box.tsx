@@ -42,6 +42,7 @@ import type { AskAnswer, IntentCard } from '@/domain/intents';
 import { cn } from '@/lib/cn';
 import { createAnswerMemory } from './answer-memory';
 import { readAnswers } from './answer-stream';
+import { type Settled, withSettled } from './settled';
 import { completionFor } from './completion';
 import type { ConfirmResult } from './confirm';
 import { IntentCardView } from './intent-card';
@@ -98,8 +99,8 @@ export function IntentBox({
   /** How each of `edits` was set: by hand, by Accept or by a chip. Only by hand is a correction. */
   const [setBy, setSetBy] = useState<Readonly<Record<string, Readonly<Record<string, FieldSetBy>>>>>({});
   const [results, setResults] = useState<Readonly<Record<string, ConfirmResult>>>({});
-  /** Confirmed intent cards, as they were at Confirm. They stay until the text changes. */
-  const [settled, setSettled] = useState<Readonly<Record<string, IntentCard>>>({});
+  /** Confirmed intent cards, as they were at Confirm and in the place they had. They stay until the text changes. */
+  const [settled, setSettled] = useState<Readonly<Record<string, Settled<IntentCard>>>>({});
   /** Bumped after a confirm, to ask again with the same text. */
   const [round, setRound] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -286,10 +287,10 @@ export function IntentBox({
     input.current?.focus();
   }
 
-  function onResult(card: IntentCard, result: ConfirmResult): void {
+  function onResult(card: IntentCard, at: number, result: ConfirmResult): void {
     setResults((current) => ({ ...current, [card.intentId]: result }));
     if (!result.ok) return;
-    setSettled((current) => ({ ...current, [card.intentId]: card }));
+    setSettled((current) => ({ ...current, [card.intentId]: { card, at } }));
     // Corrected by hand: typed or chosen in the control, not taken from Accept or a chip, and not handed back.
     const cardEdits = Object.entries(edits[card.intentId] ?? {}).map(
       ([fieldId, value]) => [fieldId, { value, by: setBy[card.intentId]?.[fieldId] ?? 'hand' }] as const,
@@ -317,8 +318,8 @@ export function IntentBox({
 
   if (hidden) return null;
 
-  const confirmedOnly = Object.values(settled).filter((done) => !cards.some((card) => card.intentId === done.intentId));
-  const shown = [...confirmedOnly, ...cards.map((card) => settled[card.intentId] ?? card)];
+  // A confirmed intent card keeps its place; the next answer's cards fill the others, most probable first.
+  const shown = withSettled(cards, settled);
   const completion = completionFor(text, [...cards.map((card) => card.name), ...intentNames]);
 
   return (
@@ -417,7 +418,7 @@ export function IntentBox({
                           result={results[card.intentId] ?? null}
                           settled={settled[card.intentId] !== undefined}
                           onEdit={(fieldId, value, by) => onEdit(card.intentId, fieldId, value, by)}
-                          onResult={(result) => onResult(card, result)}
+                          onResult={(result) => onResult(card, index, result)}
                           // A link in an answer opens another page: the box empties, so no card lies over it.
                           onLeave={() => onType('')}
                         />
