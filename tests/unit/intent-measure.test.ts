@@ -300,19 +300,19 @@ describe('a measurement in Langfuse', () => {
         id: phraseId(freeze),
         input: { text: freeze.text },
         expectedOutput: { intent: 'freeze-subscription', cardShown: true, typed: {} },
-        metadata: { lang: 'en', kind: 'full' },
+        metadata: { lang: 'en', kind: 'full', mustPass: 'true', source: 'written', split: 'tuning' },
       },
       {
         id: phraseId(register),
         input: { text: register.text },
         expectedOutput: { intent: 'register-member', cardShown: true, typed: { name: 'Sara Ek', phone: '0701234567' } },
-        metadata: { lang: 'sv', kind: 'full' },
+        metadata: { lang: 'sv', kind: 'full', mustPass: 'false', source: 'written', split: 'tuning' },
       },
       {
         id: phraseId(pizza),
         input: { text: pizza.text },
         expectedOutput: { intent: null, cardShown: false, typed: {} },
-        metadata: { lang: 'en', kind: 'offtopic' },
+        metadata: { lang: 'en', kind: 'off-topic', mustPass: 'true', source: 'written', split: 'tuning' },
       },
     ]);
   });

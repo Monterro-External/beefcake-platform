@@ -204,7 +204,7 @@ describe('the bar per language over three runs', () => {
         notProven: [
           'right intent first 100% (88.6% to 100%) reaches below 95%',
           'wrong cards 0% (0% to 6%) reaches above 2%',
-          'typed details read right 100% (75.7% to 100%) reaches below 95%',
+          'typed details read right 100% (75.8% to 100%) reaches below 95%',
         ],
       },
     ]);
