@@ -376,7 +376,7 @@ export function mustPassFailures(phrases: readonly Phrase[], asks: readonly Phra
 // ---------------------------------------------------------------------------
 
 /** Right in a run: the right card decision, every typed detail read right and nothing filled the text lacks. */
-function isRight(scores: Scores | null): boolean {
+export function isRight(scores: Scores | null): boolean {
   return (
     scores !== null &&
     scores.rightCardDecision === 1 &&

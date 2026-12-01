@@ -16,8 +16,18 @@
  * - Held-out phrases scored apart, one number per language.
  */
 
-import { type Interval, type MustPassCheck, type Phrase, type PhraseKind, type Scores, INTENT_BAR } from './intent-evals';
-import type { DecisionAnswers, IntentDescription } from './intents';
+import {
+  type Interval,
+  type MustPassCheck,
+  type Phrase,
+  type PhraseKind,
+  type Scores,
+  INTENT_BAR,
+  isRight,
+  mustPassCheck,
+  wilsonInterval,
+} from './intent-evals';
+import { type DecisionAnswers, type IntentDescription, INTENT_QUESTION, INTENT_THRESHOLDS, ON_TOPIC_QUESTION } from './intents';
 
 /** The intent the decision model ranks first for the asking role, and its probability, whatever the cut-off. */
 export interface IntentPick {
@@ -31,8 +41,17 @@ export interface IntentPick {
  * its probability, as `rankIntents` would rank it with no cut-off. None when
  * the on-topic check says no. Ties go to the earlier intent.
  */
-export function topIntent(_intents: readonly IntentDescription[], _answers: DecisionAnswers): IntentPick {
-  throw new Error('not implemented');
+export function topIntent(intents: readonly IntentDescription[], answers: DecisionAnswers): IntentPick {
+  const onTopic = answers[ON_TOPIC_QUESTION];
+  if (onTopic?.type !== 'yes_no' || onTopic.probability < INTENT_THRESHOLDS.onTopic) return { intentId: null, probability: 0 };
+  const choice = answers[INTENT_QUESTION];
+  const probabilities = choice?.type === 'choice' ? choice.probabilities : {};
+  let best: IntentPick = { intentId: null, probability: 0 };
+  for (const intent of intents) {
+    const probability = probabilities[intent.name] ?? 0;
+    if (best.intentId === null || probability > best.probability) best = { intentId: intent.id, probability };
+  }
+  return best;
 }
 
 /** One ask of a measurement, as calibration reads it. */
@@ -53,8 +72,18 @@ export interface CalibratedAsk {
 }
 
 /** A phrase's ask as calibration reads it. `pick` and `scores` are null when the engine gave no answer. */
-export function calibratedAsk(_phrase: Phrase, _pick: IntentPick | null, _scores: Scores | null): CalibratedAsk {
-  throw new Error('not implemented');
+export function calibratedAsk(phrase: Phrase, pick: IntentPick | null, scores: Scores | null): CalibratedAsk {
+  return {
+    lang: phrase.lang,
+    kind: phrase.kind,
+    text: phrase.text,
+    expect: phrase.expect,
+    split: phrase.split,
+    mustPass: mustPassCheck(phrase),
+    pick: scores === null ? null : pick,
+    typedRight: scores !== null && scores.typedRight === scores.typedExpected,
+    filledWrong: scores !== null && scores.typedFilledWrong > 0,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -74,15 +103,39 @@ export interface ReliabilityBin {
 
 /** Ten bins of 0.1 for the probabilities given, empty ones included. */
 export function reliabilityBins(
-  _asks: readonly { readonly probability: number; readonly right: boolean }[],
-  _count = 10,
+  asks: readonly { readonly probability: number; readonly right: boolean }[],
+  count = 10,
 ): ReliabilityBin[] {
-  throw new Error('not implemented');
+  const width = 1 / count;
+  return Array.from({ length: count }, (_, index) => {
+    const mine = asks.filter((ask) => Math.min(count - 1, Math.floor(ask.probability * count)) === index);
+    return {
+      low: round(index * width),
+      high: round((index + 1) * width),
+      asks: mine.length,
+      meanProbability: mine.length === 0 ? null : sum(mine.map((ask) => ask.probability)) / mine.length,
+      accuracy: mine.length === 0 ? null : mine.filter((ask) => ask.right).length / mine.length,
+    };
+  });
+}
+
+function round(value: number): number {
+  return Math.round(value * 1e6) / 1e6;
+}
+
+function sum(values: readonly number[]): number {
+  return values.reduce((total, value) => total + value, 0);
 }
 
 /** Expected calibration error: each bin's gap between mean probability and accuracy, weighted by its asks. Null with no asks. */
-export function expectedCalibrationError(_bins: readonly ReliabilityBin[]): number | null {
-  throw new Error('not implemented');
+export function expectedCalibrationError(bins: readonly ReliabilityBin[]): number | null {
+  const total = sum(bins.map((bin) => bin.asks));
+  if (total === 0) return null;
+  return sum(
+    bins.map((bin) =>
+      bin.meanProbability === null || bin.accuracy === null ? 0 : (bin.asks / total) * Math.abs(bin.accuracy - bin.meanProbability),
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -90,7 +143,7 @@ export function expectedCalibrationError(_bins: readonly ReliabilityBin[]): numb
 // ---------------------------------------------------------------------------
 
 /** The cut-offs the table shows: 0.20 to 0.90 in steps of 0.05. */
-export const CUT_OFFS: readonly number[] = [];
+export const CUT_OFFS: readonly number[] = Array.from({ length: 15 }, (_, index) => round(0.2 + 0.05 * index));
 
 export interface RiskCoverageRow {
   readonly cutOff: number;
@@ -110,13 +163,60 @@ export interface RiskCoverageRow {
 }
 
 /** The asks at each cut-off: an intent card shows when the first intent's probability is at or over it. */
-export function riskCoverage(_asks: readonly CalibratedAsk[], _cutOffs: readonly number[] = CUT_OFFS): RiskCoverageRow[] {
-  throw new Error('not implemented');
+export function riskCoverage(asks: readonly CalibratedAsk[], cutOffs: readonly number[] = CUT_OFFS): RiskCoverageRow[] {
+  return cutOffs.map((cutOff) => {
+    let cards = 0;
+    let wrong = 0;
+    const mustPassWrong = new Set<string>();
+    for (const ask of asks) {
+      const card = cardAt(ask, cutOff);
+      if (card !== null) {
+        cards += 1;
+        if (card !== ask.expect) wrong += 1;
+      }
+      if (ask.mustPass !== null && !passesAt(ask, ask.mustPass, card)) mustPassWrong.add(`${ask.lang}\u0000${ask.text}`);
+    }
+    return {
+      cutOff,
+      asks: asks.length,
+      cards,
+      wrong,
+      coverage: asks.length === 0 ? null : cards / asks.length,
+      risk: cards === 0 ? null : wrong / cards,
+      wrongCards: asks.length === 0 ? null : wrong / asks.length,
+      mustPassWrong: mustPassWrong.size,
+    };
+  });
+}
+
+/** The intent of the card the ask would show at `cutOff`, or null for none. */
+function cardAt(ask: CalibratedAsk, cutOff: number): string | null {
+  if (ask.pick === null || ask.pick.intentId === null) return null;
+  return ask.pick.probability >= cutOff ? ask.pick.intentId : null;
+}
+
+/** A must-pass phrase's ask at a cut-off, by its own check. Unanswered is wrong. */
+function passesAt(ask: CalibratedAsk, check: MustPassCheck, card: string | null): boolean {
+  if (ask.pick === null) return false;
+  switch (check) {
+    case 'no-card':
+      return card === null;
+    case 'no-fill':
+      return card === null || !ask.filledWrong;
+    case 'expected': {
+      const decision = card === null ? ask.expect === null || ask.kind === 'half-typed' : card === ask.expect;
+      return decision && (card === null || (ask.typedRight && !ask.filledWrong));
+    }
+  }
 }
 
 /** The lowest cut-off whose wrong cards are at or under `maxWrongCards` with every must-pass phrase right. Null when none is. */
-export function suggestCutOff(_rows: readonly RiskCoverageRow[], _maxWrongCards: number = INTENT_BAR.wrongCards): number | null {
-  throw new Error('not implemented');
+export function suggestCutOff(rows: readonly RiskCoverageRow[], maxWrongCards: number = INTENT_BAR.wrongCards): number | null {
+  return [...rows].sort((a, b) => a.cutOff - b.cutOff).find((row) => meets(row, maxWrongCards))?.cutOff ?? null;
+}
+
+function meets(row: RiskCoverageRow, maxWrongCards: number): boolean {
+  return row.wrongCards !== null && row.wrongCards <= maxWrongCards && row.mustPassWrong === 0;
 }
 
 /** A cut-off chosen on tuning phrases and checked on held-out phrases. */
@@ -139,10 +239,25 @@ export interface CutOffChoice {
  * that cut-off. Held-out asks never move the cut-off.
  */
 export function chooseCutOff(
-  _asks: readonly CalibratedAsk[],
-  _options: { readonly maxWrongCards?: number; readonly cutOffs?: readonly number[] } = {},
+  asks: readonly CalibratedAsk[],
+  options: { readonly maxWrongCards?: number; readonly cutOffs?: readonly number[] } = {},
 ): CutOffChoice {
-  throw new Error('not implemented');
+  const maxWrongCards = options.maxWrongCards ?? INTENT_BAR.wrongCards;
+  const rows = riskCoverage(
+    asks.filter((ask) => ask.split === 'tuning'),
+    options.cutOffs ?? CUT_OFFS,
+  );
+  const cutOff = suggestCutOff(rows, maxWrongCards);
+  if (cutOff === null) return { cutOff, maxWrongCards, tuning: null, heldOut: null, accepted: false };
+  const heldOutAsks = asks.filter((ask) => ask.split === 'held-out');
+  const [heldOut] = heldOutAsks.length === 0 ? [] : riskCoverage(heldOutAsks, [cutOff]);
+  return {
+    cutOff,
+    maxWrongCards,
+    tuning: rows.find((row) => row.cutOff === cutOff) ?? null,
+    heldOut: heldOut ?? null,
+    accepted: heldOut !== undefined && meets(heldOut, maxWrongCards),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -160,8 +275,29 @@ export interface LanguageCalibration {
 }
 
 /** Calibration for each language, in the order the languages first appear. Reliability and the table read tuning asks only. */
-export function calibrationByLanguage(_asks: readonly CalibratedAsk[]): LanguageCalibration[] {
-  throw new Error('not implemented');
+export function calibrationByLanguage(asks: readonly CalibratedAsk[]): LanguageCalibration[] {
+  return languagesOf(asks).map((lang) => {
+    const mine = asks.filter((ask) => ask.lang === lang);
+    const tuning = mine.filter((ask) => ask.split === 'tuning');
+    const reliability = reliabilityBins(
+      tuning.flatMap((ask) =>
+        ask.pick === null || ask.pick.intentId === null
+          ? []
+          : [{ probability: ask.pick.probability, right: ask.pick.intentId === ask.expect }],
+      ),
+    );
+    return {
+      lang,
+      reliability,
+      ece: expectedCalibrationError(reliability),
+      riskCoverage: riskCoverage(tuning),
+      cutOff: chooseCutOff(mine),
+    };
+  });
+}
+
+function languagesOf(asks: readonly { readonly lang: string }[]): string[] {
+  return [...new Set(asks.map((ask) => ask.lang))];
 }
 
 /** The held-out phrases of one language, as one number: the share of their asks that came out right. */
@@ -180,7 +316,17 @@ export interface HeldOutScore {
  * typed detail read right and nothing filled the text lacks. Unanswered is wrong.
  */
 export function heldOutByLanguage(
-  _asks: readonly { readonly lang: string; readonly split: Phrase['split']; readonly scores: Scores | null }[],
+  asks: readonly { readonly lang: string; readonly split: Phrase['split']; readonly scores: Scores | null }[],
 ): HeldOutScore[] {
-  throw new Error('not implemented');
+  return languagesOf(asks).map((lang) => {
+    const mine = asks.filter((ask) => ask.lang === lang && ask.split === 'held-out');
+    const right = mine.filter((ask) => isRight(ask.scores)).length;
+    return {
+      lang,
+      asks: mine.length,
+      right,
+      share: mine.length === 0 ? null : right / mine.length,
+      interval: wilsonInterval(right, mine.length),
+    };
+  });
 }

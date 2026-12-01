@@ -27,6 +27,7 @@ import {
   INTENT_DATASET,
   barByLanguage,
   compareMeasurements,
+  isRight,
   datasetItem,
   expectedOutput,
   mustPassCheck,
@@ -36,6 +37,15 @@ import {
   scoreAnswer,
 } from '@/domain/intent-evals';
 import { type ModelPrices, type SpeedAndCost, percentile, speedAndCost } from '@/domain/intent-speed-cost';
+import {
+  type HeldOutScore,
+  type IntentPick,
+  type LanguageCalibration,
+  calibratedAsk,
+  calibrationByLanguage,
+  heldOutByLanguage,
+} from '@/domain/intent-calibration';
+import { calibrationLines, heldOutLines, heldOutNote } from './calibration-summary';
 import type { IntentEngineCall } from '@/integrations';
 import type { IntentRole } from '@/domain/intents';
 
@@ -106,6 +116,8 @@ export type AskResult =
       readonly answer: Answer;
       readonly cards: readonly MeasuredCard[];
       readonly calls: readonly MeasuredCall[];
+      /** The decision model's first intent for the role and its probability, whatever the cut-off (BCPLA-111). Left out when not known. */
+      readonly pick?: IntentPick | null;
     }
   | { readonly ok: false; readonly message: string; readonly calls: readonly MeasuredCall[] };
 
@@ -148,6 +160,7 @@ export interface MeasuredResult {
   readonly kind: Phrase['kind'];
   readonly text: string;
   readonly expect: string | null;
+  readonly split: Phrase['split'];
   readonly ok: boolean;
   readonly error: string | null;
   readonly firstCard: string | null;
@@ -159,6 +172,8 @@ export interface MeasuredResult {
   readonly decideMs: number | null;
   readonly calls: readonly MeasuredCall[];
   readonly traceId: string | null;
+  /** The decision model's first intent and its probability. Null when not known or unanswered. */
+  readonly pick: IntentPick | null;
 }
 
 export interface Measurement {
@@ -183,6 +198,10 @@ export interface Measurement {
   readonly speed: readonly SpeedAndCost[];
   /** The compared measurement's speed and cost, shown beside these. Empty on a first measurement or one made before BCPLA-103. */
   readonly previousSpeed: readonly SpeedAndCost[];
+  /** Per language: the reliability diagram, ECE, risk against coverage and the cut-off, from tuning phrases (BCPLA-111). */
+  readonly calibration: readonly LanguageCalibration[];
+  /** Per language: the held-out phrases scored apart, as one number. */
+  readonly heldOut: readonly HeldOutScore[];
   readonly results: readonly MeasuredResult[];
 }
 
@@ -272,6 +291,7 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
         kind: phrase.kind,
         text: phrase.text,
         expect: phrase.expect,
+        split: phrase.split,
         ok: asked.ok,
         error: asked.ok ? null : asked.message,
         firstCard: asked.ok ? asked.answer.firstCard : null,
@@ -281,12 +301,19 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
         decideMs,
         calls: asked.calls,
         traceId,
+        pick: asked.ok ? (asked.pick ?? null) : null,
       });
       options.onProgress?.(results.length, total);
       if (options.pause !== undefined && asked.calls.some((call) => call.model === 'read')) await options.pause();
     }
   }
 
+  // An answered ask without the decision model's probabilities cannot be calibrated; an unanswered one counts as wrong.
+  const calibrated = results.flatMap((result) => {
+    const phrase = phrases[result.index];
+    if (phrase === undefined || (result.ok && result.pick === null)) return [];
+    return [calibratedAsk(phrase, result.pick, result.scores)];
+  });
   const bar = barByLanguage(results, runs);
   const meetsBar = bar.length > 0 && bar.every((language) => language.meets);
   const prices = options.prices ?? { decide: null, read: null };
@@ -310,6 +337,8 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
     prices,
     speed: speedAndCost(results, versions, prices),
     previousSpeed: options.previous?.speed ?? [],
+    calibration: calibrationByLanguage(calibrated),
+    heldOut: heldOutByLanguage(results),
     results,
   };
 }
@@ -379,7 +408,11 @@ function speedLines(speed: readonly SpeedAndCost[], previous: readonly SpeedAndC
 
 /** The measurement as Markdown: one row per language against the bar, then every miss. */
 export function measurementSummary(measurement: Measurement, resultFile: string): string {
-  const { versions, results } = measurement;
+  const { versions } = measurement;
+  // Held-out phrases are read only to accept a change: none is listed by name (BCPLA-111).
+  const heldOut = new Set(measurement.results.filter((result) => result.split === 'held-out').map((result) => phraseId(result)));
+  const isHeldOut = (phrase: Pick<Phrase, 'lang' | 'text'>): boolean => heldOut.has(phraseId(phrase));
+  const results = measurement.results.filter((result) => !isHeldOut(result));
   const lines = [
     `# Intent engine measurement, ${measurement.day}${measurement.label === '' ? '' : `: ${measurement.label}`}`,
     '',
@@ -398,7 +431,7 @@ export function measurementSummary(measurement: Measurement, resultFile: string)
     '|---|---|---|---|---|---|---|---|---|',
   ];
   for (const language of measurement.bar) {
-    const times = results
+    const times = measurement.results
       .filter((result) => result.lang === language.lang)
       .flatMap((result) => (result.decideMs === null ? [] : [result.decideMs]))
       .sort((a, b) => a - b);
@@ -415,19 +448,25 @@ export function measurementSummary(measurement: Measurement, resultFile: string)
 
   lines.push('', '## Must-pass phrases', '');
   const { failures } = measurement.mustPass;
+  const heldOutFailures = failures.filter(isHeldOut).length;
   if (failures.length === 0) lines.push(`All ${measurement.mustPass.phrases} must-pass phrases were right in every run.`);
   else {
     lines.push(`${mustPassCount(failures.length)} wrong, of ${measurement.mustPass.phrases}:`, '');
-    for (const failure of failures) lines.push(`- ${mustPassLine(failure)}`);
+    for (const failure of failures.filter((each) => !isHeldOut(each))) lines.push(`- ${mustPassLine(failure)}`);
+    if (heldOutFailures > 0) {
+      lines.push(`- ${heldOutFailures} held-out must-pass ${heldOutFailures === 1 ? 'phrase' : 'phrases'} wrong: not listed.`);
+    }
   }
 
   lines.push('', '## Compared with the last measurement', '');
   const { comparison } = measurement;
   if (comparison.previous === null) lines.push('First measurement: nothing to compare with.');
   else lines.push(`Compared with \`${comparison.previous}\`.`);
-  const refs = (title: string, list: readonly PhraseRef[]): void => {
+  const refs = (title: string, all: readonly PhraseRef[]): void => {
+    const list = all.filter((ref) => !isHeldOut(ref));
     lines.push('', list.length === 0 ? `${title} none.` : `${title}`);
     for (const ref of list) lines.push(`- ${ref.lang}, ${ref.kind}: \`${ref.text}\`, right in ${ref.right} of ${ref.runs} runs.`);
+    lines.push(...heldOutNote(all.length - list.length));
   };
   if (comparison.previous !== null) refs('Regressions (right in all runs before, not now):', comparison.regressions);
   refs(comparison.previous === null ? 'Unstable phrases:' : 'New unstable phrases:', comparison.unstable);
@@ -436,6 +475,13 @@ export function measurementSummary(measurement: Measurement, resultFile: string)
   }
 
   lines.push(...speedLines(measurement.speed, measurement.previousSpeed));
+  lines.push(
+    ...calibrationLines(
+      measurement.bar.map((language) => language.lang),
+      measurement.calibration,
+    ),
+    ...heldOutLines(measurement.heldOut),
+  );
 
   const misses = results.filter((result) => result.scores === null || result.scores.rightCardDecision === 0);
   const typedMisses = results.filter(
@@ -443,6 +489,9 @@ export function measurementSummary(measurement: Measurement, resultFile: string)
   );
   lines.push('', '## Misses', '');
   if (misses.length === 0 && typedMisses.length === 0) lines.push('None.');
+  const heldOutMisses = measurement.results.filter(
+    (result) => isHeldOut(result) && !isRight(result.scores),
+  ).length;
   for (const miss of misses) {
     const got = !miss.ok ? `no answer (${miss.error ?? 'unknown'})` : miss.firstCard === null ? 'no card' : `card for \`${miss.firstCard}\``;
     lines.push(`- run ${miss.run}, ${miss.lang}, ${miss.kind}: \`${miss.text}\` expected ${miss.expect === null ? 'no card' : `\`${miss.expect}\``}, got ${got}.`);
@@ -451,5 +500,6 @@ export function measurementSummary(measurement: Measurement, resultFile: string)
     const read = miss.typed.map((detail) => `${detail.field}=${detail.value ?? 'empty'} (${detail.state})`).join(', ');
     lines.push(`- run ${miss.run}, ${miss.lang}: typed details of \`${miss.text}\` read as ${read === '' ? 'nothing' : read}.`);
   }
+  lines.push(...heldOutNote(heldOutMisses, 'asks'));
   return `${lines.join('\n')}\n`;
 }
