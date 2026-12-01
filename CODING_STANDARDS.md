@@ -219,8 +219,9 @@ uses the same words for its own tasks.
   owner decides the bar and what blocks a change, a subject expert (the pilot's
   CSM) reads a sample of traces every week, and an engineer automates the rest.
   Example: the roles and the rhythm in BCPLA-101 (100 traces in the first week,
-  20 a week after).
+  20 a week after), run by `docs/runbooks/intent-box-weekly-reading.md`.
 - Turn mistakes from real use into phrases while their traces still exist:
   masks replaced by seed values, the trace's date as the source. Once every
   language passes everything, add harder phrases. Example: the last paragraph of
-  ADR-0010; the reading routine comes with BCPLA-107.
+  ADR-0010; the reading routine in
+  `docs/runbooks/intent-box-weekly-reading.md` (`npm run intent:reading`).
