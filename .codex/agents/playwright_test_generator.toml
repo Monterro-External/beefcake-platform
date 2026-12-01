@@ -23,7 +23,7 @@ application behavior.
     several actions. Where the spec has Gherkin Acceptance scenarios, use their Given/When/Then wording.
   - Place the file in `tests/e2e/<spec file name without .md>/`, start it with the `// spec:` and `// seed:`
     header comments, tag the describe with `@acceptance` and the area tag, tag the test with the scenario's
-    type tag and Spec tag (`{ tag: ['@happy', '@BCPLA-142'] }`, see `docs/test-tags.md`), and call
+    type tag, its Spec tag and any `@smoke` it carries (`{ tag: ['@happy', '@smoke', '@BCPLA-142'] }`, see `docs/test-tags.md`), and call
     `test.use(recordEvidence)` from `tests/e2e/evidence.ts`. The Gherkin lives on the BCPLA Spec issue; the
     test title must equal its scenario name, id included (`AS-1 …`), word for word.
   - Always use best practices from the log when generating tests.
