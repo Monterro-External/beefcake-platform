@@ -68,6 +68,16 @@ export function IntentCardView({
           ))}
         </div>
 
+        {card.comparison !== null && !settled && (
+          <p className="mt-3">
+            <span className="block text-ink-muted">{card.comparison.label}</span>
+            <span className="text-ink-muted line-through">{card.comparison.from}</span>
+            <span aria-hidden="true"> → </span>
+            <span className="sr-only"> changes to </span>
+            <strong className="font-medium">{card.comparison.to}</strong>
+          </p>
+        )}
+
         {card.consequence !== null && !settled && <p className="mt-3">{card.consequence}</p>}
 
         {card.refusal !== null && !settled && (

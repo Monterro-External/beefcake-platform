@@ -15,9 +15,10 @@ import type { TenantScope } from '@/db/repositories/scope';
 import * as subscriptionsRepo from '@/db/repositories/subscriptions';
 import { type PlainDate, isPlainDate } from '@/domain/dates';
 import { freezeConsequence, freezeRefusalText, previewFreeze } from '@/domain/freezes';
-import type { ConfirmArguments, IntentId } from '@/domain/intents';
+import type { CardComparison, ConfirmArguments, IntentId } from '@/domain/intents';
+import { previewSettingChange, settingChangeConsequence, settingChangeRefusalText } from '@/domain/setting-change';
 import type { TenantSettings } from '@/domain/tenant-settings';
-import { type Locale, date as formatDate } from '@/lib/format';
+import { type Locale, date as formatDate, integer } from '@/lib/format';
 
 export interface PreviewContext {
   readonly scope: TenantScope;
@@ -25,10 +26,17 @@ export interface PreviewContext {
   /** Today where the tenant is, the same day the server actions use. */
   readonly today: PlainDate;
   readonly locale: Locale;
+  readonly tenantName: string;
 }
 
 export type IntentPreview =
-  | { readonly ok: true; readonly consequence: string; readonly confirm: ConfirmArguments }
+  | {
+      readonly ok: true;
+      readonly consequence: string;
+      readonly confirm: ConfirmArguments;
+      /** A change intent's old value and new one. */
+      readonly comparison?: CardComparison;
+    }
   | { readonly ok: false; readonly refusal: string };
 
 /** Called once every required field is filled, with the values by field id. */
@@ -70,6 +78,24 @@ function previewFreezeSubscription(context: PreviewContext, values: Readonly<Rec
   };
 }
 
+function previewChangeSetting(context: PreviewContext, values: Readonly<Record<string, string>>): IntentPreview {
+  const { scope, settings, locale, tenantName } = context;
+  const preview = previewSettingChange(
+    { key: values.setting ?? '', value: Number(values.value) },
+    // The existing member count, as the Members list counts its Active filter.
+    { settings, activeMembers: membersRepo.countMembers(scope, { status: 'active' }), tenantName },
+  );
+  if (!preview.ok) return { ok: false, refusal: settingChangeRefusalText(preview) };
+
+  return {
+    ok: true,
+    consequence: settingChangeConsequence(preview, (count) => integer(count, locale)),
+    comparison: { label: preview.label, from: preview.fromLabel, to: preview.toLabel },
+    confirm: { key: preview.key, value: preview.to },
+  };
+}
+
 export const INTENT_PREVIEWS: Readonly<Record<IntentId, PreviewFunction>> = {
   'freeze-subscription': previewFreezeSubscription,
+  'change-setting': previewChangeSetting,
 };
