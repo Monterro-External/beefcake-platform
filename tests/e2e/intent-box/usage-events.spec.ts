@@ -10,7 +10,7 @@ import { eventMark, eventsSince, expectAnswered, intentBox, intentCard, openAs, 
 
 const TEXT = 'freeze sara lind 2 months injury';
 
-test.describe('Usage events of the intent box', { tag: ['@intent-box', '@BCPLA-85'] }, () => {
+test.describe('Usage events of the intent box', { tag: ['@intent-box'] }, () => {
   test.setTimeout(90_000);
 
   test('leaving the page with an intent card open records it as dismissed', { tag: '@edge' }, async ({

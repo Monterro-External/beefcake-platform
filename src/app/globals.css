@@ -1,6 +1,15 @@
 @import 'tailwindcss';
 
 /*
+ * Not this application's source: the agents' worktrees and what Playwright
+ * writes while it runs. Scanned, every write there recompiled the dev server
+ * and cut off server actions in flight.
+ */
+@source not "../../.claude";
+@source not "../../test-results";
+@source not "../../playwright-report";
+
+/*
  * Beefcake is a tool people use for eight hours a day at a front desk. Plain,
  * dense, high contrast, no decoration. The palette is two greys and one accent.
  */

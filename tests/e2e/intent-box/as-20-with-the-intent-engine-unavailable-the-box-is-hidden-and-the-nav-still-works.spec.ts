@@ -66,7 +66,7 @@ test.describe('Intent box on the tenant surface', { tag: ['@acceptance', '@inten
 test.describe('Intent box on the tenant surface', { tag: ['@intent-box'] }, () => {
   test.setTimeout(90_000);
 
-  test('A hidden intent box asks again after 60 seconds and comes back with its text', { tag: ['@error', '@BCPLA-85'] }, async ({
+  test('A hidden intent box asks again after 60 seconds and comes back with its text', { tag: ['@error'] }, async ({
     page,
     context,
     intentBox: arrange,

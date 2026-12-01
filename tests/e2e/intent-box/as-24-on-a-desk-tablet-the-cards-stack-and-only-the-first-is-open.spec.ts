@@ -44,6 +44,8 @@ test.describe('Intent box on the tenant surface', { tag: ['@acceptance', '@inten
 
     await test.step('Then the intent cards are stacked in one column', async () => {
       await expect(intentCards(page).first()).toBeVisible();
+      // Three intent cards, so there is something to stack: one card alone would pass every check below.
+      await expect(cardSlots(page)).toHaveCount(3);
       await expectStackedInOneColumn(page);
     });
 
@@ -52,8 +54,7 @@ test.describe('Intent box on the tenant surface', { tag: ['@acceptance', '@inten
       await expect(intentCards(page).first()).toHaveAccessibleName('Freeze a subscription');
       await expect(cardSlots(page).first().getByRole('group')).toBeVisible();
       // Every other card is a title row, closed until it is tapped.
-      const slots = await cardSlots(page).count();
-      await expect(titleRows(page)).toHaveCount(slots - 1);
+      await expect(titleRows(page)).toHaveText([/Find a member/, /Show a member's subscription/]);
     });
   });
 });

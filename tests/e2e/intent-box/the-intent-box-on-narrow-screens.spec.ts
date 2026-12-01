@@ -37,7 +37,7 @@ async function width(page: Page, px: number): Promise<void> {
   await page.setViewportSize({ width: px, height: 900 });
 }
 
-test.describe('The intent box on narrow screens', { tag: ['@intent-box', '@BCPLA-85'] }, () => {
+test.describe('The intent box on narrow screens', { tag: ['@intent-box'] }, () => {
   test.setTimeout(90_000);
 
   test('at 1440 px the cards lie side by side, all open, the first the widest', { tag: '@happy' }, async ({

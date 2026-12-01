@@ -12,7 +12,7 @@ import { expectAnswered, intentBox, intentCard, openAs, test, typeInIntentBox } 
 const EMAIL = 'erik.holm@example.se';
 const TEXT = `register new member Erik Holm ${EMAIL} Solna Alla Gym`;
 
-test.describe('Typed details in the intent box', { tag: ['@intent-box', '@BCPLA-85'] }, () => {
+test.describe('Typed details in the intent box', { tag: ['@intent-box'] }, () => {
   test.setTimeout(90_000);
 
   test('the card opens before the typed details are read, and they arrive in it', { tag: '@edge' }, async ({
