@@ -49,7 +49,9 @@ export type EventAction =
   | 'intent_box.accepted'
   | 'member_app.session'
   | 'receipt.viewed'
-  | 'impersonation.started';
+  | 'impersonation.started'
+  | 'intent.confirmed'
+  | 'intent.dismissed';
 
 export interface EventInput {
   readonly action: EventAction;

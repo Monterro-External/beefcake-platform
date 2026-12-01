@@ -22,6 +22,9 @@
  * card. Text typed before shows its answer at once from the box's memory, so
  * deleting runs the stages backwards. An ask with no answer after 10 seconds
  * is given up, and the box says so.
+ *
+ * A confirmed intent card, and intent cards that close without Confirm, are
+ * each sent as a usage event (`usage-tracker.ts`); nothing else leaves the box.
  */
 
 import { useEffect, useRef, useState, useTransition } from 'react';
@@ -29,15 +32,17 @@ import type { ActionResult } from '@/app/actions/subscriptions';
 import { acknowledgeIntentNotice } from '@/app/actions/intent-box';
 import { Button, Card, Completion, FocusRing, Input, Skeleton } from '@/components/ui';
 import { subProcessorsWithCountries } from '@/domain/intent-opt-in';
+import { TYPING_PAUSE_MS } from '@/domain/intent-usage';
 import type { AskAnswer, IntentCard } from '@/domain/intents';
 import { cn } from '@/lib/cn';
 import { createAnswerMemory } from './answer-memory';
 import { completionFor } from './completion';
 import { IntentCardView } from './intent-card';
 import { isAcceptKey, isActKey, isFocusShortcut } from './keys';
+import { createUsageTracker } from './usage-tracker';
 
 /** The pause in typing after which the intent engine is asked. */
-const ASK_PAUSE_MS = 200;
+const ASK_PAUSE_MS = TYPING_PAUSE_MS;
 /** An ask with no answer after this long is given up, and the box says so. */
 const ASK_GIVE_UP_MS = 10_000;
 const ASK_PATH = '/app/intent/ask';
@@ -89,6 +94,20 @@ export function IntentBox({
   /** Enter was pressed while an answer was pending: act on the first card when it is in. */
   const actWhenAnswered = useRef(false);
   const [memory] = useState(createAnswerMemory);
+  /** Measures the task for the usage events `intent.confirmed` and `intent.dismissed`. */
+  const [usage] = useState(() => createUsageTracker());
+  const topIntentId = hidden || gaveUp ? null : (cards[0]?.intentId ?? null);
+
+  // Intent cards going from some to none without a Confirm is a dismissal; so is leaving with one open.
+  useEffect(() => usage.shown(topIntentId), [usage, topIntentId]);
+  useEffect(() => {
+    const onLeave = (): void => usage.left();
+    window.addEventListener('pagehide', onLeave);
+    return () => {
+      window.removeEventListener('pagehide', onLeave);
+      onLeave();
+    };
+  }, [usage]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
@@ -191,6 +210,7 @@ export function IntentBox({
 
   function onType(next: string): void {
     setText(next);
+    usage.typed(next);
     // New text is a new task as far as a finished one goes: its result leaves.
     setResults({});
     setSettled({});
@@ -236,6 +256,8 @@ export function IntentBox({
     setResults((current) => ({ ...current, [card.intentId]: result }));
     if (!result.ok) return;
     setSettled((current) => ({ ...current, [card.intentId]: card }));
+    // Corrected by hand: the fields staff set themselves and did not hand back to the intent engine.
+    usage.confirmed(card.intentId, Object.values(edits[card.intentId] ?? {}).filter((value) => value !== '').length);
     // What was answered before the confirm is out of date now.
     memory.forget();
     setRound((current) => current + 1);
