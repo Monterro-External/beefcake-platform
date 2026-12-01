@@ -72,3 +72,21 @@ decisions:
         - src/integrations/intent/breaker.ts
     reason: Default wall-clock argument; tests always pass their own clock, which is the point of the parameter.
     decided_on: 2026-12-01
+  - id: D-0009
+    action: false-positive
+    match:
+      rule: llm:unrelated-change-committed
+      fingerprint: 2700dc303321b1b810ea57a3aa99571633cd41b45fdd62f07eed46438edd434c
+      paths:
+        - .claude/settings.local.json
+    reason: .claude/settings.local.json is a local untracked file in the worktree, not part of the commit or PR
+    decided_on: 2026-12-01
+  - id: D-0010
+    action: false-positive
+    match:
+      rule: llm:lockfile-out-of-sync
+      fingerprint: c0a222f3a734897fdfc94869322ee4133292821310f6bf3d6589ffadafdbfbb6
+      paths:
+        - aspire-apphost/package.json
+    reason: aspire-apphost/package-lock.json was regenerated with npm 10 and is in the same commit; npm ci passes there
+    decided_on: 2026-12-01
