@@ -58,7 +58,7 @@ here. See ADR-0005.
 
 ### Derived state stays derived
 
-`subscriptions.status` is intent. Frozen is a fact about the `freezes` table,
+`subscriptions.status` is the stored status. Frozen is a fact about the `freezes` table,
 ended is a fact about `ends_on` and today. Both are computed in
 `src/domain/subscriptions.ts`. Do not add columns for them: that is how a nightly
 job and a screen end up disagreeing.

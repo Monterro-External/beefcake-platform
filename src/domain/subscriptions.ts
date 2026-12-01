@@ -1,8 +1,8 @@
 /**
  * The subscription lifecycle, derived rather than stored.
  *
- * `subscriptions.status` in the database is the *intent* the operator or member
- * expressed: pending, active, cancelling, cancelled. Whether a subscription is
+ * `subscriptions.status` in the database is the *stored status*, what the
+ * operator or member asked for: pending, active, cancelling, cancelled. Whether a subscription is
  * frozen on a given day is a fact about the freezes table, and whether it is
  * expired is a fact about `ends_at` and today's date. Storing those as well is
  * how a nightly job and a screen end up disagreeing, so they are computed here.
