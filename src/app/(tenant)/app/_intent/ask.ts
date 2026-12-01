@@ -87,7 +87,11 @@ export async function askIntents(
     const preview =
       values === null
         ? null
-        : INTENT_PREVIEWS[intent.id]({ scope, settings, today: input.today, locale: tenant.locale as Locale }, values);
+        : INTENT_PREVIEWS[intent.id](
+            { scope, settings, today: input.today, locale: tenant.locale as Locale, search: lookup.search },
+            values,
+          );
+    const carriesOut = preview?.ok === true && 'confirm' in preview ? preview : null;
     return {
       intentId: intent.id,
       name: intent.name,
@@ -95,9 +99,10 @@ export async function askIntents(
       kind: intent.kind,
       probability,
       fields,
-      consequence: preview?.ok === true ? preview.consequence : null,
+      consequence: carriesOut?.consequence ?? null,
       refusal: preview?.ok === false ? preview.refusal : null,
-      confirm: preview?.ok === true ? preview.confirm : null,
+      confirm: carriesOut?.confirm ?? null,
+      answer: preview?.ok === true && 'answer' in preview ? preview.answer : null,
     };
   });
   return { available: true, cards };

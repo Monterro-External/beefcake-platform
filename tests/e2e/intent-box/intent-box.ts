@@ -257,6 +257,15 @@ export async function scriptFake(context: BrowserContext, script: FakeScript): P
   ]);
 }
 
+/**
+ * A script that answers the on-topic check with yes for one text. The fake
+ * decides on-topic by shared words, so a text such as "find sara lind", which
+ * shares none with the check, needs this to open an intent card.
+ */
+export function onTopic(text: string): FakeScript {
+  return { answers: [{ text, decide: { on_topic: 0.95 } }] };
+}
+
 // ---------------------------------------------------------------------------
 // The fixture
 // ---------------------------------------------------------------------------

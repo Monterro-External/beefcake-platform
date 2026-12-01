@@ -15,9 +15,10 @@ import type { TenantScope } from '@/db/repositories/scope';
 import * as subscriptionsRepo from '@/db/repositories/subscriptions';
 import { type PlainDate, isPlainDate } from '@/domain/dates';
 import { freezeConsequence, freezeRefusalText, previewFreeze } from '@/domain/freezes';
-import type { ConfirmArguments, IntentId } from '@/domain/intents';
+import { type CardAnswer, type ConfirmArguments, type IntentId, MAX_ANSWER_ROWS, listAnswer } from '@/domain/intents';
+import { effectiveStatus } from '@/domain/subscriptions';
 import type { TenantSettings } from '@/domain/tenant-settings';
-import { type Locale, date as formatDate } from '@/lib/format';
+import { type Locale, amount, date as formatDate, humanise, integer } from '@/lib/format';
 
 export interface PreviewContext {
   readonly scope: TenantScope;
@@ -25,10 +26,14 @@ export interface PreviewContext {
   /** Today where the tenant is, the same day the server actions use. */
   readonly today: PlainDate;
   readonly locale: Locale;
+  /** The typed words that point at members (`MemberLookup.search`). Empty when none does. */
+  readonly search: string;
 }
 
+/** A do or change intent previews what Confirm will do; a know intent answers. */
 export type IntentPreview =
   | { readonly ok: true; readonly consequence: string; readonly confirm: ConfirmArguments }
+  | { readonly ok: true; readonly answer: CardAnswer }
   | { readonly ok: false; readonly refusal: string };
 
 /** Called once every required field is filled, with the values by field id. */
@@ -70,6 +75,90 @@ function previewFreezeSubscription(context: PreviewContext, values: Readonly<Rec
   };
 }
 
+const MEMBERS_PATH = '/app/members';
+
+function memberPath(memberId: string): string {
+  return `${MEMBERS_PATH}/${memberId}`;
+}
+
+/**
+ * Find a member: the Members list's own query and count for the typed search,
+ * so the intent card and "Show all in Members" find the same members.
+ */
+function answerFindMember(context: PreviewContext): IntentPreview {
+  const { scope, locale, search } = context;
+  if (search === '') {
+    return {
+      ok: true,
+      answer: listAnswer('No member matches. Type a name, an email, a phone number or a card id.', [], [
+        { label: 'Show all in Members', href: MEMBERS_PATH },
+      ]),
+    };
+  }
+  const rows = membersRepo.listMembersWithSite(scope, { search, limit: MAX_ANSWER_ROWS });
+  const total = membersRepo.countMembers(scope, { search });
+  const matching = total === 1 ? '1 member matches' : `${integer(total, locale)} members match`;
+  return {
+    ok: true,
+    answer: listAnswer(
+      `${matching} "${search}".${total > rows.length ? ` The first ${rows.length}:` : ''}`,
+      rows.map(({ member, siteName }) => ({
+        label: member.name,
+        detail: `${siteName}, ${member.email}`,
+        href: memberPath(member.id),
+      })),
+      [{ label: 'Show all in Members', href: `${MEMBERS_PATH}?${new URLSearchParams({ q: search }).toString()}` }],
+    ),
+  };
+}
+
+/**
+ * Show a member's subscription: what the member page's Membership card reads,
+ * in its words, and the status from `effectiveStatus()` as the page computes it.
+ */
+function answerShowSubscription(context: PreviewContext, values: Readonly<Record<string, string>>): IntentPreview {
+  const { scope, today, locale } = context;
+  const member = membersRepo.getMember(scope, values.member ?? '');
+  if (member === null) return { ok: false, refusal: 'No such member.' };
+
+  const subscription = subscriptionsRepo.currentSubscription(scope, member.id);
+  const plan =
+    subscription === null
+      ? null
+      : (subscriptionsRepo.listPlans(scope, { activeOnly: true }).find((p) => p.id === subscription.planId) ?? null);
+  const state =
+    subscription === null
+      ? 'pending'
+      : effectiveStatus(
+          subscriptionsRepo.toRecord(subscription),
+          subscriptionsRepo
+            .listFreezes(scope, subscription.id)
+            .map((freeze) => ({ startsOn: freeze.startsOn as PlainDate, endsOn: freeze.endsOn as PlainDate })),
+          today,
+        );
+
+  return {
+    ok: true,
+    answer: {
+      kind: 'figures',
+      figures: [
+        { label: 'Plan', value: plan?.name ?? '-' },
+        { label: 'Price', value: plan === null ? '-' : `${amount(plan.priceMinor, plan.currency, locale)} / month` },
+        {
+          label: 'Binding until',
+          value:
+            subscription?.bindingUntil == null ? 'No binding' : formatDate(subscription.bindingUntil as PlainDate, locale),
+        },
+        { label: 'Card', value: member.cardId ?? 'No card issued' },
+        { label: 'Status', value: humanise(state) },
+      ],
+      links: [{ label: 'Open member', href: memberPath(member.id) }],
+    },
+  };
+}
+
 export const INTENT_PREVIEWS: Readonly<Record<IntentId, PreviewFunction>> = {
   'freeze-subscription': previewFreezeSubscription,
+  'find-member': answerFindMember,
+  'show-subscription': answerShowSubscription,
 };

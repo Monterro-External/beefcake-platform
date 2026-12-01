@@ -165,11 +165,53 @@ const FREEZE_SUBSCRIPTION = {
 } as const satisfies IntentDescription;
 
 /**
- * The intents the intent box offers. A new intent is added here, and the
- * compiler then asks for its preview and its confirm binding.
+ * Find a member has no field: what it searches for is the part of the typed
+ * text that points at members (`MemberLookup.search`), and its answer is the
+ * Members list's own search.
  */
-export const INTENTS = [FREEZE_SUBSCRIPTION] as const satisfies readonly IntentDescription[];
+const FIND_MEMBER = {
+  id: 'find-member',
+  name: 'Find a member',
+  area: 'Members',
+  kind: 'know',
+  when: 'Staff want to find or look up a member, or typed only a person’s name, an email, a phone number or a card id.',
+  roles: INTENT_ROLES,
+  fields: [],
+} as const satisfies IntentDescription;
+
+const SHOW_SUBSCRIPTION = {
+  id: 'show-subscription',
+  name: "Show a member's subscription",
+  area: 'Members',
+  kind: 'know',
+  // The last sentence is there because Danish "vis mettes medlemskab" picked
+  // cancelling (measured 1 December). BCPLA-99 measures the wording again.
+  when: 'Staff want to see, show or look at a member’s subscription: its plan, price, binding date, access card and status. Showing or looking at a subscription is this task, not cancelling or changing it.',
+  roles: INTENT_ROLES,
+  fields: [
+    {
+      id: 'member',
+      label: 'Member',
+      kind: 'member',
+      required: true,
+      mentioned: 'Does the text name the member whose subscription is to be shown?',
+    },
+  ],
+} as const satisfies IntentDescription;
+
+/**
+ * The intents the intent box offers. A new intent is added here, and the
+ * compiler then asks for its preview and, unless it is a know intent, its
+ * confirm binding.
+ */
+export const INTENTS = [
+  FREEZE_SUBSCRIPTION,
+  FIND_MEMBER,
+  SHOW_SUBSCRIPTION,
+] as const satisfies readonly IntentDescription[];
 export type IntentId = (typeof INTENTS)[number]['id'];
+/** The intents with a Confirm. A know intent answers; it has nothing to carry out. */
+export type ConfirmedIntentId = Exclude<(typeof INTENTS)[number], { readonly kind: 'know' }>['id'];
 
 export function isIntentId(value: string): value is IntentId {
   return INTENTS.some((intent) => intent.id === value);
@@ -217,6 +259,41 @@ export function wordsMatching(name: string, words: readonly (readonly string[])[
   const parts = nameParts(name);
   return words.filter((spellings) => spellings.some((word) => parts.some((part) => part.startsWith(word))))
     .length;
+}
+
+/** A typed word that is not a name: it is matched exactly on its own column. */
+export interface ExactWord {
+  readonly kind: 'email' | 'phone' | 'card';
+  /** Lower-cased, as it is compared. */
+  readonly value: string;
+}
+
+const EMAIL_WORD = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_WORD = /^\+?\d{6,15}$/;
+const CARD_WORD = /^card_[a-z0-9_-]+$/;
+
+function exactWord(typed: string): ExactWord | null {
+  const value = typed.toLowerCase().replace(/^[("'“”]+|[.,;:!?)"'“”]+$/g, '');
+  if (EMAIL_WORD.test(value)) return { kind: 'email', value };
+  if (CARD_WORD.test(value)) return { kind: 'card', value };
+  if (PHONE_WORD.test(value)) return { kind: 'phone', value };
+  return null;
+}
+
+/**
+ * What a member is looked up by: the name words (`lookupWords()`), and apart
+ * from them every word that looks like an email, a phone number or a card id.
+ * Such a word is never read as names: "sara@example.se" is not Sara.
+ */
+export function lookupTerms(text: string): { words: string[][]; exact: ExactWord[] } {
+  const exact: ExactWord[] = [];
+  const rest: string[] = [];
+  for (const typed of text.split(/\s+/)) {
+    const found = exactWord(typed);
+    if (found === null) rest.push(typed);
+    else if (exact.length < MAX_LOOKUP_WORDS) exact.push(found);
+  }
+  return { words: lookupWords(rest.join(' ')), exact };
 }
 
 // ---------------------------------------------------------------------------
@@ -448,6 +525,46 @@ export interface CardField {
   readonly unit: string | null;
 }
 
+/** The most rows an answer lists. More than that is a link to the page that has them all. */
+export const MAX_ANSWER_ROWS = 10;
+
+/** A link in an intent card. It always leads somewhere: a page of the tenant surface. */
+export interface AnswerLink {
+  readonly label: string;
+  readonly href: string;
+}
+
+export interface AnswerFigure {
+  readonly label: string;
+  readonly value: string;
+}
+
+export interface AnswerRow {
+  readonly label: string;
+  readonly detail: string | null;
+  /** Where the row leads, when it leads anywhere. */
+  readonly href: string | null;
+}
+
+/**
+ * What a know intent card answers with: figures, or a list of at most
+ * `MAX_ANSWER_ROWS` rows. Either may end in links. The intent card draws each
+ * shape one way, whichever intent it came from.
+ */
+export type CardAnswer =
+  | { readonly kind: 'figures'; readonly figures: readonly AnswerFigure[]; readonly links: readonly AnswerLink[] }
+  | {
+      readonly kind: 'list';
+      readonly summary: string;
+      readonly rows: readonly AnswerRow[];
+      readonly links: readonly AnswerLink[];
+    };
+
+/** A list answer. Rows past the tenth are dropped here, so no intent can list more. */
+export function listAnswer(summary: string, rows: readonly AnswerRow[], links: readonly AnswerLink[]): CardAnswer {
+  return { kind: 'list', summary, rows: rows.slice(0, MAX_ANSWER_ROWS), links };
+}
+
 /** The arguments the intent's server action is called with on Confirm. */
 export type ConfirmArguments = Readonly<Record<string, string | number | boolean>>;
 
@@ -464,6 +581,8 @@ export interface IntentCard {
   /** Why the task cannot be done. An intent card with a refusal offers no Confirm. */
   readonly refusal: string | null;
   readonly confirm: ConfirmArguments | null;
+  /** What a know intent card answers, once its required fields are filled. */
+  readonly answer: CardAnswer | null;
 }
 
 /** What one ask returns. Unavailable hides the intent box; it is never an error on screen. */

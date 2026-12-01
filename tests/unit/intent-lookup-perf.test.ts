@@ -58,6 +58,8 @@ describe.skipIf(PERF_DB === undefined || PERF_DB === '')(
       'register new member erik holm solna alla gym',
       'an',
       'show annas subscription and end the freeze for johan berg in solna today please',
+      // An email, a phone number and a card id are each matched exactly, on their own columns.
+      'find anna.berg@example.se +46701234567 card_0000abc',
     ];
 
     it.each(texts)('answers "%s" within 50 ms', (text) => {

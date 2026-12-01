@@ -1,5 +1,11 @@
 import { type SQL, and, asc, count, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
-import { type MemberCandidate, MAX_MEMBER_CANDIDATES, lookupWords, wordsMatching } from '@/domain/intents';
+import {
+  type ExactWord,
+  type MemberCandidate,
+  MAX_MEMBER_CANDIDATES,
+  lookupTerms,
+  wordsMatching,
+} from '@/domain/intents';
 import { type Member, members, sites, subscriptions } from '../schema';
 import { type TenantScope, guard, guardOne } from './scope';
 
@@ -8,13 +14,21 @@ export interface MemberLookup {
   readonly total: number;
   /** Those members by name, or none when there are more than `limit`. */
   readonly candidates: MemberCandidate[];
+  /**
+   * The typed words that point at them, in the order typed: "find sara lind" is
+   * "sara lind". What Find a member searches the Members list for. Empty when
+   * no word points at a member.
+   */
+  readonly search: string;
 }
 
 /**
  * The intent box's lookup: which members the typed words point at. A word
  * matches a member when it starts any part of their name, ignoring case; with
  * several words, the members matching the most of them are the result, so a
- * second word narrows the first. Former members are left out.
+ * second word narrows the first. A word that looks like an email, a phone
+ * number or a card id is matched exactly on that column instead, and when one
+ * is a member's, that member is the result. Former members are left out.
  *
  * More than `limit` matches gives the count and no candidates: staff are asked
  * to type more of the name, and nobody is offered to the decision model. A
@@ -26,8 +40,10 @@ export function lookUpMembers(
   text: string,
   limit: number = MAX_MEMBER_CANDIDATES,
 ): MemberLookup {
-  const words = lookupWords(text);
-  if (words.length === 0) return { total: 0, candidates: [] };
+  const { words, exact } = lookupTerms(text);
+  const byExactWord = membersWithExactly(scope, exact);
+  if (byExactWord !== null) return lookedUp(scope, byExactWord.memberIds, byExactWord.search, limit);
+  if (words.length === 0) return NOBODY;
 
   // Every name of the tenant is read and matched here, not in SQL. Measured at
   // Nordic Fitness Group full scale (23,500 members): a `fold_case(name) like`
@@ -45,18 +61,77 @@ export function lookUpMembers(
   );
 
   let most = 0;
-  let matchingIds: string[] = [];
+  let best: { memberId: string; name: string }[] = [];
   for (const row of names) {
     const matched = wordsMatching(row.name, words);
     if (matched === 0 || matched < most) continue;
     if (matched > most) {
       most = matched;
-      matchingIds = [];
+      best = [];
     }
-    matchingIds.push(row.memberId);
+    best.push(row);
   }
-  if (matchingIds.length === 0) return { total: 0, candidates: [] };
-  if (matchingIds.length > limit) return { total: matchingIds.length, candidates: [] };
+  if (best.length === 0) return NOBODY;
+
+  // The words that found them, each as the spelling that did: "annas" as "anna".
+  const search = words
+    .map((spellings) => spellings.find((word) => best.some((row) => wordsMatching(row.name, [[word]]) > 0)))
+    .filter((word) => word !== undefined)
+    .join(' ');
+  return lookedUp(scope, best.map((row) => row.memberId), search, limit);
+}
+
+const NOBODY: MemberLookup = { total: 0, candidates: [], search: '' };
+
+/**
+ * The members a typed email, phone number or card id belongs to, matched on the
+ * whole value and never on a part of it. Null when no such word was typed or
+ * none of them is a member's. Former members are left out, as by name.
+ */
+function membersWithExactly(
+  scope: TenantScope,
+  exact: readonly ExactWord[],
+): { memberIds: string[]; search: string } | null {
+  if (exact.length === 0) return null;
+  const valuesOf = (kind: ExactWord['kind']) => exact.filter((word) => word.kind === kind).map((word) => word.value);
+  const emails = valuesOf('email');
+  const phones = valuesOf('phone');
+  const cardIds = valuesOf('card');
+  const rows = guard(
+    scope,
+    'members',
+    scope.db
+      .select({
+        tenantId: members.tenantId,
+        memberId: members.id,
+        email: members.email,
+        phone: members.phone,
+        cardId: members.cardId,
+      })
+      .from(members)
+      .where(
+        and(
+          eq(members.tenantId, scope.tenantId),
+          ne(members.status, 'former'),
+          or(
+            emails.length === 0 ? undefined : inArray(sql`fold_case(${members.email})`, emails),
+            phones.length === 0 ? undefined : inArray(members.phone, phones),
+            cardIds.length === 0 ? undefined : inArray(sql`fold_case(coalesce(${members.cardId}, ''))`, cardIds),
+          ),
+        ),
+      )
+      .all(),
+  );
+  if (rows.length === 0) return null;
+  const found = exact.filter((word) =>
+    rows.some((row) => [row.email.toLowerCase(), row.phone, row.cardId?.toLowerCase()].includes(word.value)),
+  );
+  return { memberIds: rows.map((row) => row.memberId), search: found.map((word) => word.value).join(' ') };
+}
+
+/** The lookup's answer for the members found: candidates when few enough, else the count alone. */
+function lookedUp(scope: TenantScope, matchingIds: readonly string[], search: string, limit: number): MemberLookup {
+  if (matchingIds.length > limit) return { total: matchingIds.length, candidates: [], search };
 
   const matching = guard(
     scope,
@@ -70,7 +145,7 @@ export function lookUpMembers(
         joinedOn: members.joinedOn,
       })
       .from(members)
-      .where(and(eq(members.tenantId, scope.tenantId), inArray(members.id, matchingIds)))
+      .where(and(eq(members.tenantId, scope.tenantId), inArray(members.id, [...matchingIds])))
       .orderBy(asc(members.name), asc(members.id))
       .all(),
   );
@@ -88,6 +163,7 @@ export function lookUpMembers(
   return {
     total: matching.length,
     candidates: matching.map((row) => toCandidate(row, siteNames.get(row.homeSiteId) ?? 'Unknown site')),
+    search,
   };
 }
 
