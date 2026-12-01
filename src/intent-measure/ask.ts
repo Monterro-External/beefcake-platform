@@ -7,8 +7,10 @@
 import { askIntents } from '@/app/(tenant)/app/_intent/ask';
 import type { TenantScope } from '@/db/repositories/scope';
 import type { PlainDate } from '@/domain/dates';
+import { type IntentPick, topIntent } from '@/domain/intent-calibration';
 import type { CatalogueEntry } from '@/domain/intent-catalogue';
 import { answerOf } from '@/domain/intent-evals';
+import { type DecisionAnswers, INTENT_QUESTION, intentsFor } from '@/domain/intents';
 import { type IntentEngine, observeIntentEngine } from '@/integrations';
 import type { Role } from '@/lib/session';
 import type { MeasuredAsk, MeasuredCall } from './run';
@@ -26,23 +28,40 @@ export interface MeasuredAskOptions {
 
 export function measuredAsk(options: MeasuredAskOptions): MeasuredAsk {
   let calls: MeasuredCall[] = [];
-  const engine = observeIntentEngine(options.engine, ({ text: _text, ...call }) => {
+  const observed = observeIntentEngine(options.engine, ({ text: _text, ...call }) => {
     calls.push(call);
   });
+  // The decision model's answer to the intent question, for calibration (BCPLA-111): the cards only show what passed `appear`.
+  let intentAnswers: DecisionAnswers | null = null;
+  const engine: typeof observed = {
+    ...observed,
+    decide: async (request, signal) => {
+      const outcome = await observed.decide(request, signal);
+      if (outcome.ok && intentAnswers === null && INTENT_QUESTION in request.questions) intentAnswers = outcome.answers;
+      return outcome;
+    },
+  };
+
+  // Read through a function: the ask assigns it inside the engine's call, out of the narrowing's sight.
+  const answered = (): DecisionAnswers | null => intentAnswers;
 
   return async (text, role) => {
     calls = [];
+    intentAnswers = null;
+    const asking = role ?? options.role ?? 'owner';
     const outcome = await askIntents(
       options.scope,
       {
         text,
-        role: role ?? options.role ?? 'owner',
+        role: asking,
         today: options.today,
         ...(options.catalogue === undefined ? {} : { catalogue: options.catalogue }),
       },
       { intent: engine },
     );
     const made = calls;
+    const answers = answered();
+    const pick: IntentPick | null = answers === null ? null : topIntent(intentsFor(asking), answers);
     if ('aborted' in outcome) return { ok: false, message: 'The ask was aborted.', calls: made };
     if (!outcome.available) {
       const failed = made.find((call) => !call.ok);
@@ -65,6 +84,7 @@ export function measuredAsk(options: MeasuredAskOptions): MeasuredAsk {
         })),
       })),
       calls: made,
+      pick,
     };
   };
 }
