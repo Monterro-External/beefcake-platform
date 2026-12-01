@@ -138,7 +138,7 @@ Implementing a screen from a Figma URL follows `docs/agents/design-system.md`.
 ## Docs
 
 - `docs/agents/rules.md`: shared engineering rules and files requiring discussion.
-- `CODING_STANDARDS.md`: coding standards per area, each rule with an example to copy. Why each rule exists is in `docs/coding-standards/decisions.md`; open questions and scan sessions live beside it.
+- `CODING_STANDARDS.md`: coding standards per area, each rule with an example to copy. Why each rule exists is in `docs/coding-standards/decisions.md`; open questions and scan sessions live beside it. Its [AI features](CODING_STANDARDS.md#ai-features) section is the standard for any feature that asks an outside model.
 - `docs/gitflow.md`: branches, pull requests, releases, hotfixes and CI.
 - `docs/domain-glossary.md`: canonical vocabulary with edge cases; the three layers, segments, plans, money, classes, access, signals. No root `GLOSSARY.md`.
 - `docs/adr/0001-tenant-id-on-every-table.md`: isolation via `tenant_id` everywhere plus a repository layer.

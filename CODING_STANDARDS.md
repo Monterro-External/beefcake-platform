@@ -178,3 +178,49 @@ Scope: `tests/e2e/`. Spec headers, tags and recorded evidence are in
 - Sign in with `signIn` and a persona cookie; drive the switcher only when it is
   under test.
 - Test as a black box: through the browser and SQL, importing nothing from `src`.
+
+## AI features
+
+Scope: any feature that asks an outside model, from its first pull request. The
+intent box is the example for every rule (ADR-0010). Its words (phrase, phrase
+kind, phrase set, measurement, must-pass phrase, candidate version, outcome) are
+in `docs/domain-glossary.md` under "Measuring the intent engine"; a new feature
+uses the same words for its own tasks.
+
+- Keep a phrase set in the repo as plain data: every phrase kind for every task
+  in every language, each phrase with its expected answer. Holding back counts as
+  much as acting: phrases whose right answer is no action (not allowed, no
+  intent, off-topic, nonsense) are in it from the start. A copy in Langfuse is a
+  copy. Example: `tests/intent-phrases/phrases.json`, scored by `scoreAnswer()`
+  in `src/domain/intent-evals.ts`.
+- Mark must-pass phrases: the ones whose mistake is costly. A must-pass phrase
+  wrong in any run fails the measurement, whatever the average. Every phrase
+  whose right answer is holding back is one, and so is a costly mistake taken
+  from real use. Example: the must-pass flag on each phrase in
+  `tests/intent-phrases/phrases.json` (BCPLA-102).
+- Quote a measurement in the pull request that changes a pinned model version,
+  a model's wording, a cut-off or the catalogue of tasks. Commit the result and
+  its summary beside the phrase set, run each phrase several times, and change
+  one of the four per pull request. Example: `npm run intent:measure`
+  (`runMeasurement()` in `src/intent-measure/run.ts`, `INTENT_BAR.runs` in
+  `src/domain/intent-evals.ts`), quoted from
+  `tests/intent-phrases/results/2026-12-01-summary.md`.
+- Pin each model version as a constant in code with no environment override,
+  so switching is a pull request with a measurement. Measure a candidate version
+  beside the pinned one before switching; the feature itself only ever calls the
+  pinned one. Example: `JEV_MODEL` and `GRUNDEN_MODEL` in
+  `src/integrations/intent/live-engine.ts`; candidate runs come with BCPLA-114.
+- Settle recording before launch: what is masked before it leaves, how many days
+  a trace is kept, the job that deletes it, and how one tenant's traces are
+  erased. Example: `maskPersonalData()` and `TRACE_RETENTION_DAYS` in
+  `src/domain/intent-log.ts`, `intentLogRetentionJob` and
+  `intentLogEraseTenantJob` in `src/jobs/`.
+- Name an owner and a weekly reading in the Spec before launch: the product
+  owner decides the bar and what blocks a change, a subject expert (the pilot's
+  CSM) reads a sample of traces every week, and an engineer automates the rest.
+  Example: the roles and the rhythm in BCPLA-101 (100 traces in the first week,
+  20 a week after).
+- Turn mistakes from real use into phrases while their traces still exist:
+  masks replaced by seed values, the trace's date as the source. Once every
+  language passes everything, add harder phrases. Example: the last paragraph of
+  ADR-0010; the reading routine comes with BCPLA-107.
