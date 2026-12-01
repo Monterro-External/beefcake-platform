@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { plainDate } from '@/domain/dates';
+import { type PlainDate, plainDate } from '@/domain/dates';
 import {
   type StoredFreeze,
   activeFreezeOn,
@@ -240,7 +240,7 @@ describe('decideFreeze', () => {
 describe('freezeRefusalText', () => {
   const rules = { maxFreezeMonths: 3, maxFreezeMonthsPerYear: 6 };
   const today = plainDate(2026, 8, 26);
-  const refusal = (startsOn: ReturnType<typeof plainDate>, months: number, existing = [] as { startsOn: ReturnType<typeof plainDate>; endsOn: ReturnType<typeof plainDate> }[]) => {
+  const refusal = (startsOn: PlainDate, months: number, existing: readonly StoredFreeze[] = []) => {
     const decision = decideFreeze({ startsOn, months }, existing, rules, today);
     if (decision.ok) throw new Error('expected a refusal');
     return freezeRefusalText(decision);
