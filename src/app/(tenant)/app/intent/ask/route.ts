@@ -12,13 +12,14 @@
  */
 
 import { cookies } from 'next/headers';
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { z } from 'zod';
 import { isIntentRole } from '@/domain/intents';
 import { createIntegrations } from '@/integrations';
 import { timezoneForCountry } from '@/jobs/runner';
 import { clock } from '@/lib/clock';
 import { getSession, tenantScopeFor } from '@/lib/session';
+import { recordAsk } from '../../_intent/log';
 import { askAfterNotice } from '../../_intent/opt-in';
 import { FAKE_SCRIPT_COOKIE, fakeScriptFrom } from '../../_intent/fake-script';
 
@@ -50,8 +51,16 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   const jar = await cookies();
   const now = clock();
+  const scope = tenantScopeFor(session);
+  // Collects while the ask is answered; sends nothing until `after()` below.
+  const recorder = recordAsk();
+  const integrations = createIntegrations({
+    salt: 'beefcake',
+    intentScript: fakeScriptFrom(jar.get(FAKE_SCRIPT_COOKIE)?.value),
+    onIntentCall: recorder.onIntentCall,
+  });
   const outcome = await askAfterNotice(
-    tenantScopeFor(session),
+    scope,
     {
       text: body.data.text,
       role: session.user.role,
@@ -62,8 +71,9 @@ export async function POST(request: Request): Promise<NextResponse> {
       pinned: body.data.pinned,
       shown: body.data.shown,
       signal: request.signal,
+      onLookup: recorder.onLookup,
     },
-    createIntegrations({ salt: 'beefcake', intentScript: fakeScriptFrom(jar.get(FAKE_SCRIPT_COOKIE)?.value) }),
+    integrations,
   );
 
   // Before the first-use notice is acknowledged nothing is sent to a vendor; the box shows the notice.
@@ -75,7 +85,17 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
   // Replaced by a newer ask: the client is no longer listening.
   if ('aborted' in outcome) return new NextResponse(null, { status: 499, headers: NO_STORE });
-  // Logging the ask (BCPLA-98) goes here, in `after()` from `next/server`: after the response, never
-  // before it. `createIntegrations({ onIntentCall })` above collects the model calls to log with it.
+  // The ask is logged, masked, after the response and never before it. A log that fails or is
+  // slow is dropped (`_intent/log.ts`); a replaced ask, above, is not logged at all.
+  after(() =>
+    recorder.log({
+      scope,
+      text: body.data.text,
+      at: now.now,
+      outcome,
+      versions: integrations.intent.versions,
+      traceLog: integrations.traceLog,
+    }),
+  );
   return NextResponse.json(outcome, { headers: NO_STORE });
 }
