@@ -20,6 +20,7 @@ import {
   SETTING_KEYS,
   flagKey,
 } from '@/domain/tenant-settings';
+import { hasOwnSwitch } from '@/domain/intent-opt-in';
 import { clock } from '@/lib/clock';
 import { activeTenant, getSession, requirePermission, tenantScopeFor } from '@/lib/session';
 import type { ActionResult } from './subscriptions';
@@ -99,6 +100,8 @@ export async function setFlag(flag: string, enabled: boolean): Promise<ActionRes
   if (!(FEATURE_FLAGS as readonly string[]).includes(flag)) {
     return { ok: false, message: `Unknown flag: ${flag}` };
   }
+  // The intent box is turned on by accepting its sub-processors: `switchIntentBox`.
+  if (hasOwnSwitch(flag)) return { ok: false, message: `${flag} has its own switch in Settings.` };
 
   const scope = tenantScopeFor(session);
   const at = clock().now.toISOString();

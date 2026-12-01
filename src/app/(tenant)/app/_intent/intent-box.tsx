@@ -9,13 +9,19 @@
  * the intent engine is unavailable, or a request fails, the box hides itself
  * and says nothing; the nav works as before.
  *
+ * Before a staff user's first use the box shows the first-use notice instead:
+ * what they type goes to two vendors. Nothing is asked until they acknowledge
+ * it, which the ask route enforces too, and it is not shown to them again.
+ *
  * Nothing is saved from here but by Confirm on an intent card. After a confirm
  * the box asks again with the same text, so the other cards reflect the change.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import type { ActionResult } from '@/app/actions/subscriptions';
-import { Card, FocusRing, Input, Skeleton } from '@/components/ui';
+import { acknowledgeIntentNotice } from '@/app/actions/intent-box';
+import { Button, Card, FocusRing, Input, Skeleton } from '@/components/ui';
+import { subProcessorsWithCountries } from '@/domain/intent-opt-in';
 import type { AskAnswer, IntentCard } from '@/domain/intents';
 import { cn } from '@/lib/cn';
 import { IntentCardView } from './intent-card';
@@ -27,8 +33,15 @@ const ASK_PATH = '/app/intent/ask';
 
 type Edits = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
-export function IntentBox() {
+/** The ask route's answer to a staff user who has not acknowledged the first-use notice. */
+const NOTICE_UNACKNOWLEDGED = 409;
+
+export function IntentBox({ noticeAcknowledged }: { noticeAcknowledged: boolean }) {
   const [text, setText] = useState('');
+  /** This staff user has acknowledged the first-use notice. Until then nothing is asked. */
+  const [acknowledged, setAcknowledged] = useState(noticeAcknowledged);
+  const [noticeOpen, setNoticeOpen] = useState(false);
+  const [acknowledging, startAcknowledging] = useTransition();
   const [cards, setCards] = useState<readonly IntentCard[]>([]);
   /** Typed or edited, and the answer for it is not in yet. */
   const [busy, setBusy] = useState(false);
@@ -55,7 +68,7 @@ export function IntentBox() {
 
   useEffect(() => {
     const typed = text.trim();
-    if (typed === '') return;
+    if (typed === '' || !acknowledged) return;
     const abort = new AbortController();
     const timer = setTimeout(() => {
       void (async () => {
@@ -66,6 +79,13 @@ export function IntentBox() {
             body: JSON.stringify({ text: typed, pinned: edits, shown: shownIds.current }),
             signal: abort.signal,
           });
+          if (response.status === NOTICE_UNACKNOWLEDGED) {
+            // The server has no acknowledgement for this user: show the notice, ask nothing.
+            setAcknowledged(false);
+            setNoticeOpen(true);
+            setBusy(false);
+            return;
+          }
           if (!response.ok) throw new Error(`ask failed with ${response.status}`);
           const answer = (await response.json()) as AskAnswer;
           if (abort.signal.aborted) return;
@@ -86,13 +106,17 @@ export function IntentBox() {
       clearTimeout(timer);
       abort.abort();
     };
-  }, [text, edits, round]);
+  }, [text, edits, round, acknowledged]);
 
   function onType(next: string): void {
     setText(next);
     // New text is a new task as far as a finished one goes: its result leaves.
     setResults({});
     setSettled({});
+    if (!acknowledged) {
+      setNoticeOpen(true);
+      return;
+    }
     if (next.trim() === '') {
       shownIds.current = [];
       setCards([]);
@@ -115,6 +139,21 @@ export function IntentBox() {
     setRound((current) => current + 1);
   }
 
+  function onAcknowledge(): void {
+    startAcknowledging(async () => {
+      const result = await acknowledgeIntentNotice();
+      if (!result.ok) {
+        setHidden(true);
+        return;
+      }
+      setAcknowledged(true);
+      setNoticeOpen(false);
+      // What was typed while the notice was up is asked now, and not before.
+      if (text.trim() !== '') setBusy(true);
+      input.current?.focus();
+    });
+  }
+
   if (hidden) return null;
 
   const confirmedOnly = Object.values(settled).filter((done) => !cards.some((card) => card.intentId === done.intentId));
@@ -133,6 +172,9 @@ export function IntentBox() {
             spellCheck={false}
             value={text}
             onChange={(event) => onType(event.target.value)}
+            onFocus={() => {
+              if (!acknowledged) setNoticeOpen(true);
+            }}
           />
         </FocusRing>
         <span className="text-xs text-ink-muted" aria-hidden="true">
@@ -140,7 +182,31 @@ export function IntentBox() {
         </span>
       </div>
 
-      {(shown.length > 0 || busy) && (
+      {noticeOpen && !acknowledged && (
+        <div className="absolute inset-x-0 top-full z-10">
+          <div className="mx-auto max-w-shell px-6 pt-2">
+            <div role="note" aria-label="Before your first use" className="lg:w-1/2">
+              <Card title="Before your first use">
+                <p>
+                  What you type in the intent box goes to {subProcessorsWithCountries()}, which read it to work out
+                  the task.
+                </p>
+                <p className="mt-2 text-ink-muted">Nothing is sent until you acknowledge this. You will not be asked again.</p>
+                <div className="mt-3 flex gap-2">
+                  <Button variant="primary" disabled={acknowledging} onClick={onAcknowledge}>
+                    I understand
+                  </Button>
+                  <Button disabled={acknowledging} onClick={() => setNoticeOpen(false)}>
+                    Not now
+                  </Button>
+                </div>
+              </Card>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {acknowledged && (shown.length > 0 || busy) && (
         <div className="absolute inset-x-0 top-full z-10">
           <div className="mx-auto max-w-shell px-6 pt-2">
             {shown.length === 0 ? (
