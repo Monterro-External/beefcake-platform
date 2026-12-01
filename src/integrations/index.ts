@@ -36,7 +36,7 @@ export interface Integrations {
   readonly intent: IntentEngine;
   /**
    * Where asks of the intent box are logged, masked, after the response: the
-   * in-memory fake, or Langfuse with `INTENT_ENGINE=live` and its three settings (ADR-0010).
+   * in-memory fake, or Langfuse whenever its three settings are set (ADR-0010).
    */
   readonly traceLog: TraceLog;
 }

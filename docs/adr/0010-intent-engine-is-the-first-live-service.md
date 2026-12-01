@@ -63,9 +63,15 @@ fast typist would wait behind answers to text that is already gone.
   the tenant id, so one tenant's traces can be deleted in one call. The staff
   user id, the intent, the field states and the model versions are metadata.
 - The trace log is an interface (`TraceLog`) with an in-memory fake as the
-  default. Langfuse is used only with `INTENT_ENGINE=live` and
-  `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`, over its
-  public HTTP API with plain `fetch`, no SDK.
+  default. Langfuse is used whenever `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY`
+  and `LANGFUSE_SECRET_KEY` are all set, with the fake engine as well as the
+  live one, over its public HTTP API with plain `fetch`, no SDK.
+- The AppHost runs a self-hosted Langfuse v3 beside the site (web, worker,
+  Postgres, ClickHouse, Redis, MinIO; UI on http://localhost:3300) and gives
+  the site its three settings, so every local ask is logged with nothing to set
+  up. Its org, project, keys and login come from Langfuse's headless init, all
+  fixed local-only values. Tests, CI and plain `npm run dev` set none and keep
+  the fake. v3, not v4: v4's events-only mode has no `GET /api/public/traces`.
 - Traces are kept 30 days. `npm run jobs:intent-log-retention` deletes older
   ones nightly through the Langfuse API. It is the one job that awaits an
   outside service: the runner has `runAsyncJob()` for a fleet-wide `onceAsync`
@@ -80,11 +86,11 @@ fast typist would wait behind answers to text that is already gone.
 `INTENT_ENGINE=live`.
 
 Typed text is not in `outbox`, so "what did the engine get" is answered from the
-fake's call log in tests and from Langfuse in a live run, not from the database.
+fake's call log in tests and from Langfuse under the AppHost or in a live run,
+not from the database. The local Langfuse stays on the machine.
 Langfuse holds the masked text only, for 30 days; a failed log leaves no trace
-anywhere. The retention job needs the same environment as the site: without
-`INTENT_ENGINE=live` and the Langfuse settings it runs against the fake and
-deletes nothing.
+anywhere. The retention job needs the same environment as the site: without the
+Langfuse settings it runs against the fake and deletes nothing.
 
 The breaker state is per server process. With more than one instance, each one
 learns about an outage on its own, which costs at most 3 failed requests per

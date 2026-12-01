@@ -285,10 +285,10 @@ describe('which trace log runs', () => {
     expect(createIntegrations({ env: LIVE }).traceLog.name).toBe('langfuse');
   });
 
-  it('is the fake without INTENT_ENGINE=live, whatever keys the shell has', () => {
-    expect(langfuseKeys({ ...LIVE, INTENT_ENGINE: 'fake' })).toBeNull();
-    expect(langfuseKeys({ ...LIVE, INTENT_ENGINE: undefined })).toBeNull();
-    expect(createIntegrations({ env: { ...LIVE, INTENT_ENGINE: 'fake' } }).traceLog.name).toBe('fake-trace-log');
+  it('is Langfuse with the fake engine too, when all three settings are there', () => {
+    expect(langfuseKeys({ ...LIVE, INTENT_ENGINE: 'fake' })).toEqual(KEYS);
+    expect(langfuseKeys({ ...LIVE, INTENT_ENGINE: undefined })).toEqual(KEYS);
+    expect(createIntegrations({ env: { ...LIVE, INTENT_ENGINE: 'fake' } }).traceLog.name).toBe('langfuse');
   });
 
   it.each(['LANGFUSE_BASE_URL', 'LANGFUSE_PUBLIC_KEY', 'LANGFUSE_SECRET_KEY'])('is the fake when %s is missing', (name) => {

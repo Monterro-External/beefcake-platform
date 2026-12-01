@@ -13,8 +13,9 @@ export default defineConfig({
   test: {
     include: ['tests/unit/**/*.test.ts'],
     environment: 'node',
-    // Whatever the shell has set, a test run never selects the live intent engine (ADR-0010).
-    env: { INTENT_ENGINE: 'fake' },
+    // Whatever the shell has set, a test run never selects the live intent engine
+    // and never logs to Langfuse (ADR-0010).
+    env: { INTENT_ENGINE: 'fake', LANGFUSE_BASE_URL: '', LANGFUSE_PUBLIC_KEY: '', LANGFUSE_SECRET_KEY: '' },
     coverage: {
       provider: 'v8',
       include: ['src/domain/**', 'src/db/repositories/**', 'src/integrations/**'],

@@ -27,7 +27,7 @@ export const EXPERIMENT_ENVIRONMENT = 'measurement';
 
 const INGESTION_VERSION = { 'x-langfuse-ingestion-version': '4' } as const;
 
-/** The log for a measurement, or null when the environment has no Langfuse keys for the live engine. */
+/** The log for a measurement, or null when the environment lacks a Langfuse setting. */
 export function measureLog(env: IntentEnv): MeasureLog | null {
   const keys = langfuseKeys(env);
   if (keys === null) return null;
