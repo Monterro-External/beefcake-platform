@@ -11,12 +11,15 @@
 import type { PlainDate } from '@/domain/dates';
 import {
   type Answer,
+  type Comparison,
   type DatasetItem,
   type ExpectedOutput,
   type LanguageBar,
   type ModelVersions,
+  type MustPassFailure,
   type NamedScore,
   type Phrase,
+  type PreviousMeasurement,
   type Scores,
   INTENT_BAR,
   INTENT_DATASET,
@@ -28,6 +31,7 @@ import {
   scoreAnswer,
 } from '@/domain/intent-evals';
 import type { IntentEngineCall } from '@/integrations';
+import type { Role } from '@/lib/session';
 
 // ---------------------------------------------------------------------------
 // What the runner needs from Langfuse. The client is BCPLA-98's; the runner
@@ -99,7 +103,7 @@ export type AskResult =
     }
   | { readonly ok: false; readonly message: string; readonly calls: readonly MeasuredCall[] };
 
-export type MeasuredAsk = (text: string) => Promise<AskResult>;
+export type MeasuredAsk = (text: string, role?: Role) => Promise<AskResult>;
 
 // ---------------------------------------------------------------------------
 // The run
@@ -122,6 +126,8 @@ export interface MeasureOptions {
   /** Called after an ask that read typed details: the generative model allows 60 requests a minute. */
   readonly pause?: () => Promise<void>;
   readonly onProgress?: (done: number, total: number) => void;
+  /** The latest committed measurement to compare with. Null or left out for a first measurement. */
+  readonly previous?: PreviousMeasurement | null;
 }
 
 /** One ask of the measurement, as the result file keeps it. */
@@ -158,6 +164,10 @@ export interface Measurement {
   readonly warnings: readonly string[];
   readonly bar: readonly LanguageBar[];
   readonly meetsBar: boolean;
+  readonly mustPass: { readonly phrases: number; readonly failures: readonly MustPassFailure[] };
+  readonly comparison: Comparison;
+  /** The bar met and every must-pass phrase right. */
+  readonly passes: boolean;
   readonly results: readonly MeasuredResult[];
 }
 
@@ -273,6 +283,9 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
     warnings,
     bar,
     meetsBar: bar.length > 0 && bar.every((language) => language.meets),
+    mustPass: { phrases: 0, failures: [] },
+    comparison: { previous: null, regressions: [], unstable: [], added: [] },
+    passes: false,
     results,
   };
 }

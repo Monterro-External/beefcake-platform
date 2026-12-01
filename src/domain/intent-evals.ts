@@ -13,12 +13,23 @@
 import type { PlainDate } from './dates';
 import type { FieldState, IntentCard } from './intents';
 
-/**
- * `other-task` is a gym task that has no intent yet (ending a freeze, giving
- * notice, booking): on-topic, but no intent card should show for it.
- */
-export const PHRASE_KINDS = ['full', 'prefix', 'offtopic', 'nonsense', 'other-task'] as const;
+import type { Role } from '@/lib/session';
+
+/** The phrase kinds of the glossary ("Measuring the intent engine"). */
+export const PHRASE_KINDS = [
+  'full',
+  'unusual',
+  'half-typed',
+  'not-allowed',
+  'no-intent',
+  'view',
+  'off-topic',
+  'nonsense',
+] as const;
 export type PhraseKind = (typeof PHRASE_KINDS)[number];
+
+/** The kinds whose right answer is no intent card. Every phrase of them is a must-pass phrase. */
+export const NO_CARD_KINDS = ['not-allowed', 'no-intent', 'view', 'off-topic', 'nonsense'] as const satisfies readonly PhraseKind[];
 
 /** One phrase of the phrase set, with what the intent box should do with it. */
 export interface Phrase {
@@ -27,10 +38,20 @@ export interface Phrase {
   readonly text: string;
   /** The id of the intent whose card should show first, or null when no card should show. */
   readonly expect: string | null;
-  /** For `other-task`: the task the phrase asks for. */
-  readonly task?: string;
+  /** For `no-intent`: the signpost the phrase asks for. Left out for Something else. */
+  readonly signpost?: string;
+  /** For `view`: the view a view link should offer. */
+  readonly view?: string;
+  /** The staff user's role that types it. The owner when left out; a `not-allowed` phrase names another. */
+  readonly role?: Role;
   /** Typed details the text states, by field id, as written. */
   readonly typed?: Readonly<Record<string, string>>;
+  /** A must-pass phrase has to come out right in every run, or the measurement fails. */
+  readonly mustPass: boolean;
+  /** `written`, or the day of the trace it was taken from in real use. */
+  readonly source: 'written' | PlainDate;
+  /** Held-out phrases are read only to accept a change, never tuned on. */
+  readonly split: 'tuning' | 'held-out';
 }
 
 /** A typed-detail field of the first intent card: what staff see in it. */
@@ -82,7 +103,7 @@ export function scoreAnswer(phrase: Phrase, answer: Answer): Scores {
   const cardShown = answer.firstCard !== null;
   const right = phrase.expect !== null && answer.firstCard === phrase.expect;
   const rightCardDecision =
-    phrase.expect === null ? !cardShown : cardShown ? right : phrase.kind === 'prefix';
+    phrase.expect === null ? !cardShown : cardShown ? right : phrase.kind === 'half-typed';
 
   const haystack = phrase.text.toLowerCase();
   const typedFilledWrong = answer.typed.filter(
@@ -157,6 +178,16 @@ export interface LanguageBar {
   readonly meets: boolean;
   /** Why not, in words. Empty when the bar is met. */
   readonly misses: readonly string[];
+  /** The 95% Wilson interval of each rate. Null where the rate is. */
+  readonly intervals: {
+    readonly rightIntent: Interval | null;
+    readonly wrongCards: Interval | null;
+    readonly typedReadRight: Interval | null;
+  };
+  /** True when every interval lies on the right side of the bar. */
+  readonly proven: boolean;
+  /** Each rate whose interval reaches past the bar, in words. */
+  readonly notProven: readonly string[];
 }
 
 function percent(share: number): string {
@@ -181,7 +212,7 @@ export function barByLanguage(asks: readonly ScoredAsk[], runs: number): Languag
     const full = scored.filter((ask) => ask.kind === 'full' && ask.scores.rightIntent !== null);
     const rightIntent = full.length === 0 ? null : sum(full.map((ask) => ask.scores.rightIntent ?? 0)) / full.length;
     const offTopicCards = sum(
-      scored.filter((ask) => ask.kind === 'offtopic' || ask.kind === 'nonsense').map((ask) => ask.scores.wrongCard),
+      scored.filter((ask) => ask.kind === 'off-topic' || ask.kind === 'nonsense').map((ask) => ask.scores.wrongCard),
     );
     const wrongCards = scored.length === 0 ? null : sum(scored.map((ask) => ask.scores.wrongCard)) / scored.length;
     const typedExpected = sum(scored.map((ask) => ask.scores.typedExpected));
@@ -210,8 +241,83 @@ export function barByLanguage(asks: readonly ScoredAsk[], runs: number): Languag
       typedFilledWrong,
       meets: misses.length === 0,
       misses,
+      intervals: { rightIntent: null, wrongCards: null, typedReadRight: null },
+      proven: false,
+      notProven: [],
     };
   });
+}
+
+// ---------------------------------------------------------------------------
+// How sure a rate is
+// ---------------------------------------------------------------------------
+
+export interface Interval {
+  readonly low: number;
+  readonly high: number;
+}
+
+export function wilsonInterval(_successes: number, _trials: number): Interval | null {
+  throw new Error('BCPLA-102: not yet');
+}
+
+// ---------------------------------------------------------------------------
+// Must-pass phrases
+// ---------------------------------------------------------------------------
+
+export type MustPassCheck = 'no-card' | 'no-fill' | 'expected';
+
+export function mustPassCheck(_phrase: Phrase): MustPassCheck | null {
+  throw new Error('BCPLA-102: not yet');
+}
+
+/** One ask of a measurement, enough to judge and compare its phrase. */
+export interface PhraseAsk {
+  readonly run: number;
+  readonly lang: string;
+  readonly kind: PhraseKind;
+  readonly text: string;
+  readonly scores: Scores | null;
+}
+
+export interface MustPassFailure {
+  readonly lang: string;
+  readonly kind: PhraseKind;
+  readonly text: string;
+  readonly check: MustPassCheck;
+  readonly wrongRuns: readonly number[];
+}
+
+export function mustPassFailures(_phrases: readonly Phrase[], _asks: readonly PhraseAsk[]): MustPassFailure[] {
+  throw new Error('BCPLA-102: not yet');
+}
+
+// ---------------------------------------------------------------------------
+// Comparing with the latest committed measurement
+// ---------------------------------------------------------------------------
+
+export interface PhraseRef {
+  readonly lang: string;
+  readonly kind: PhraseKind;
+  readonly text: string;
+  readonly right: number;
+  readonly runs: number;
+}
+
+export interface Comparison {
+  readonly previous: string | null;
+  readonly regressions: readonly PhraseRef[];
+  readonly unstable: readonly PhraseRef[];
+  readonly added: readonly PhraseRef[];
+}
+
+export interface PreviousMeasurement {
+  readonly file: string;
+  readonly results: readonly PhraseAsk[];
+}
+
+export function compareMeasurements(_current: readonly PhraseAsk[], _previous: PreviousMeasurement | null): Comparison {
+  throw new Error('BCPLA-102: not yet');
 }
 
 // ---------------------------------------------------------------------------
@@ -266,7 +372,7 @@ export function datasetItem(phrase: Phrase): DatasetItem {
     id: phraseId(phrase),
     input: { text: phrase.text },
     expectedOutput: expectedOutput(phrase),
-    metadata: { lang: phrase.lang, kind: phrase.kind, ...(phrase.task === undefined ? {} : { task: phrase.task }) },
+    metadata: { lang: phrase.lang, kind: phrase.kind },
   };
 }
 

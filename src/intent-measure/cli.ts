@@ -53,6 +53,8 @@ export interface CliArgs {
   readonly tenant: string;
   readonly out: string;
   readonly langfuse: boolean;
+  /** Measure the deterministic fake: no keys, no Langfuse, nothing sent. */
+  readonly fake: boolean;
   readonly help: boolean;
 }
 
@@ -80,7 +82,7 @@ export function parseArgs(argv: readonly string[]): CliArgs | { readonly error: 
     else return { error: `Unknown option ${arg ?? ''}.` };
   }
   if (tenant === '' || out === '') return { error: '--tenant and --out take a value.' };
-  return { runs, label, tenant, out, langfuse, help };
+  return { runs, label, tenant, out, langfuse, fake: false, help };
 }
 
 /** What `main` reaches outside the process through. Tests pass their own; the defaults are the real ones. */
@@ -96,6 +98,8 @@ export interface CliDeps {
   readonly ask: (engine: IntentEngine, tenant: string) => { readonly ask: MeasuredAsk } | { readonly error: string };
   readonly today: () => PlainDate;
   readonly pause: () => Promise<void>;
+  /** The deterministic fake engine, for --fake. */
+  readonly fake?: () => IntentEngine;
 }
 
 /** The generative model allows 60 requests a minute per key by default. */
