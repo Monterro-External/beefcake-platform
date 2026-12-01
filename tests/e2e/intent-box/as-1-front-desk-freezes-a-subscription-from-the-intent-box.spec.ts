@@ -6,6 +6,8 @@ import { seededToday } from '../helpers';
 import {
   type ArrangedMember,
   addDays,
+  eventMark,
+  eventsSince,
   freezesOf,
   freezesTable,
   intentBox,
@@ -46,6 +48,8 @@ test.describe('Intent box on the tenant surface', { tag: ['@acceptance', '@inten
     const resumesOn = monthsLater(today, 2);
     const endsOn = addDays(resumesOn, -1);
     let sara: ArrangedMember;
+    let frontDesk: string;
+    let mark: number;
 
     await test.step('Given the intent box is on for Puls Träning', async () => {
       arrange.flag('Puls Träning', true);
@@ -57,7 +61,7 @@ test.describe('Intent box on the tenant surface', { tag: ['@acceptance', '@inten
     });
 
     await test.step('And the front desk at Puls Träning is on the overview', async () => {
-      await openAs(page, context, 'front_desk', 'Puls Träning');
+      frontDesk = (await openAs(page, context, 'front_desk', 'Puls Träning')).userId;
       await expect(page.getByRole('link', { name: 'Overview', exact: true })).toHaveAttribute('aria-current', 'page');
       await expect(intentBox(page)).toBeVisible();
     });
@@ -67,6 +71,7 @@ test.describe('Intent box on the tenant surface', { tag: ['@acceptance', '@inten
       await page.getByRole('heading', { level: 1 }).first().click();
       await page.keyboard.press('ControlOrMeta+k');
       await expect(intentBox(page)).toBeFocused();
+      mark = eventMark();
       await typeInIntentBox(page, 'freeze sara lind 2 months injury');
     });
 
@@ -98,6 +103,26 @@ test.describe('Intent box on the tenant surface', { tag: ['@acceptance', '@inten
     await test.step('Then the card says the subscription is frozen', async () => {
       await expect(card.getByText(`Frozen from ${today} to ${endsOn}. Back on ${resumesOn}.`)).toBeVisible();
       await expect(card.getByRole('button', { name: 'Confirm', exact: true })).toHaveCount(0);
+
+      // The confirmed intent card is recorded as a usage event, beside the event the freeze itself records.
+      await expect.poll(() => eventsSince(mark, 'Puls Träning', 'intent.')).toHaveLength(1);
+      const [usage] = eventsSince(mark, 'Puls Träning', 'intent.');
+      expect(usage).toMatchObject({
+        action: 'intent.confirmed',
+        actorId: frontDesk,
+        subjectType: 'intent',
+        subjectId: 'freeze-subscription',
+        // Typed in one go, then one pause before Confirm; nothing on the card was set by hand.
+        payload: { intent_id: 'freeze-subscription', pauses: 1, fields_corrected: 0 },
+      });
+      expect(Object.keys(usage?.payload ?? {}).sort()).toEqual(['fields_corrected', 'intent_id', 'ms_to_confirm', 'pauses']);
+      expect(usage?.payload.ms_to_confirm).toBeGreaterThan(0);
+      expect(usage?.payload.ms_to_confirm).toBeLessThan(90_000);
+      expect(
+        eventsSince(mark, 'Puls Träning', 'subscription.')
+          .filter((event) => event.subjectId === sara.subscriptionId)
+          .map((event) => event.action),
+      ).toEqual(['subscription.frozen']);
     });
 
     await test.step("And Sara Lind's member page shows the freeze", async () => {
@@ -110,6 +135,8 @@ test.describe('Intent box on the tenant surface', { tag: ['@acceptance', '@inten
       await expect(row.getByRole('cell').nth(2)).toHaveText('2');
       await expect(row.getByRole('cell').nth(3)).toHaveText('Injury');
       expect(freezesOf(sara.subscriptionId)).toEqual([{ startsOn: today, endsOn, months: 2, reason: 'injury' }]);
+      // Leaving the page after a Confirm is no dismissal: the one usage event is still the only one.
+      expect(eventsSince(mark, 'Puls Träning', 'intent.').map((event) => event.action)).toEqual(['intent.confirmed']);
     });
   });
 });

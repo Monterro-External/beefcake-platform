@@ -44,7 +44,7 @@ its section of `CODING_STANDARDS.md`. This file is the map.
 | Seed | `src/db/seed/` | `seedDatabase()`, `anchorsFor()`, `SCALES`; `createRng()`, `unitFor()` in `src/lib/rng.ts` |
 | Signal exports and reports | `src/export/` | `exportSignals()`, `tenantHealth()`, `churnWithPaymentLag()` |
 | Surfaces | `src/app/(tenant)`, `(member)`, `(admin)` | `/app`, `/me`, `/admin`; server actions in `src/app/actions/` |
-| Intent box | `src/domain/intents.ts`, `src/app/(tenant)/app/_intent/`, `src/integrations/intent/` | `INTENTS`, `buildQuestions()`, `askIntents()`, `INTENT_PREVIEWS`, `INTENT_CONFIRMS`, `createFakeIntentEngine()`; route `/app/intent/ask` |
+| Intent box | `src/domain/intents.ts`, `src/app/(tenant)/app/_intent/`, `src/integrations/intent/` | `INTENTS`, `buildQuestions()`, `askIntents()`, `INTENT_PREVIEWS`, `INTENT_CONFIRMS`, `createFakeIntentEngine()`; route `/app/intent/ask`; usage events: `src/domain/intent-usage.ts`, `recordUsage()`, route `/app/intent/usage` |
 | Timezones | `src/domain/dates.ts` | `TIMEZONES`; `timezoneForCountry()` in `src/jobs/runner.ts` |
 | Acceptance specs and PR evidence | `specs/`, `tests/e2e/<feature>/`, `.github/scripts/` | `recordEvidence`, `@acceptance`, `// spec:` header, `parseGherkin()`, `resolveSpecs()` |
 

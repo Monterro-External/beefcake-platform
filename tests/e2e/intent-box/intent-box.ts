@@ -24,6 +24,11 @@ import { type Persona, personaFor, seededToday, signIn, withDb } from '../helper
  *    (`src/app/(tenant)/app/_intent/fake-script.ts`); the script's shape is
  *    `FakeIntentScript` in `src/integrations/intent/fake-engine.ts`.
  *
+ * The fixture also removes the usage events (`intent.confirmed`,
+ * `intent.dismissed`) recorded while the test ran. One can still arrive after
+ * that, sent as the test's page closes with an intent card open, so a test
+ * that reads events takes an `eventMark()` first and reads with `eventsSince()`.
+ *
  * Black box like every e2e helper: SQL and the browser, nothing from `src`.
  */
 
@@ -275,6 +280,52 @@ export function freezesOf(subscriptionId: string): { startsOn: string; endsOn: s
 }
 
 // ---------------------------------------------------------------------------
+// Events
+// ---------------------------------------------------------------------------
+
+/**
+ * A place in the events stream: everything recorded later is after it. Take one
+ * right before the steps whose events a test reads, so that what earlier tests
+ * and earlier runs left in the shared database is never counted.
+ */
+export function eventMark(): number {
+  return withDb((db) => (db.prepare('select coalesce(max(rowid), 0) as mark from events').get() as { mark: number }).mark);
+}
+
+export interface RecordedEvent {
+  readonly action: string;
+  readonly actorId: string | null;
+  readonly subjectType: string | null;
+  readonly subjectId: string | null;
+  readonly payload: Record<string, unknown>;
+}
+
+/**
+ * The tenant's events recorded after a mark whose action starts with `prefix`
+ * (`intent.` for the intent box's usage events), oldest first.
+ */
+export function eventsSince(mark: number, tenantName: string, prefix: string): RecordedEvent[] {
+  const tenantId = tenantIdOf(tenantName);
+  return withDb((db) =>
+    (
+      db
+        .prepare(
+          `select action, actor_id as actorId, subject_type as subjectType, subject_id as subjectId, payload_json as payloadJson
+             from events where rowid > ? and tenant_id = ? and substr(action, 1, ?) = ? order by rowid`,
+        )
+        .all(mark, tenantId, prefix.length, prefix) as (Omit<RecordedEvent, 'payload'> & { payloadJson: string })[]
+    ).map(({ payloadJson, ...event }) => ({ ...event, payload: JSON.parse(payloadJson) as Record<string, unknown> })),
+  );
+}
+
+/** Remove the intent box's usage events recorded after a mark, in every tenant. */
+function removeUsageEventsSince(mark: number): void {
+  withWritableDb((db) => {
+    db.prepare("delete from events where rowid > ? and action in ('intent.confirmed', 'intent.dismissed')").run(mark);
+  });
+}
+
+// ---------------------------------------------------------------------------
 // The fake intent engine
 // ---------------------------------------------------------------------------
 
@@ -323,6 +374,8 @@ export const test = base.extend<{ intentBox: IntentBoxArrangements }>({
     const flags = new Map<string, string | null>();
     const settings: { tenantId: string; key: string; value: string | null; events: string[] }[] = [];
     const members: string[] = [];
+    // Every confirmed or dismissed intent card records a usage event: none of this test's stay behind.
+    const usageMark = eventMark();
     try {
       await provide({
         flag(tenantName, on) {
@@ -345,6 +398,7 @@ export const test = base.extend<{ intentBox: IntentBoxArrangements }>({
         fake: (script) => scriptFake(context, script),
       });
     } finally {
+      removeUsageEventsSince(usageMark);
       removeMembers(members);
       for (const [tenantId, value] of flags) writeFlag(tenantId, value);
       for (const { tenantId, key, value, events } of settings) {
