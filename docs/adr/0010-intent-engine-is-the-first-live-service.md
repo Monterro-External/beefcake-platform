@@ -93,7 +93,15 @@ instance.
 The fake shows that a card is built correctly, not that the models rank well.
 That is measured against the live models on a fixed phrase set whenever a pinned
 version, an intent's wording, a threshold or the list of intents changes:
-`npm run intent:measure`, run by a person with their own keys and never by CI.
+`npm run intent:measure`, run by a person with their own keys before such a
+change. Amended 2026-12-01 (BCPLA-101), decided but not built yet: once
+BCPLA-115 lands it also runs once a week on `develop` from its own scheduled
+workflow, the only CI job holding the vendor keys and the only one that calls
+the live models. It will never run on a pull request and blocks nothing; a drop
+against the last committed result alerts, because a vendor can change a model
+behind a pinned version name. Once BCPLA-114 lands, a **candidate version** can
+be measured beside the pinned one without the intent box ever using it. Until
+then CI never calls the live models.
 It asks through the intent box's own ask, logs each run to Langfuse as an
 experiment, and the result file is committed under
 `tests/intent-phrases/results/`, named by the day and the model versions.

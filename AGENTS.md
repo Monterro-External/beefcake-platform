@@ -64,7 +64,7 @@ npm run lint && npm run typecheck && npm test                 # what CI runs, wi
 npm run test:e2e                           # needs a seeded db; starts the dev server itself
 npm run aspire:start                       # the site under Aspire on :3000; /start-site also lists every link
 INTENT_ENGINE=live npm run aspire:start    # live intent engine; asks for the two keys as secret parameters (ADR-0010)
-INTENT_ENGINE=live npm run intent:measure  # the phrase set against the live models, your own keys; never in CI (ADR-0010)
+INTENT_ENGINE=live npm run intent:measure  # the phrase set against the live models, your own keys; never in CI (a weekly scheduled run comes with BCPLA-115, ADR-0010)
 npm run jobs:payment-run -- --now 2026-09-25 --tenant ten_000000b --dry-run
 npm run export:signals -- --since 2026-01-01 --out ../beefcake-product/signals/platform/
 npm run db:studio                          # browse data/beefcake.db ($BEEFCAKE_DB to relocate)
@@ -151,6 +151,8 @@ Implementing a screen from a Figma URL follows `docs/agents/design-system.md`.
 - `docs/adr/0008-three-surfaces-one-application.md`: tenant, member and admin in one Next.js app.
 - `docs/adr/0009-report-queries-in-export.md`: cross-entity report queries live in `src/export/reports.ts`.
 - `docs/adr/0010-intent-engine-is-the-first-live-service.md`: the intent engine's live clients, its fake, route handlers and the breaker.
+- `docs/adr/0011-intent-catalogue-of-names-and-descriptions.md`: intents, signposts and views by name and description; asking in two steps.
+- `docs/research/intent-no-match.md`: research behind ADR-0011: no match, descriptions, the view map, tuning from measurements.
 - `docs/runbooks/payment-run-failed.md`: 07:00 and the run has not finished, or a double charge.
 - `docs/runbooks/access-sync-stuck.md`: a door on a stale allow-list, or the sync-lag alert.
 - `docs/runbooks/tenant-onboarding.md`: signed contract to a gym that charges and opens its door.
