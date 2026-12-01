@@ -359,6 +359,22 @@ export function buildQuestions(
   return questions;
 }
 
+export function buildChooseQuestions(_catalogue: readonly IntentDescription[]): DecisionQuestions {
+  throw new Error('not implemented');
+}
+
+export function buildFillQuestions(
+  _intents: readonly IntentDescription[],
+  _candidates: readonly MemberCandidate[],
+  _choices: FieldChoices = {},
+): DecisionQuestions {
+  throw new Error('not implemented');
+}
+
+export function shownIntents<I extends IntentDescription>(_intents: readonly I[], _shown: readonly string[]): I[] {
+  throw new Error('not implemented');
+}
+
 // ---------------------------------------------------------------------------
 // Reading the answers
 // ---------------------------------------------------------------------------
