@@ -39,11 +39,11 @@ its section of `CODING_STANDARDS.md`. This file is the map.
 | Tenant settings and flags | `src/domain/tenant-settings.ts` | `readSettings()`, `DEFAULT_SETTINGS`, `FEATURE_FLAGS` |
 | Session, roles, permissions | `src/lib/session.ts` | `getSession()`, `scopeFor()`, `can()`, `PERMISSIONS` |
 | Jobs | `src/jobs/` | `runJob()`, `paymentRunJob`, `accessSyncJob`, `waitlistPromoteJob`; `runAsyncJob()` for `intentLogRetentionJob` and `intentLogEraseTenantJob` (by hand, `--tenant`) |
-| Intent box log | `src/domain/intent-log.ts`, `src/integrations/langfuse/` | `maskPersonalData()`, `askTrace()`, `TraceLog`; `recordAsk()` in `src/app/(tenant)/app/_intent/log.ts` |
+| Intent box log | `src/domain/intent-log.ts`, `src/integrations/langfuse/` | `maskPersonalData()`, `askTrace()`, `TraceLog`, `traceScore()`, `outcomeScore()`; `recordAsk()`, `sendScore()` in `src/app/(tenant)/app/_intent/log.ts` |
 | Integrations and fakes | `src/integrations/` | `createIntegrations()`, `PaymentProvider`, `AccessProvider.normalise` |
 | Door adapters | `src/integrations/access/` | `createAccessProviderA()` (ISO + offset), `createAccessProviderB()` (bare wall clock) |
 | Seed | `src/db/seed/` | `seedDatabase()`, `anchorsFor()`, `SCALES`; `createRng()`, `unitFor()` in `src/lib/rng.ts` |
-| Signal exports and reports | `src/export/` | `exportSignals()`, `tenantHealth()`, `churnWithPaymentLag()` |
+| Signal exports and reports | `src/export/` | `exportSignals()`, `tenantHealth()`, `churnWithPaymentLag()`, `intentOutcomesByDay()` (intent box outcome report, `tallyIntentOutcomes()` in `src/domain/intent-outcomes.ts`) |
 | Surfaces | `src/app/(tenant)`, `(member)`, `(admin)` | `/app`, `/me`, `/admin`; server actions in `src/app/actions/` |
 | Intent catalogue and view map | `src/domain/intent-catalogue/` (one file per intent and per view) | `CATALOGUE_INTENTS`, `VIEW_MAP`, `viewById()`, `catalogueGaps()`, `IntentDescription`, `ViewEntry` (ADR-0011) |
 | Intent box | `src/domain/intents.ts`, `src/app/(tenant)/app/_intent/`, `src/integrations/intent/` | `INTENTS`, `buildQuestions()` (step 1 `buildChooseQuestions()`, step 2 `buildFillQuestions()`, ADR-0011), `askIntents()`, `INTENT_PREVIEWS`, `INTENT_CONFIRMS`, `createFakeIntentEngine()`; route `/app/intent/ask`; usage events: `src/domain/intent-usage.ts`, `recordUsage()`, route `/app/intent/usage` |
@@ -66,8 +66,10 @@ npm run test:e2e                           # needs a seeded db; starts the dev s
 npm run aspire:start                       # the site under Aspire on :3000, local Langfuse on :3300; /start-site also lists every link
 INTENT_ENGINE=live npm run aspire:start    # live intent engine; asks for the two keys as secret parameters (ADR-0010)
 INTENT_ENGINE=live npm run intent:measure  # the phrase set against the live models, your own keys; never in CI (a weekly scheduled run comes with BCPLA-115, ADR-0010)
+npm run intent:measure -- --fake           # the same runner against the deterministic fake: no keys, nothing sent; writes to data/intent-measure-fake/
 npm run jobs:payment-run -- --now 2026-09-25 --tenant ten_000000b --dry-run
 npm run export:signals -- --since 2026-01-01 --out ../beefcake-product/signals/platform/
+npm run report:intent-outcomes -- --since 2026-11-01 --tenant 'Puls Träning'   # intent cards confirmed, corrected, dismissed per day; every tenant without --tenant
 npm run db:studio                          # browse data/beefcake.db ($BEEFCAKE_DB to relocate)
 ```
 

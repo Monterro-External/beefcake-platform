@@ -201,7 +201,15 @@ describe('an ask in two steps', () => {
 
 describe('the measurement summary', () => {
   it('reports the time per ask, from the first call to the answer', async () => {
-    const phrase: Phrase = { lang: 'en', kind: 'full', text: TEXT, expect: 'freeze-subscription' };
+    const phrase: Phrase = {
+      lang: 'en',
+      kind: 'full',
+      text: TEXT,
+      expect: 'freeze-subscription',
+      mustPass: false,
+      source: 'written',
+      split: 'tuning',
+    };
     const decide = (elapsedMs: number): MeasuredCall => ({
       model: 'decide',
       engine: 'test-engine',

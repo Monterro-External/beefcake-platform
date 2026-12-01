@@ -7,7 +7,7 @@
  * an empty one, so in development a logged ask goes nowhere.
  */
 
-import type { IntentTrace } from '@/domain/intent-log';
+import type { IntentTrace, TraceScore } from '@/domain/intent-log';
 import type { StoredTrace, TraceEraseOutcome, TraceListOutcome, TraceLog, TraceLogOutcome } from '../types';
 
 export interface FakeTraceLogOptions {
@@ -26,6 +26,8 @@ export interface FakeTraceLog extends TraceLog {
   readonly stored: readonly StoredTrace[];
   /** The ids of each delete call, in order. */
   readonly deletes: readonly (readonly string[])[];
+  /** Every score added, in order, exactly as it would have left. */
+  readonly scores: readonly TraceScore[];
 }
 
 const DOWN = { ok: false, message: 'The fake trace log is scripted to be unavailable.' } as const;
@@ -33,6 +35,7 @@ const DOWN = { ok: false, message: 'The fake trace log is scripted to be unavail
 export function createFakeTraceLog(options: FakeTraceLogOptions = {}): FakeTraceLog {
   const sent: IntentTrace[] = [];
   const deletes: string[][] = [];
+  const scores: TraceScore[] = [];
   let stored: StoredTrace[] = [...(options.traces ?? [])];
 
   /** The scripted failure, if any. Inside an async method, so a scripted throw is a rejection. */
@@ -51,6 +54,18 @@ export function createFakeTraceLog(options: FakeTraceLogOptions = {}): FakeTrace
     },
     get deletes() {
       return deletes;
+    },
+    get scores() {
+      return scores;
+    },
+    async score(score): Promise<TraceLogOutcome> {
+      const down = scripted();
+      if (down !== null) return down;
+      // Langfuse replaces a score with the same id; so does the fake.
+      const index = scores.findIndex((kept) => kept.id === score.id);
+      if (index === -1) scores.push(score);
+      else scores[index] = score;
+      return { ok: true };
     },
     async send(trace): Promise<TraceLogOutcome> {
       const down = scripted();
