@@ -12,8 +12,11 @@ import { Callout } from '@/components/ui';
 import { Shell, type NavItem } from '@/components/layout/shell';
 import * as tenantsRepo from '@/db/repositories/tenants';
 import { hasAcknowledgedIntentNotice } from '@/domain/intent-opt-in';
+import { timezoneForCountry } from '@/jobs/runner';
+import { clock } from '@/lib/clock';
 import { intentsFor } from '@/domain/intents';
 import { type Permission, type Session, activeTenant, can, getSession, tenantScopeFor } from '@/lib/session';
+import { isCappedOn } from './_intent/ask-cap';
 import { IntentBox } from './_intent/intent-box';
 
 /**
@@ -72,10 +75,13 @@ export default async function TenantLayout({ children }: { children: ReactNode }
  * The intent box is shown to tenant staff whose role may do at least one
  * intent, once the tenant has turned it on. Impersonating Beefcake staff look
  * and do not do, so they get none; neither does a tenant with the flag off,
- * for whom nothing is shown and nothing is asked.
+ * for whom nothing is shown and nothing is asked. A tenant that reached its
+ * daily ask cap gets no box for the rest of its local day (AC19).
  */
 function showsIntentBox(session: Session): boolean {
   if (session.isBeefcakeStaff || session.tenant === null) return false;
   if (intentsFor(session.user.role).length === 0) return false;
-  return tenantsRepo.getSettings(tenantScopeFor(session)).flags.intent_box;
+  const scope = tenantScopeFor(session);
+  if (!tenantsRepo.getSettings(scope).flags.intent_box) return false;
+  return !isCappedOn(scope, clock().today(timezoneForCountry(session.tenant.country)));
 }

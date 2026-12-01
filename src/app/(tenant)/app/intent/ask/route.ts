@@ -69,15 +69,18 @@ export async function POST(request: Request): Promise<NextResponse> {
   const opened = new Promise<{ readonly opened: AskAnswer }>((resolve) => {
     open = (answer) => resolve({ opened: answer });
   });
+  const timezone = timezoneForCountry(tenant.country);
   const asking = askAfterNotice(
     scope,
     {
       text: body.data.text,
       role: session.user.role,
       // The same day the server actions use, so the intent card and Confirm agree.
-      today: now.today(timezoneForCountry(tenant.country)),
+      today: now.today(timezone),
       // Counts the ask towards the tenant's daily cap; `today` is the day it counts on.
       now: now.now,
+      // Above the cap the box is told to wait until midnight where the tenant is.
+      timezone,
       pinned: body.data.pinned,
       shown: body.data.shown,
       signal: request.signal,

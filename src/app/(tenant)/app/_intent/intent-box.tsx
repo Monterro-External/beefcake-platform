@@ -94,6 +94,8 @@ export function IntentBox({
   const [hidden, setHidden] = useState(false);
   /** Bumped every 60 seconds while hidden, to ask again. */
   const [reask, setReask] = useState(0);
+  /** How long a hidden box waits before it asks again: 60 seconds, or until the tenant's midnight when capped. */
+  const [reaskAfter, setReaskAfter] = useState(REASK_MS);
   /** Values staff set by hand, by intent id and field id. Kept while the text grows. */
   const [edits, setEdits] = useState<Edits>({});
   /** How each of `edits` was set: by hand, by Accept or by a chip. Only by hand is a correction. */
@@ -140,9 +142,9 @@ export function IntentBox({
 
   useEffect(() => {
     if (!hidden) return;
-    const timer = setTimeout(() => setReask((current) => current + 1), REASK_MS);
+    const timer = setTimeout(() => setReask((current) => current + 1), reaskAfter);
     return () => clearTimeout(timer);
-  }, [hidden, reask]);
+  }, [hidden, reask, reaskAfter]);
 
   useEffect(() => {
     const typed = text.trim();
@@ -183,6 +185,7 @@ export function IntentBox({
             if (abort.signal.aborted) return;
             clearTimeout(giveUp);
             if (!answer.available) {
+              setReaskAfter(Math.max(REASK_MS, answer.reaskInMs ?? REASK_MS));
               setHidden(true);
               return;
             }
@@ -201,6 +204,7 @@ export function IntentBox({
           // A replaced or given-up ask is not a failure. Anything else hides the box, quietly.
           if (abort.signal.aborted) return;
           clearTimeout(giveUp);
+          setReaskAfter(REASK_MS);
           setHidden(true);
         }
       })();

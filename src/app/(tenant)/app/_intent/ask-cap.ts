@@ -30,6 +30,11 @@ export function processAskCounts(): AskCounts {
   return holder.__beefcakeIntentAskCounts;
 }
 
+/** The tenant reached the cap on this local day, by its `errors` row: the box stays hidden all of it. */
+export function isCappedOn(scope: TenantScope, day: PlainDate): boolean {
+  return reachedOn(scope, day);
+}
+
 function reachedOn(scope: TenantScope, day: PlainDate): boolean {
   const row = observability.latestError(scope, DAILY_CAP_ERROR);
   if (row === null) return false;

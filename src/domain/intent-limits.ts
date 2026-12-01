@@ -8,7 +8,7 @@
  * business.
  */
 
-import type { PlainDate } from './dates';
+import { type PlainDate, type Timezone, addDays, localDay, startOfDay } from './dates';
 
 // ---------------------------------------------------------------------------
 // The breaker
@@ -73,4 +73,12 @@ export interface CountedAsk {
 export function countAsk(previous: AskCount | undefined, today: PlainDate, cap: number = DAILY_ASK_CAP): CountedAsk {
   const asks = previous !== undefined && previous.day === today ? previous.asks + 1 : 1;
   return { count: { day: today, asks }, allowed: asks <= cap, reached: asks === cap + 1 };
+}
+
+/**
+ * How long until the next day starts where the tenant is: how long a capped
+ * tenant's box stays hidden before it asks again.
+ */
+export function msUntilNextLocalDay(now: Date, timezone: Timezone): number {
+  return startOfDay(addDays(localDay(now, timezone), 1), timezone).getTime() - now.getTime();
 }

@@ -916,7 +916,11 @@ export interface IntentCard {
 
 /** What one ask returns. Unavailable hides the intent box; it is never an error on screen. */
 export type AskAnswer =
-  | { readonly available: false }
+  | {
+      readonly available: false;
+      /** Hidden until then rather than for the usual 60 seconds: the tenant reached its daily cap (AC19). */
+      readonly reaskInMs?: number;
+    }
   | { readonly available: true; readonly cards: readonly IntentCard[] };
 
 export interface FieldContext {

@@ -23,7 +23,8 @@ import * as membersRepo from '@/db/repositories/members';
 import type { TenantScope } from '@/db/repositories/scope';
 import * as subscriptionsRepo from '@/db/repositories/subscriptions';
 import * as tenantsRepo from '@/db/repositories/tenants';
-import type { PlainDate } from '@/domain/dates';
+import type { PlainDate, Timezone } from '@/domain/dates';
+import { msUntilNextLocalDay } from '@/domain/intent-limits';
 import type { LookedUp } from '@/domain/intent-log';
 import {
   type AskAnswer,
@@ -63,6 +64,8 @@ export interface AskInput {
    * cap leaves it out and is not counted.
    */
   readonly now?: Date;
+  /** Where the tenant is: a capped answer then says how long until its next local day. */
+  readonly timezone?: Timezone;
   readonly pinned?: PinnedValues;
   /** Intent ids whose intent cards are on screen now: those stay down to the stay threshold. */
   readonly shown?: readonly string[];
@@ -97,7 +100,11 @@ export async function askIntents(
   const intents = intentsFor(input.role);
   if (text === '' || intents.length === 0) return NO_CARDS;
   // Above the daily cap the box hides until midnight where the tenant is; the vendor is not called.
-  if (input.now !== undefined && !countsWithinCap(scope, input.today, input.now, counts)) return { available: false };
+  if (input.now !== undefined && !countsWithinCap(scope, input.today, input.now, counts)) {
+    return input.timezone === undefined
+      ? { available: false }
+      : { available: false, reaskInMs: msUntilNextLocalDay(input.now, input.timezone) };
+  }
 
   const lookup = membersRepo.lookUpMembers(scope, text);
   input.onLookup?.({ names: lookup.candidates.map((candidate) => candidate.name), words: lookup.search.split(' ') });
