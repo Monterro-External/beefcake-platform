@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { type ComponentProps, createElement } from 'react';
+import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Card, Chip, Completion, FOCUS_RING, FocusRing, Skeleton } from '@/components/ui';
@@ -157,11 +157,26 @@ describe('a card floating over the page', () => {
   });
 
   it('is lifted off the page with the overlay shadow and an accent border, where a page card is flat', () => {
-    const floating = renderToStaticMarkup(createElement(Card, { floating: true } as ComponentProps<typeof Card>, 'x'));
+    const floating = renderToStaticMarkup(Card({ floating: true, children: 'x' }));
     expect(floating).toContain('shadow-overlay');
     expect(floating).toContain('border-accent-line');
     expect(floating).not.toMatch(/\bborder-line\b(?!-)/);
-    const flat = renderToStaticMarkup(createElement(Card, {} as ComponentProps<typeof Card>, 'x'));
+    const flat = renderToStaticMarkup(Card({ children: 'x' }));
     expect(flat).not.toContain('shadow-overlay');
+  });
+});
+
+describe('the intent box', () => {
+  const source = (file: string) =>
+    readFileSync(new URL(`../../src/app/(tenant)/app/_intent/${file}`, import.meta.url), 'utf8');
+
+  it('floats every card it lays over the page: intent cards, the notice, waiting and gave-up', () => {
+    const cards = ['intent-card.tsx', 'intent-box.tsx'].flatMap((file) => source(file).match(/<Card\b[^>]*>/g) ?? []);
+    expect(cards.length).toBeGreaterThanOrEqual(4);
+    expect(cards.filter((tag) => !/\bfloating\b/.test(tag))).toEqual([]);
+  });
+
+  it('lifts the stacked title rows of closed intent cards the same way', () => {
+    expect(source('intent-box.tsx')).toMatch(/aria-expanded=\{false\}[\s\S]{0,200}border-accent-line[^']*shadow-overlay/);
   });
 });
