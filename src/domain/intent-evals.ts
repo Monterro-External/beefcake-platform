@@ -466,7 +466,8 @@ export interface ModelVersions {
   readonly read: string;
 }
 
-function slug(text: string): string {
+/** Text as a part of a result file's name. */
+export function slug(text: string): string {
   return text
     .toLowerCase()
     .replace(/[^a-z0-9.]+/g, '-')

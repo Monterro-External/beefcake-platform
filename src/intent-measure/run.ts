@@ -149,6 +149,26 @@ export interface MeasureOptions {
   readonly previous?: PreviousMeasurement | null;
   /** The price of each model's version, for the cost per 1,000 asks. Unpriced when left out. */
   readonly prices?: ModelPrices;
+  /**
+   * Measures a candidate version (BCPLA-114): the pinned versions' measurement
+   * it is set beside and compared with, in place of `previous`.
+   */
+  readonly pinned?: PinnedMeasurement;
+}
+
+/** The pinned versions' committed measurement a candidate version is set beside (BCPLA-114). */
+export interface PinnedMeasurement extends PreviousMeasurement {
+  readonly day: string;
+  readonly versions: ModelVersions;
+  readonly bar: readonly LanguageBar[];
+  readonly mustPass: Measurement['mustPass'];
+  readonly speed: readonly SpeedAndCost[];
+}
+
+/** A measurement of a candidate version: the pinned versions and the pinned measurement beside it. */
+export interface CandidateRun {
+  readonly pinned: ModelVersions;
+  readonly against: Omit<PinnedMeasurement, 'results'>;
 }
 
 /** One ask of the measurement, as the result file keeps it. */
@@ -168,8 +188,13 @@ export interface MeasuredResult {
   readonly typed: Answer['typed'];
   /** Null when the intent engine gave no answer. */
   readonly scores: Scores | null;
-  /** The decision model's time for the ask's first call: which intent, and every field. */
+  /** The decision model's time for the ask's first call: step 1, choosing the intent (ADR-0011). */
   readonly decideMs: number | null;
+  /**
+   * The whole ask, as staff wait for it: both steps, and the typed details when
+   * read. Absent in results written before asking took two steps.
+   */
+  readonly askMs?: number;
   readonly calls: readonly MeasuredCall[];
   readonly traceId: string | null;
   /** The decision model's first intent and its probability. Null when not known or unanswered. */
@@ -198,6 +223,8 @@ export interface Measurement {
   readonly speed: readonly SpeedAndCost[];
   /** The compared measurement's speed and cost, shown beside these. Empty on a first measurement or one made before BCPLA-103. */
   readonly previousSpeed: readonly SpeedAndCost[];
+  /** Set when this measures a candidate version: never the baseline of a later comparison. Null for the pinned versions. */
+  readonly candidate: CandidateRun | null;
   /** Per language: the reliability diagram, ECE, risk against coverage and the cut-off, from tuning phrases (BCPLA-111). */
   readonly calibration: readonly LanguageCalibration[];
   /** Per language: the held-out phrases scored apart, as one number. */
@@ -212,8 +239,13 @@ function firstDecideMs(calls: readonly MeasuredCall[]): number | null {
   return calls.find((call) => call.model === 'decide')?.elapsedMs ?? null;
 }
 
+function withoutResults({ results: _results, ...rest }: PinnedMeasurement): CandidateRun['against'] {
+  return rest;
+}
+
 export async function runMeasurement(options: MeasureOptions): Promise<Measurement> {
-  const { phrases, ask, log, versions, day } = options;
+  const { phrases, ask, log, versions, day, pinned } = options;
+  const previous = pinned ?? options.previous ?? null;
   const runs = options.runs ?? INTENT_BAR.runs;
   const label = options.label ?? '';
   const now = options.now ?? (() => new Date());
@@ -299,6 +331,7 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
         typed: asked.ok ? asked.answer.typed : [],
         scores,
         decideMs,
+        askMs: elapsedMs,
         calls: asked.calls,
         traceId,
         pick: asked.ok ? (asked.pick ?? null) : null,
@@ -332,11 +365,12 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
     bar,
     meetsBar,
     mustPass,
-    comparison: compareMeasurements(results, options.previous ?? null),
+    comparison: compareMeasurements(results, previous),
     passes: meetsBar && mustPass.failures.length === 0,
     prices,
     speed: speedAndCost(results, versions, prices),
-    previousSpeed: options.previous?.speed ?? [],
+    previousSpeed: previous?.speed ?? [],
+    candidate: pinned === undefined ? null : { pinned: pinned.versions, against: withoutResults(pinned) },
     calibration: calibrationByLanguage(calibrated),
     heldOut: heldOutByLanguage(results),
     results,
@@ -377,6 +411,67 @@ function verdict(measurement: Measurement): string {
 }
 
 const MODEL_NAMES = { decide: 'decision', read: 'generative' } as const;
+
+function barCell(language: LanguageBar | undefined): string {
+  if (language === undefined) return 'n/a';
+  return language.meets ? `met${language.proven ? '' : ', not proven'}` : `not met: ${language.misses.join('; ')}`;
+}
+
+/** The candidate version's result beside the pinned versions' measurement, per language (BCPLA-114). Nothing when this measured the pinned versions. */
+function candidateLines(measurement: Measurement): string[] {
+  const { candidate, versions } = measurement;
+  if (candidate === null) return [];
+  const { pinned, against } = candidate;
+  const which = (model: keyof ModelVersions): string =>
+    versions[model] === pinned[model]
+      ? `${MODEL_NAMES[model]} \`${pinned[model]}\`, pinned`
+      : `${MODEL_NAMES[model]} \`${versions[model]}\` in place of \`${pinned[model]}\``;
+  const lines = [
+    '',
+    '## Candidate beside the pinned versions',
+    '',
+    `The candidate: ${which('decide')}; ${which('read')}. Asked for this run only. The intent box only ever asks the pinned versions: switching is a pull request that pins the candidate, with a fresh measurement.`,
+    `Pinned measurement: \`${against.file}\`, measured ${against.day}.`,
+    '',
+    `| Language | Figure | Pinned: decision \`${pinned.decide}\`, generative \`${pinned.read}\` | Candidate: decision \`${versions.decide}\`, generative \`${versions.read}\` |`,
+    '|---|---|---|---|',
+  ];
+  const row = (lang: string, figure: string, before: string, now: string): void => void lines.push(`| ${lang} | ${figure} | ${before} | ${now} |`);
+  const wrongIn = (failures: readonly MustPassFailure[], lang: string): number => failures.filter((each) => each.lang === lang).length;
+  const regressionsIn = (lang: string): number => measurement.comparison.regressions.filter((each) => each.lang === lang).length;
+  const speedRows = (lang: string | null): void => {
+    for (const model of ['decide', 'read'] as const) {
+      const find = (speed: readonly SpeedAndCost[]) => speed.find((each) => each.model === model && each.lang === lang);
+      const before = find(against.speed);
+      const now = find(measurement.speed);
+      const times = (each: SpeedAndCost | undefined): string => `${each?.p50Ms ?? 'n/a'} / ${each?.p95Ms ?? 'n/a'}`;
+      const name = `${MODEL_NAMES[model].charAt(0).toUpperCase()}${MODEL_NAMES[model].slice(1)} model`;
+      row(lang ?? 'all', `${name} p50 / p95 ms`, times(before), times(now));
+      row(lang ?? 'all', `${name} cost per 1,000 asks`, cost(before), cost(now));
+    }
+  };
+
+  const { mustPass } = measurement;
+  row('all', 'Must-pass phrases wrong', `${against.mustPass.failures.length} of ${against.mustPass.phrases}`, `${mustPass.failures.length} of ${mustPass.phrases}`);
+  row('all', 'Regressions against the pinned', 'n/a', String(measurement.comparison.regressions.length));
+  speedRows(null);
+  const langs = [...new Set([...measurement.bar, ...against.bar].map((language) => language.lang))];
+  for (const lang of langs) {
+    const before = against.bar.find((language) => language.lang === lang);
+    const now = measurement.bar.find((language) => language.lang === lang);
+    row(lang, 'Right intent first (full phrases)', rate(before?.rightIntent ?? null, before?.intervals.rightIntent ?? null), rate(now?.rightIntent ?? null, now?.intervals.rightIntent ?? null));
+    row(lang, 'Wrong cards', rate(before?.wrongCards ?? null, before?.intervals.wrongCards ?? null), rate(now?.wrongCards ?? null, now?.intervals.wrongCards ?? null));
+    row(lang, 'Typed details read right', rate(before?.typedReadRight ?? null, before?.intervals.typedReadRight ?? null), rate(now?.typedReadRight ?? null, now?.intervals.typedReadRight ?? null));
+    row(lang, 'Bar', barCell(before), barCell(now));
+    row(lang, 'Must-pass phrases wrong', String(wrongIn(against.mustPass.failures, lang)), String(wrongIn(mustPass.failures, lang)));
+    row(lang, 'Regressions against the pinned', 'n/a', String(regressionsIn(lang)));
+    speedRows(lang);
+  }
+  if ([...measurement.speed, ...against.speed].some((each) => each.placeholderPrice)) {
+    lines.push('', '* A placeholder price, not the vendor’s: that cost only shows the shape of the figure.');
+  }
+  return lines;
+}
 
 function cost(row: Pick<SpeedAndCost, 'costPerThousandAsks' | 'currency' | 'placeholderPrice'> | undefined): string {
   if (row?.costPerThousandAsks === null || row?.costPerThousandAsks === undefined) return 'n/a';
@@ -424,19 +519,21 @@ export function measurementSummary(measurement: Measurement, resultFile: string)
     ...measurement.warnings.map((warning) => `Langfuse warning: ${warning}`),
     '',
     `**${verdict(measurement)}**`,
+    ...candidateLines(measurement),
     '',
     'Each rate with its 95% margin of error (Wilson interval). A language whose interval reaches past the bar is not proven: it needs more phrases, but it is not failed.',
     '',
-    '| Language | Right intent first (full phrases) | Cards for text that should open none | Wrong cards | Typed details read right | Filled that the text lacks | Unanswered | Decision model p50 / p95 ms | Bar |',
-    '|---|---|---|---|---|---|---|---|---|',
+    '| Language | Right intent first (full phrases) | Cards for text that should open none | Wrong cards | Typed details read right | Filled that the text lacks | Unanswered | Decision model p50 / p95 ms | Ask p50 / p95 ms | Bar |',
+    '|---|---|---|---|---|---|---|---|---|---|',
   ];
   for (const language of measurement.bar) {
-    const times = measurement.results
-      .filter((result) => result.lang === language.lang)
+    const ofLanguage = measurement.results.filter((result) => result.lang === language.lang);
+    const times = ofLanguage
       .flatMap((result) => (result.decideMs === null ? [] : [result.decideMs]))
       .sort((a, b) => a - b);
+    const askTimes = ofLanguage.flatMap((result) => (result.askMs === undefined ? [] : [result.askMs])).sort((a, b) => a - b);
     lines.push(
-      `| ${language.lang} | ${rate(language.rightIntent, language.intervals.rightIntent)} | ${language.offTopicCards} | ${rate(language.wrongCards, language.intervals.wrongCards)} | ${rate(language.typedReadRight, language.intervals.typedReadRight)} | ${language.typedFilledWrong} | ${language.failed} | ${percentile(times, 0.5) ?? 'n/a'} / ${percentile(times, 0.95) ?? 'n/a'} | ${language.meets ? `met${language.proven ? '' : ', not proven'}` : `not met: ${language.misses.join('; ')}`} |`,
+      `| ${language.lang} | ${rate(language.rightIntent, language.intervals.rightIntent)} | ${language.offTopicCards} | ${rate(language.wrongCards, language.intervals.wrongCards)} | ${rate(language.typedReadRight, language.intervals.typedReadRight)} | ${language.typedFilledWrong} | ${language.failed} | ${percentile(times, 0.5) ?? 'n/a'} / ${percentile(times, 0.95) ?? 'n/a'} | ${percentile(askTimes, 0.5) ?? 'n/a'} / ${percentile(askTimes, 0.95) ?? 'n/a'} | ${barCell(language)} |`,
     );
   }
 

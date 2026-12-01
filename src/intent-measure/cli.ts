@@ -18,6 +18,13 @@
  * runs the same runner against the deterministic fake engine, with no keys and
  * nothing sent, so the runner itself can be checked; it writes to
  * data/intent-measure-fake/ so it is never compared with a live measurement.
+ *
+ *   INTENT_ENGINE=live npm run intent:measure -- --candidate decide=jev-1.15.0
+ *
+ * asks for a candidate version of one model (or both, `read=` too) in place of
+ * the pinned one, for that run only, and sets the result beside the latest
+ * measurement of the pinned versions (BCPLA-114). Only this command builds an
+ * engine that asks for a candidate; the intent box never does.
  */
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -27,10 +34,12 @@ import { closeConnection, connection } from '@/db/client';
 import { adminScope, tenantScope } from '@/db/repositories/scope';
 import * as tenantsRepo from '@/db/repositories/tenants';
 import { type PlainDate, assertPlainDate } from '@/domain/dates';
+import { type Candidate, candidateFileName, candidateVersions, isCandidateFileName, parseCandidate } from '@/domain/intent-candidate';
 import { type ModelVersions, type Phrase, type PreviousMeasurement, INTENT_BAR, resultFileName } from '@/domain/intent-evals';
 import {
   type IntentEngine,
   type IntentEnv,
+  createCandidateIntentEngine,
   createFakeIntentEngine,
   createLiveIntentEngine,
   intentModelPrices,
@@ -39,7 +48,7 @@ import {
 import { seededToday } from '@/export/signals';
 import { measuredAsk } from './ask';
 import { measureLog } from './log';
-import { type MeasureLog, type MeasuredAsk, measurementSummary, mustPassCount, mustPassLine, runMeasurement } from './run';
+import { type MeasureLog, type MeasuredAsk, type PinnedMeasurement, measurementSummary, mustPassCount, mustPassLine, runMeasurement } from './run';
 
 export const PHRASES_FILE = 'tests/intent-phrases/phrases.json';
 export const RESULTS_DIR = 'tests/intent-phrases/results';
@@ -61,6 +70,18 @@ Measure the intent engine on the phrase set, against the live models.
   --fake           Measure the deterministic fake engine instead: no keys, no
                    Langfuse, nothing sent. Tests the runner, not the models.
                    Writes to ${FAKE_RESULTS_DIR} unless --out says otherwise.
+  --candidate decide=VERSION
+  --candidate read=VERSION
+                   Ask the decision or the generative model (or both, given
+                   twice) for a candidate version in place of the pinned one,
+                   for this run only, and set the result beside the latest
+                   measurement of the pinned versions in the results folder:
+                   rates, must-pass phrases, regressions, time and cost, per
+                   language. Measure the pinned versions first. The result file
+                   is named "<day>-candidate-<candidate versions>-vs-<pinned
+                   versions>" and is never what a later measurement compares
+                   with. The intent box never asks a candidate: switching is a
+                   pull request that pins it (JEV_MODEL, GRUNDEN_MODEL).
 
 Needs a seeded database (npm run db:reset -- --scale small) and, unless
 --no-langfuse, the Langfuse keys. Three runs cost a few hundred decision-model
@@ -83,6 +104,8 @@ export interface CliArgs {
   readonly langfuse: boolean;
   /** Measure the deterministic fake: no keys, no Langfuse, nothing sent. */
   readonly fake: boolean;
+  /** The candidate version per model, for this run only. Empty measures the pinned versions. */
+  readonly candidate: Candidate;
   readonly help: boolean;
 }
 
@@ -94,6 +117,7 @@ export function parseArgs(argv: readonly string[]): CliArgs | { readonly error: 
   let langfuse = true;
   let fake = false;
   let help = false;
+  const candidates: string[] = [];
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     const value = (): string | undefined => {
@@ -112,10 +136,13 @@ export function parseArgs(argv: readonly string[]): CliArgs | { readonly error: 
     } else if (arg === '--label') label = value() ?? '';
     else if (arg === '--tenant') tenant = value() ?? '';
     else if (arg === '--out') out = value() ?? '';
+    else if (arg === '--candidate') candidates.push(value() ?? '');
     else return { error: `Unknown option ${arg ?? ''}.` };
   }
   if (tenant === '' || out === '') return { error: '--tenant and --out take a value.' };
-  return { runs, label, tenant, out: out ?? (fake ? FAKE_RESULTS_DIR : RESULTS_DIR), langfuse, fake, help };
+  const candidate = candidates.length === 0 ? {} : parseCandidate(candidates);
+  if ('error' in candidate) return { error: candidate.error };
+  return { runs, label, tenant, out: out ?? (fake ? FAKE_RESULTS_DIR : RESULTS_DIR), langfuse, fake, candidate, help };
 }
 
 /** What `main` reaches outside the process through. Tests pass their own; the defaults are the real ones. */
@@ -133,6 +160,8 @@ export interface CliDeps {
   readonly pause: () => Promise<void>;
   /** The deterministic fake engine, for --fake. */
   readonly fake?: () => IntentEngine;
+  /** The live engine asking for a candidate version, for --candidate. Only called once the environment asks for it. */
+  readonly candidate?: (keys: NonNullable<ReturnType<typeof liveIntentKeys>>, candidate: Candidate) => IntentEngine;
 }
 
 /** The generative model allows 60 requests a minute per key by default. */
@@ -162,15 +191,22 @@ export const DEFAULT_DEPS: CliDeps = {
   pause: () => new Promise((resolve) => setTimeout(resolve, READ_PAUSE_MS)),
 };
 
+/** A result file in the results folder, as far as a later measurement reads it. */
+interface StoredMeasurement extends PinnedMeasurement {
+  readonly speedKept: boolean;
+}
+
 /**
- * The latest measurement in `dir`, by its day and then its file name, to compare
- * with. Anything that is not a measurement, such as the proof of concept's
- * results, is passed over. Null when there is none.
+ * Every measurement in `dir` a later one may compare with, by file name.
+ * Anything that is not a measurement, such as the proof of concept's results,
+ * is passed over, and so is a candidate version's result (BCPLA-114), by its
+ * name or by what it holds.
  */
-export function latestMeasurement(dir: string): PreviousMeasurement | null {
-  if (!existsSync(dir)) return null;
-  let latest: (PreviousMeasurement & { readonly day: string }) | null = null;
+function storedMeasurements(dir: string): StoredMeasurement[] {
+  if (!existsSync(dir)) return [];
+  const stored: StoredMeasurement[] = [];
   for (const file of readdirSync(dir).filter((name) => name.endsWith('.json')).sort()) {
+    if (isCandidateFileName(file)) continue;
     let parsed: unknown;
     try {
       parsed = JSON.parse(readFileSync(join(dir, file), 'utf8'));
@@ -178,20 +214,50 @@ export function latestMeasurement(dir: string): PreviousMeasurement | null {
       continue;
     }
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) continue;
-    const { day, results, speed } = parsed as { day?: unknown; results?: unknown; speed?: unknown };
+    const { day, results, speed, versions, bar, mustPass, candidate } = parsed as Partial<Record<keyof PinnedMeasurement | 'candidate', unknown>>;
     if (typeof day !== 'string' || !Array.isArray(results)) continue;
-    if (latest === null || day >= latest.day) {
-      latest = {
-        day,
-        file,
-        results: results as PreviousMeasurement['results'],
-        ...(Array.isArray(speed) ? { speed: speed as NonNullable<PreviousMeasurement['speed']> } : {}),
-      };
-    }
+    if (candidate !== undefined && candidate !== null) continue;
+    stored.push({
+      day,
+      file,
+      results: results as PinnedMeasurement['results'],
+      speed: Array.isArray(speed) ? (speed as PinnedMeasurement['speed']) : [],
+      speedKept: Array.isArray(speed),
+      versions: (versions ?? {}) as ModelVersions,
+      bar: Array.isArray(bar) ? (bar as PinnedMeasurement['bar']) : [],
+      mustPass: (mustPass ?? { phrases: 0, failures: [] }) as PinnedMeasurement['mustPass'],
+    });
   }
-  if (latest === null) return null;
-  const { day: _day, ...previous } = latest;
-  return previous;
+  return stored;
+}
+
+/** The latest of `measurements`, by day and then file name. */
+function latest(measurements: readonly StoredMeasurement[]): StoredMeasurement | null {
+  return measurements.reduce<StoredMeasurement | null>((found, each) => (found === null || each.day >= found.day ? each : found), null);
+}
+
+/**
+ * The latest measurement in `dir`, by its day and then its file name, to compare
+ * with. Anything that is not a measurement, such as the proof of concept's
+ * results, or a candidate version's result, is passed over. Null when there is none.
+ */
+export function latestMeasurement(dir: string): PreviousMeasurement | null {
+  const found = latest(storedMeasurements(dir));
+  if (found === null) return null;
+  return { file: found.file, results: found.results, ...(found.speedKept ? { speed: found.speed } : {}) };
+}
+
+/**
+ * The latest measurement of the pinned `versions` in `dir`, to set a candidate
+ * beside. Null when there is none.
+ */
+export function pinnedMeasurement(dir: string, versions: ModelVersions): PinnedMeasurement | null {
+  const found = latest(
+    storedMeasurements(dir).filter((each) => each.versions.decide === versions.decide && each.versions.read === versions.read),
+  );
+  if (found === null) return null;
+  const { speedKept: _speedKept, ...pinned } = found;
+  return pinned;
 }
 
 /** 0 when every language meets the bar and every must-pass phrase is right, 2 when not, 1 when nothing was measured. */
@@ -224,10 +290,35 @@ export async function main(argv: readonly string[], deps: CliDeps = DEFAULT_DEPS
     return 1;
   }
 
-  const engine = keys === null ? (deps.fake ?? createFakeIntentEngine)() : deps.engine(keys);
+  const pinnedEngine = keys === null ? (deps.fake ?? createFakeIntentEngine)() : deps.engine(keys);
+  const pinnedVersions: ModelVersions = pinnedEngine.versions;
+  let engine = pinnedEngine;
+  let pinned: PinnedMeasurement | null = null;
+  if (Object.keys(args.candidate).length > 0) {
+    for (const model of ['decide', 'read'] as const) {
+      if (args.candidate[model] === pinnedVersions[model]) {
+        deps.stderr(`--candidate ${model}=${pinnedVersions[model]} is the pinned version: measure it without --candidate. Nothing was sent.\n`);
+        return 1;
+      }
+    }
+    pinned = pinnedMeasurement(args.out, pinnedVersions);
+    if (pinned === null) {
+      deps.stderr(
+        `No measurement of the pinned versions (decision ${pinnedVersions.decide}, generative ${pinnedVersions.read}) in ${args.out} ` +
+          `to set the candidate beside. Measure them first, without --candidate. Nothing was sent.\n`,
+      );
+      return 1;
+    }
+    // The fake answers the same whatever it is called: a candidate of the fake only tests the runner.
+    engine =
+      keys === null
+        ? { ...pinnedEngine, versions: candidateVersions(pinnedVersions, args.candidate) }
+        : (deps.candidate ?? createCandidateIntentEngine)(keys, args.candidate);
+  }
   const versions: ModelVersions = engine.versions;
   const day = deps.today();
-  const fileName = resultFileName(day, versions, args.label);
+  const fileName =
+    pinned === null ? resultFileName(day, versions, args.label) : candidateFileName(day, pinnedVersions, versions, args.label);
   const file = join(args.out, fileName);
   if (existsSync(file)) {
     deps.stderr(`${file} exists and a committed measurement is never overwritten. Name this one with --label. Nothing was sent.\n`);
@@ -240,7 +331,7 @@ export async function main(argv: readonly string[], deps: CliDeps = DEFAULT_DEPS
     return 1;
   }
   const phrases = (JSON.parse(readFileSync(PHRASES_FILE, 'utf8')) as { phrases: Phrase[] }).phrases;
-  const previous = latestMeasurement(args.out);
+  const previous = pinned === null ? latestMeasurement(args.out) : null;
 
   const measurement = await runMeasurement({
     phrases,
@@ -252,6 +343,7 @@ export async function main(argv: readonly string[], deps: CliDeps = DEFAULT_DEPS
     label: args.label,
     pause: deps.pause,
     previous,
+    ...(pinned === null ? {} : { pinned }),
     prices: intentModelPrices(versions),
     onProgress: (done, total) => deps.stdout(`\r${done}/${total}`),
   });

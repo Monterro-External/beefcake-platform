@@ -96,6 +96,7 @@ export {
   GRUNDEN_MODEL,
   INTENT_MODEL_PRICES,
   JEV_MODEL,
+  createCandidateIntentEngine,
   createLiveIntentEngine,
   intentModelPrices,
 } from './intent/live-engine';

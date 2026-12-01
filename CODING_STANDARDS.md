@@ -209,7 +209,10 @@ uses the same words for its own tasks.
   so switching is a pull request with a measurement. Measure a candidate version
   beside the pinned one before switching; the feature itself only ever calls the
   pinned one. Example: `JEV_MODEL` and `GRUNDEN_MODEL` in
-  `src/integrations/intent/live-engine.ts`; candidate runs come with BCPLA-114.
+  `src/integrations/intent/live-engine.ts`, and
+  `npm run intent:measure -- --candidate decide=<version>` (or `read=`), which
+  asks `createCandidateIntentEngine()` for that run only and sets the result
+  beside the latest measurement of the pinned versions.
 - Settle recording before launch: what is masked before it leaves, how many days
   a trace is kept, the job that deletes it, and how one tenant's traces are
   erased. Example: `maskPersonalData()` and `TRACE_RETENTION_DAYS` in
