@@ -33,6 +33,8 @@ export interface UsageTracker {
   shown(topIntentId: string | null, traceId?: string): void;
   /** Confirm went through on this intent's card, from the answer with this trace id, with this many fields set by hand. */
   confirmed(intentId: string, fieldsCorrected: number, traceId?: string): void;
+  /** Staff pressed Wrong? on this intent's card: the intent cards close, reported. */
+  reported(intentId: string): void;
   /** The page, or the box, is going away. */
   left(): void;
 }
@@ -78,6 +80,9 @@ export function createUsageTracker(
       const result = confirmed(usage, intentId, fieldsCorrected, now());
       usage = result.usage;
       send(traced(result.confirmed, traceId));
+    },
+    reported() {
+      throw new Error('not implemented');
     },
     left: () => closing(left(usage, now())),
   };

@@ -259,7 +259,7 @@ export function isPastRetention(at: string, now: Date): boolean {
 // ---------------------------------------------------------------------------
 
 /** What staff did with an intent card (glossary: Outcome). */
-export type IntentOutcome = 'confirmed' | 'corrected' | 'dismissed';
+export type IntentOutcome = 'confirmed' | 'corrected' | 'dismissed' | 'reported';
 
 /** The name of the score that carries an intent card's outcome. */
 export const OUTCOME_SCORE = 'outcome';

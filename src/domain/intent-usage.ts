@@ -62,6 +62,8 @@ export interface DismissedUsage {
   /** The intent of the top intent card when the intent cards closed. */
   readonly intentId: string;
   readonly msShown: number;
+  /** Staff pressed Wrong? on an intent card: a dismissal they also reported (BCPLA-116). */
+  readonly reported?: true;
 }
 
 export type UsageEvent = ConfirmedUsage | DismissedUsage;
@@ -111,6 +113,21 @@ export function shown(
     ? null
     : { event: 'dismissed', intentId: usage.topIntentId, msShown: wholeWithin(at - usage.shownSince, MAX_USAGE_MS) };
   return { usage: { ...usage, shownSince: null, topIntentId: null, confirmed: false }, dismissed };
+}
+
+/**
+ * Staff pressed Wrong? on the intent card of `intentId`: the intent cards
+ * close, as a dismissal marked reported.
+ */
+export function reported(
+  usage: IntentUsage,
+  intentId: string,
+  at: number,
+): { readonly usage: IntentUsage; readonly dismissed: DismissedUsage } {
+  void usage;
+  void intentId;
+  void at;
+  throw new Error('not implemented');
 }
 
 /** Staff left the page: whatever intent cards were open closed with it. */
