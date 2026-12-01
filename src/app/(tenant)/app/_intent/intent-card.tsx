@@ -247,10 +247,11 @@ function FieldRow({
       );
 
     case 'date':
-      return (
+      // A date read from the text is offered with Accept, or as chips, until the intent engine is sure of it.
+      return frame(
         <Field label={field.label}>
           <Input type="date" value={value} disabled={disabled} onChange={(event) => onEdit(event.target.value, 'hand')} />
-        </Field>
+        </Field>,
       );
 
     case 'text':

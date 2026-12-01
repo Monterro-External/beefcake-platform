@@ -15,6 +15,7 @@
 
 import { type PlainDate, isPlainDate } from './dates';
 import { NUMERIC_SETTINGS } from './setting-change';
+import { datesTyped } from './typed-dates';
 
 export const INTENT_AREAS = [
   'Overview',
@@ -126,10 +127,16 @@ export interface NumberField extends FieldBase {
   readonly defaultsTo?: { readonly yearsBeforeToday: number };
 }
 
-/** A calendar day. Not asked of the model: it starts at its default and staff change it. */
+/**
+ * A calendar day. It starts at its default and staff change it. With
+ * `mentioned` it is also a typed detail (AC6): a date typed in the text is read
+ * as typed (`datesTyped()`), and the decision model is only asked whether the
+ * text gives this day; filled at 0.85, otherwise at most a suggestion.
+ */
 export interface DateField extends FieldBase {
   readonly kind: 'date';
   readonly defaultsTo: 'today';
+  readonly mentioned?: string;
 }
 
 /**
@@ -180,7 +187,14 @@ const FREEZE_SUBSCRIPTION = {
       required: true,
       mentioned: 'Does the text name the member whose subscription is to be frozen?',
     },
-    { id: 'startsOn', label: 'Start date', kind: 'date', required: true, defaultsTo: 'today' },
+    {
+      id: 'startsOn',
+      label: 'Start date',
+      kind: 'date',
+      required: true,
+      defaultsTo: 'today',
+      mentioned: 'Does the text give the date the freeze starts?',
+    },
     {
       id: 'months',
       label: 'Length',
@@ -616,12 +630,14 @@ export function buildQuestions(
   };
   for (const intent of intents) {
     for (const field of intent.fields) {
-      // Asked of nobody (a default) or of the generative model (a typed detail), not here.
-      if (field.kind === 'date' || field.kind === 'text' || field.kind === 'on_off') continue;
-      if (field.kind === 'number' && field.asTyped === true) {
+      // Read from the text as typed: the model is only asked whether the text gives it.
+      const asTyped = field.kind === 'date' || (field.kind === 'number' && field.asTyped === true);
+      if (asTyped && field.mentioned !== undefined) {
         questions[mentionedQuestion(intent.id, field.id)] = { type: 'yes_no', instructions: field.mentioned };
         continue;
       }
+      // Asked of nobody (a default) or of the generative model (a typed detail), not here.
+      if (field.kind === 'date' || field.kind === 'text' || field.kind === 'on_off') continue;
       const options = questionOptions(field, candidates, choices);
       if (Object.keys(options).length === 0) continue;
       questions[fieldQuestion(intent.id, field.id)] = {
@@ -1051,7 +1067,18 @@ export function buildField(
   const pinned = pinnedOption(field, context.pinned[field.id], context);
   if (pinned !== null) return settled(pinned, true);
 
-  if (field.kind === 'date') return settled({ value: context.today, label: context.today, detail: null }, false);
+  if (field.kind === 'date') {
+    const typed = field.mentioned === undefined ? [] : datesTyped(context.text ?? '', context.today);
+    // No date in the text: the default, as the page's own form starts.
+    if (typed.length === 0) return settled({ value: context.today, label: context.today, detail: null }, false);
+    const options = typed.map((date): CardOption => ({ value: date, label: date, detail: null }));
+    const [only] = options;
+    // Read as typed, so it appears in the text as typed: the model's check decides the rest.
+    const state = typedDetailState(yesProbability(answers, mentionedQuestion(intentId, field.id)), true);
+    if (state === 'skeleton' || only === undefined) return open('skeleton', [], null);
+    if (options.length > 1) return open('candidates', options.slice(0, MAX_FIELD_CANDIDATES), null);
+    return state === 'filled' ? settled(only, false) : open('suggested', [only], null);
+  }
 
   if (field.kind === 'on_off') {
     return settled(ON_OFF_OPTIONS[field.defaultsTo ? 0 : 1] as CardOption, false);

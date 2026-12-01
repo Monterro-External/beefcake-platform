@@ -13,6 +13,8 @@
  *  - any other yes/no (the on-topic check) is yes when the text shares a word
  *    with the question; the on-topic check also when it shares one with the
  *    name of an intent ("find", "show", "freeze");
+ *  - "does the text give the date" is yes only when a date stands in the text
+ *    (`2026-12-15`, `15 december`), as `datesTyped()` reads it;
  *  - typed details are read only where they stand literally in the text: an
  *    email address, a phone number, and as a name the first two capitalised
  *    words in a row ("Erik Holm"). A name typed in lower case is not read.
@@ -24,6 +26,7 @@
 
 import { z } from 'zod';
 import { type DecisionAnswer, type DecisionQuestion, INTENT_QUESTION, ON_TOPIC_QUESTION } from '@/domain/intents';
+import { holdsTypedDate } from '@/domain/typed-dates';
 import type {
   DecideOutcome,
   DecideRequest,
@@ -152,6 +155,7 @@ function answerFromWords(
   name: string,
   questions: DecideRequest['questions'],
   typed: readonly string[],
+  typedText: string,
 ): DecisionAnswer {
   const question = questions[name] as DecisionQuestion;
   if (question.type === 'choice') {
@@ -164,6 +168,10 @@ function answerFromWords(
     };
   }
   const paired = name.endsWith('.mentioned') ? questions[name.slice(0, -'.mentioned'.length)] : undefined;
+  // Whether the text gives a date: only when a date stands in it, read as `datesTyped()` reads it.
+  if (paired === undefined && name.endsWith('.mentioned') && /\bdate\b/i.test(question.instructions)) {
+    return { type: 'yes_no', probability: holdsTypedDate(typedText) ? YES : NO };
+  }
   const mentioned =
     paired?.type === 'choice'
       ? choiceScores(name.slice(0, -'.mentioned'.length), paired, typed).some(({ score }) => score > 0)
@@ -253,7 +261,7 @@ export function createFakeIntentEngine(options: FakeIntentEngineOptions = {}): F
       const answers: Record<string, DecisionAnswer> = {};
       for (const [name, question] of Object.entries(request.questions)) {
         const override = scripted[name] === undefined ? undefined : scriptedAnswer(question, scripted[name]);
-        answers[name] = override ?? answerFromWords(name, request.questions, typed);
+        answers[name] = override ?? answerFromWords(name, request.questions, typed, request.text);
       }
       return { ok: true, answers };
     },
