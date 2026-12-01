@@ -97,3 +97,9 @@ version, an intent's wording, a threshold or the list of intents changes:
 It asks through the intent box's own ask, logs each run to Langfuse as an
 experiment, and the result file is committed under
 `tests/intent-phrases/results/`, named by the day and the model versions.
+
+The phrase set lives in the repo as plain data, and each measurement's result is
+committed beside it. Langfuse holds copies of both for reading, never the
+original, so leaving Langfuse loses no phrase and no result. A phrase taken from
+real use is written into the repo within the 30 days its trace is kept, with
+looked-up names put back as seed names, because the trace itself will be gone.

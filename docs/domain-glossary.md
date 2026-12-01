@@ -342,6 +342,43 @@ are not offered the switch. The **first-use notice** tells a staff user, once,
 where their text goes; until they acknowledge it nothing they type is sent. Say
 acknowledge for the staff user and accept for the owner, never consent for either.
 
+### Measuring the intent engine
+
+**Phrase** is one text staff might type, with what the **intent engine** should
+make of it: the expected intent or no intent card, and the typed details it should
+read. Its **phrase kind** is one of:
+
+| Phrase kind | Means |
+|---|---|
+| full | A whole ask for one intent, as staff usually type it |
+| unusual | A whole ask with typos, abbreviations, two languages or two asks in one |
+| half-typed | The start of an ask, as it looks mid-typing |
+| not allowed | An ask for an intent the staff user typing it is not permitted to do; no intent card |
+| no intent | On the tenant surface but outside the **intent catalogue**; no intent card |
+| off-topic | About anything but the tenant surface; no intent card |
+| nonsense | Not words; no intent card |
+
+**Phrase set** is every phrase for every language, kept in the repo. It is the
+lasting record; any copy in a tool is a copy. Say phrase set, never dataset, test
+set or eval suite.
+
+**Measurement** is three runs of the whole phrase set against the pinned models,
+with the result for each phrase and each language. It is repeated whenever a
+pinned version, an intent, the catalogue or a cut-off changes: how sure the
+**decision model** must be before an **intent card** opens, or before a typed
+detail is filled rather than suggested. Say measurement, never eval or benchmark.
+
+**Must-pass phrase** is a phrase that has to come out right in all three runs of
+a measurement, or the change waits. Every not allowed, no intent, off-topic and
+nonsense phrase is one, and so is any phrase taken from a costly mistake in real
+use.
+
+**Unstable phrase** is a phrase that came out right in some runs of a
+measurement and wrong in others.
+
+**Outcome** is what staff did with an intent card: *confirmed* untouched,
+*corrected* (confirmed after changing a field by hand) or *dismissed*.
+
 ## Signals
 
 **Event** is a row in `events`: who did what, per tenant. This is the
