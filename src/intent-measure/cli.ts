@@ -8,25 +8,34 @@
  * asks through the intent box's own ask against the seeded database
  * (`npm run db:reset -- --scale small` first), writes the result file and its
  * summary under tests/intent-phrases/results/, and exits non-zero when a
- * language misses the bar.
+ * language misses the bar or a must-pass phrase is wrong in any run
+ * (BCPLA-102). Each measurement is compared with the latest result there.
+ *
+ *   npm run intent:measure -- --fake
+ *
+ * runs the same runner against the deterministic fake engine, with no keys and
+ * nothing sent, so the runner itself can be checked; it writes to
+ * data/intent-measure-fake/ so it is never compared with a live measurement.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { closeConnection, connection } from '@/db/client';
 import { adminScope, tenantScope } from '@/db/repositories/scope';
 import * as tenantsRepo from '@/db/repositories/tenants';
 import { type PlainDate, assertPlainDate } from '@/domain/dates';
-import { type ModelVersions, type Phrase, INTENT_BAR, resultFileName } from '@/domain/intent-evals';
-import { type IntentEngine, type IntentEnv, createLiveIntentEngine, liveIntentKeys } from '@/integrations';
+import { type ModelVersions, type Phrase, type PreviousMeasurement, INTENT_BAR, resultFileName } from '@/domain/intent-evals';
+import { type IntentEngine, type IntentEnv, createFakeIntentEngine, createLiveIntentEngine, liveIntentKeys } from '@/integrations';
 import { seededToday } from '@/export/signals';
 import { measuredAsk } from './ask';
 import { measureLog } from './log';
-import { type MeasureLog, type MeasuredAsk, measurementSummary, runMeasurement } from './run';
+import { type MeasureLog, type MeasuredAsk, measurementSummary, mustPassCount, mustPassLine, runMeasurement } from './run';
 
 export const PHRASES_FILE = 'tests/intent-phrases/phrases.json';
 export const RESULTS_DIR = 'tests/intent-phrases/results';
+/** Where a measurement of the fake goes by default: never beside the committed results it would be compared with. */
+export const FAKE_RESULTS_DIR = 'data/intent-measure-fake';
 
 const HELP = `
 Measure the intent engine on the phrase set, against the live models.
@@ -40,11 +49,19 @@ Measure the intent engine on the phrase set, against the live models.
   --out DIR        Where the result file and its summary go. Default: ${RESULTS_DIR}
   --no-langfuse    Measure without logging to Langfuse. Not a measurement for a
                    pull request: the experiments are how runs are compared.
+  --fake           Measure the deterministic fake engine instead: no keys, no
+                   Langfuse, nothing sent. Tests the runner, not the models.
+                   Writes to ${FAKE_RESULTS_DIR} unless --out says otherwise.
 
 Needs a seeded database (npm run db:reset -- --scale small) and, unless
 --no-langfuse, the Langfuse keys. Three runs cost a few hundred decision-model
 requests and a few dozen generative-model requests. Commit the result file and
 quote its summary in the pull request.
+
+Each measurement is compared with the latest result in the results folder:
+regressions, new unstable phrases and phrases added. It exits non-zero when a
+language misses the bar or a must-pass phrase is wrong in any run, and names
+the phrase.
 `;
 
 export interface CliArgs {
@@ -62,8 +79,9 @@ export function parseArgs(argv: readonly string[]): CliArgs | { readonly error: 
   let runs: number = INTENT_BAR.runs;
   let label = '';
   let tenant = 'Puls Träning';
-  let out = RESULTS_DIR;
+  let out: string | undefined;
   let langfuse = true;
+  let fake = false;
   let help = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -73,6 +91,10 @@ export function parseArgs(argv: readonly string[]): CliArgs | { readonly error: 
     };
     if (arg === '--help') help = true;
     else if (arg === '--no-langfuse') langfuse = false;
+    else if (arg === '--fake') {
+      fake = true;
+      langfuse = false;
+    }
     else if (arg === '--runs') {
       runs = Number(value());
       if (!Number.isInteger(runs) || runs < 1) return { error: '--runs takes a whole number, 1 or more.' };
@@ -82,7 +104,7 @@ export function parseArgs(argv: readonly string[]): CliArgs | { readonly error: 
     else return { error: `Unknown option ${arg ?? ''}.` };
   }
   if (tenant === '' || out === '') return { error: '--tenant and --out take a value.' };
-  return { runs, label, tenant, out, langfuse, fake: false, help };
+  return { runs, label, tenant, out: out ?? (fake ? FAKE_RESULTS_DIR : RESULTS_DIR), langfuse, fake, help };
 }
 
 /** What `main` reaches outside the process through. Tests pass their own; the defaults are the real ones. */
@@ -129,7 +151,30 @@ export const DEFAULT_DEPS: CliDeps = {
   pause: () => new Promise((resolve) => setTimeout(resolve, READ_PAUSE_MS)),
 };
 
-/** 0 when every language meets the bar, 2 when one misses it, 1 when nothing was measured. */
+/**
+ * The latest measurement in `dir`, by its day and then its file name, to compare
+ * with. Anything that is not a measurement, such as the proof of concept's
+ * results, is passed over. Null when there is none.
+ */
+export function latestMeasurement(dir: string): PreviousMeasurement | null {
+  if (!existsSync(dir)) return null;
+  let latest: { readonly day: string; readonly file: string; readonly results: PreviousMeasurement['results'] } | null = null;
+  for (const file of readdirSync(dir).filter((name) => name.endsWith('.json')).sort()) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(readFileSync(join(dir, file), 'utf8'));
+    } catch {
+      continue;
+    }
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) continue;
+    const { day, results } = parsed as { day?: unknown; results?: unknown };
+    if (typeof day !== 'string' || !Array.isArray(results)) continue;
+    if (latest === null || day >= latest.day) latest = { day, file, results: results as PreviousMeasurement['results'] };
+  }
+  return latest === null ? null : { file: latest.file, results: latest.results };
+}
+
+/** 0 when every language meets the bar and every must-pass phrase is right, 2 when not, 1 when nothing was measured. */
 export async function main(argv: readonly string[], deps: CliDeps = DEFAULT_DEPS): Promise<number> {
   const args = parseArgs(argv);
   if ('error' in args) {
@@ -142,8 +187,8 @@ export async function main(argv: readonly string[], deps: CliDeps = DEFAULT_DEPS
   }
 
   // Before anything else: without a deliberate INTENT_ENGINE=live and both keys nothing is opened or sent.
-  const keys = liveIntentKeys(deps.env);
-  if (keys === null) {
+  const keys = args.fake ? null : liveIntentKeys(deps.env);
+  if (!args.fake && keys === null) {
     deps.stderr(
       'intent:measure measures the live models and there is no fake to measure. ' +
         'Set INTENT_ENGINE=live with your own TYPESAFE_API_KEY and GRUNDEN_API_KEY and run it again. Nothing was sent.\n',
@@ -159,7 +204,7 @@ export async function main(argv: readonly string[], deps: CliDeps = DEFAULT_DEPS
     return 1;
   }
 
-  const engine = deps.engine(keys);
+  const engine = keys === null ? (deps.fake ?? createFakeIntentEngine)() : deps.engine(keys);
   const versions: ModelVersions = engine.versions;
   const day = deps.today();
   const fileName = resultFileName(day, versions, args.label);
@@ -175,6 +220,7 @@ export async function main(argv: readonly string[], deps: CliDeps = DEFAULT_DEPS
     return 1;
   }
   const phrases = (JSON.parse(readFileSync(PHRASES_FILE, 'utf8')) as { phrases: Phrase[] }).phrases;
+  const previous = latestMeasurement(args.out);
 
   const measurement = await runMeasurement({
     phrases,
@@ -185,6 +231,7 @@ export async function main(argv: readonly string[], deps: CliDeps = DEFAULT_DEPS
     day,
     label: args.label,
     pause: deps.pause,
+    previous,
     onProgress: (done, total) => deps.stdout(`\r${done}/${total}`),
   });
 
@@ -194,7 +241,11 @@ export async function main(argv: readonly string[], deps: CliDeps = DEFAULT_DEPS
   const summaryFile = file.replace(/\.json$/, '.md');
   writeFileSync(summaryFile, summary);
   deps.stdout(`\n\n${summary}\nWrote ${file} and ${summaryFile}. Commit both and quote the summary in the pull request.\n`);
-  return measurement.meetsBar ? 0 : 2;
+  const { failures } = measurement.mustPass;
+  if (failures.length > 0) {
+    deps.stderr(`${mustPassCount(failures.length)} wrong:\n${failures.map((failure) => `  ${mustPassLine(failure)}\n`).join('')}`);
+  }
+  return measurement.passes ? 0 : 2;
 }
 
 // Only when run as a script: a test imports `main` and calls it itself.
