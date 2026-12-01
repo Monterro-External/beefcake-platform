@@ -116,6 +116,12 @@ test.describe('Usage events of the intent box', { tag: ['@intent-box'] }, () => 
     ).toBe(400);
     // Change a setting is the owner's: front desk gets no such intent card, so cannot have dismissed one.
     expect((await send({ event: 'dismissed', intentId: 'change-setting', msShown: 10 })).status()).toBe(403);
+    // A form on another site posting with the staff user's cookies.
+    const forged = await page.request.post('/app/intent/usage', {
+      data: { event: 'dismissed', intentId: 'freeze-subscription', msShown: 10 },
+      headers: { origin: 'https://evil.example' },
+    });
+    expect(forged.status()).toBe(403);
     expect(eventsSince(mark, 'Puls Träning', 'intent.')).toEqual([]);
 
     // The same request within bounds is taken, which shows the refusals above were about the body.

@@ -22,6 +22,7 @@ import type { AskAnswer } from '@/domain/intents';
 import { createIntegrations } from '@/integrations';
 import { timezoneForCountry } from '@/jobs/runner';
 import { clock } from '@/lib/clock';
+import { isCrossSite } from '@/lib/same-origin';
 import { can, getSession, tenantScopeFor } from '@/lib/session';
 import { ANSWER_STREAM_TYPE, answerLine } from '../../_intent/answer-stream';
 import type { AskOutcome } from '../../_intent/ask';
@@ -40,6 +41,10 @@ const bodySchema = z.object({
 });
 
 export async function POST(request: Request): Promise<NextResponse> {
+  // A page on another site must not spend the tenant's daily cap with a staff user's cookies.
+  if (isCrossSite(request.headers)) {
+    return NextResponse.json({ error: 'Cross-site request refused' }, { status: 403, headers: NO_STORE });
+  }
   const session = await getSession();
   const tenant = session.tenant;
   // Tenant staff only. Impersonating Beefcake staff look; they do not do.
