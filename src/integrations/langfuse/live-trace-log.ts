@@ -1,7 +1,7 @@
 /**
  * The live trace log (ADR-0010): Langfuse over its public HTTP API, with plain
- * `fetch` and basic auth, no SDK. Used only when `langfuseKeys()` finds
- * `INTENT_ENGINE=live` and all three settings.
+ * `fetch` and basic auth, no SDK. Used only when `langfuseKeys()` finds all
+ * three settings, with the fake intent engine as well as the live one.
  *
  * No call throws and none waits longer than `TRACE_LOG_TIMEOUT_MS`: Langfuse
  * being down, slow or answering something unreadable is an outcome the caller

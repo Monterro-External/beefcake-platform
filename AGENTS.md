@@ -23,7 +23,7 @@ its section of `CODING_STANDARDS.md`. This file is the map.
 - Drizzle ORM on better-sqlite3. Schema in `src/db/schema.ts`, SQL migrations in `src/db/migrations/`.
 - Tailwind 4; tokens in `tokens/tokens.json`; components in `src/components/ui`.
 - Vitest unit tests in `tests/unit/`, a handful of Playwright flows in `tests/e2e/`.
-- No queue, no auth in dev (persona switcher), no external services by default: fakes write to `outbox`; the intent engine and its Langfuse log go live only with `INTENT_ENGINE=live` (ADR-0010).
+- No queue, no auth in dev (persona switcher), no external services by default: fakes write to `outbox`; the intent engine goes live only with `INTENT_ENGINE=live`, and asks are logged to Langfuse only when the three `LANGFUSE_*` are set, as the AppHost does for its local Langfuse (ADR-0010).
 - Ids are prefixed text (`ten_`, `sit_`, `mem_`, `sub_`, `chg_`), see `ID_PREFIXES` in `src/db/ids.ts`.
 
 ## Code by concept
@@ -62,7 +62,7 @@ npm run db:reset -- --today 2026-11-12 --seed my-experiment   # same story shift
 npm run dev                                # http://localhost:3000, persona switcher in the header
 npm run lint && npm run typecheck && npm test                 # what CI runs, with TZ=UTC
 npm run test:e2e                           # needs a seeded db; starts the dev server itself
-npm run aspire:start                       # the site under Aspire on :3000; /start-site also lists every link
+npm run aspire:start                       # the site under Aspire on :3000, local Langfuse on :3300; /start-site also lists every link
 INTENT_ENGINE=live npm run aspire:start    # live intent engine; asks for the two keys as secret parameters (ADR-0010)
 INTENT_ENGINE=live npm run intent:measure  # the phrase set against the live models, your own keys; never in CI (a weekly scheduled run comes with BCPLA-115, ADR-0010)
 npm run jobs:payment-run -- --now 2026-09-25 --tenant ten_000000b --dry-run

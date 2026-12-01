@@ -377,10 +377,9 @@ describe('npm run intent:measure', () => {
     expect(run.reached).toEqual([]);
   });
 
-  it('has a Langfuse log only with the live engine and all three Langfuse settings', () => {
+  it('has a Langfuse log only with all three Langfuse settings', () => {
     const langfuse = { LANGFUSE_BASE_URL: 'https://langfuse.test', LANGFUSE_PUBLIC_KEY: 'pk', LANGFUSE_SECRET_KEY: 'sk' };
     expect(measureLog({ ...LIVE, ...langfuse })).not.toBeNull();
-    expect(measureLog(langfuse)).toBeNull();
     expect(measureLog({ ...LIVE, LANGFUSE_PUBLIC_KEY: 'pk', LANGFUSE_SECRET_KEY: 'sk' })).toBeNull();
   });
 

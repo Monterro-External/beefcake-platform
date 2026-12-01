@@ -12,8 +12,8 @@
  * a deleted trace once more; it is then deleted once more. A failed listing or
  * delete fails the run, and the next night picks up the same traces.
  *
- * With the fake trace log (no `INTENT_ENGINE=live`, or a Langfuse setting
- * missing) there is nothing to delete and the run says so.
+ * With the fake trace log (a Langfuse setting missing) there is nothing to
+ * delete and the run says so.
  */
 
 import { INTENT_ASK_TRACE, TRACE_RETENTION_DAYS, isPastRetention, retentionCutoff } from '@/domain/intent-log';

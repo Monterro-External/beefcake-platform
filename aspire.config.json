@@ -17,6 +17,7 @@
   },
   "packages": {
     "Aspire.Hosting.JavaScript": "13.6.0",
-    "Aspire.Hosting.Browsers": "13.6.0-preview.1.26479.8"
+    "Aspire.Hosting.Browsers": "13.6.0-preview.1.26479.8",
+    "Aspire.Hosting.PostgreSQL": "13.6.0"
   }
 }
