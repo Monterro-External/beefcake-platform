@@ -34,7 +34,8 @@ Delete this file before the PR is merged.
 
 ## Scenarios
 
-AS-1..AS-12: not yet written.
+Plan `specs/BCPLA-101-intent-catalogue.md`, seed `tests/e2e/intent-catalogue/seed.spec.ts`, tests `tests/e2e/intent-catalogue/as-*.spec.ts` (commit d5c238f, generator output unchanged). AS-1..AS-10 and AS-12 pass; AS-11 fails: expects the text "frozen for 2 months", the card keeps BCPLA-85's "Frozen from X to Y. Back on Z." (AC7). Waiting on Per.
+The integration branch is checked out in the main repo checkout (the Playwright MCP runs there); switch it back to feature/local-langfuse when done.
 
 ## Log
 
