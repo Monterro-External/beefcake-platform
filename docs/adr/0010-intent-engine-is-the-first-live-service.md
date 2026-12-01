@@ -42,7 +42,9 @@ fast typist would wait behind answers to text that is already gone.
   failures or timeouts in a row, for 60 seconds. While it is open, the route
   answers `{ available: false }` without calling the vendor. The client hides the
   intent box on that answer or on any failed request, says nothing, and asks
-  again after 60 seconds. A failure of the generative model alone leaves typed
+  again after 60 seconds. A request the client aborted because a newer one
+  replaced it is not a failure: the client ignores it, and the server does not
+  count it towards the breaker. A failure of the generative model alone leaves typed
   details empty.
 
 ## Consequences
