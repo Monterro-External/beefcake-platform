@@ -17,6 +17,7 @@ import * as tenantsRepo from '@/db/repositories/tenants';
 import type { PlainDate } from '@/domain/dates';
 import {
   type AskAnswer,
+  INTENTS,
   type IntentCard,
   type MemberCandidate,
   buildFields,
@@ -68,7 +69,9 @@ export async function askIntents(
 
   const lookup = membersRepo.lookUpMembers(scope, text);
   const answer = await integrations.intent.decide(
-    { text, questions: buildQuestions(intents, lookup.candidates) },
+    // The model chooses among every intent, so a task this role may not do is read as that task
+    // and gets no intent card, instead of the nearest task the role may do.
+    { text, questions: buildQuestions(intents, lookup.candidates, INTENTS) },
     input.signal,
   );
   if (!answer.ok) return answer.reason === 'aborted' ? { aborted: true } : { available: false };
@@ -78,6 +81,7 @@ export async function askIntents(
     const pinned = input.pinned?.[intent.id] ?? {};
     const fields = buildFields(intent, answer.answers, {
       today: input.today,
+      text,
       candidates: lookup.candidates,
       tooManyMembers: lookup.candidates.length === 0 && lookup.total > 0 ? lookup.total : null,
       pinned,
@@ -87,7 +91,10 @@ export async function askIntents(
     const preview =
       values === null
         ? null
-        : INTENT_PREVIEWS[intent.id]({ scope, settings, today: input.today, locale: tenant.locale as Locale }, values);
+        : INTENT_PREVIEWS[intent.id](
+            { scope, settings, today: input.today, locale: tenant.locale as Locale, tenantName: tenant.name },
+            values,
+          );
     return {
       intentId: intent.id,
       name: intent.name,
@@ -96,6 +103,7 @@ export async function askIntents(
       probability,
       fields,
       consequence: preview?.ok === true ? preview.consequence : null,
+      comparison: preview?.ok === true ? (preview.comparison ?? null) : null,
       refusal: preview?.ok === false ? preview.refusal : null,
       confirm: preview?.ok === true ? preview.confirm : null,
     };
