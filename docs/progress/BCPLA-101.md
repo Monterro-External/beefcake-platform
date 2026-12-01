@@ -19,16 +19,16 @@ Delete this file before the PR is merged.
 | 108 | One file per catalogue entry, view map | — | merged |
 | 118 | "AI features" standard | — | merged |
 | 103 | Latency and cost per ask | 102 | merged |
-| 104 | Phrase set to 120 per language | 102 | in progress |
+| 104 | Phrase set to 120 per language | 102 | merged |
 | 109 | Signposts and Something else | 102, 108 | in progress |
-| 110 | Ask in two steps | 108 | in progress |
+| 110 | Ask in two steps | 108 | merged |
 | 115 | Weekly scheduled live measurement | 102 | merged |
-| 116 | "Wrong?" | 106 | in progress |
-| 111 | Calibration, held-out phrases | 102, 104 | todo |
+| 116 | "Wrong?" | 106 | merged |
+| 111 | Calibration, held-out phrases | 102, 104 | in progress |
 | 112 | View map: one Open link | 109, 110 | todo |
 | 114 | Candidate model version | 103 | in progress |
 | 117 | Missed asks on the trace | 106, 112 | todo |
-| 107 | Weekly reading, real use into phrase set | 104, 106 | todo |
+| 107 | Weekly reading, real use into phrase set | 104, 106 | in progress |
 | 113 | Description template, measured | 109, 111 | todo |
 | 119 | Cut-offs from the measurement | 112, 113 | todo |
 
@@ -46,9 +46,18 @@ AS-1..AS-12: not yet written.
 - 106 merged. Decision for 116: "Wrong?" writes the event intent.dismissed and the single outcome score `reported` on the trace (one outcome per trace; never dismissed then reported).
 - 115 merged. Workflow `.github/workflows/intent-measurement.yml`; secrets Per must add: TYPESAFE_API_KEY, GRUNDEN_API_KEY, LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, LANGFUSE_BASE_URL (a Langfuse reachable from GitHub). Drop = at least one regression in a language.
 - 103 merged. Test commit 9873ab8 corrected in 9b310d3 before code (the harness asked a scripted engine that reports no tokens). Existing test tests/unit/intents.test.ts now expects the fake's `tokens: 50`, as the ticket requires. Disclose both.
+- 116 merged. Wrong? on unconfirmed intent cards closes all cards of that answer; one `reported` score. View-link Wrong? is 112's (score the trace directly, no event).
+- 104 merged: 600 phrases (120 × sv/no/fi/da/en), 200 held-out, 555 must-pass. Superseded count tests (100 phrases) replaced in its Test: commits, as the ticket requires. Merge conflict was only an import line.
+- 110 merged. Existing unit tests that counted one decision call per pause were updated for the two steps (intent-ask-cap, -ask-log, -ask, -opt-in, -field-states, -measure, -register); its own Test: commit got the new Phrase fields after merging 102 (type only). e2e intent-box 44/44 unchanged. Disclose.
 - Fake measurement: `npm run intent:measure -- --fake` (no keys).
 
 ## Open questions
+
+- 110: the daily cap still counts asks, not decision requests (a new winner now makes two). Keep?
+
+- 104: the live measurement to quote in the PR needs Per's keys: `INTENT_ENGINE=live npm run intent:measure`, then commit the result.
+
+- 116: Wrong? closes every intent card of the answer, not only the one pressed (the score is per ask). OK?
 
 - 103: model prices are placeholders (0.20 / 0.30 USD per million tokens, marked *). Real prices for jev-1.14.0 and deepseek-v4.1-flash-1017? Separate input/output rates?
 

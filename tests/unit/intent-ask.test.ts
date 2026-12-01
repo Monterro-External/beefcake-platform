@@ -183,7 +183,9 @@ describe('the ask', () => {
   it('offers the decision model at most 5 members, each as name, home site and year joined only', async () => {
     const { engine, cards } = await ask(TEXT);
     const asked = JSON.stringify(engine.calls);
-    expect(engine.calls).toHaveLength(1);
+    // Step 1 chooses with no member in it; step 2 offers the members for Freeze's member field.
+    expect(engine.calls).toHaveLength(2);
+    expect(JSON.stringify(engine.calls[0])).not.toContain('Sara Lind, ');
     expect(asked).toContain('Sara Lind, ');
     expect(asked).toContain(', joined 2024');
     expect(asked).not.toMatch(/mem_|@example\.se|\+467|1990/);

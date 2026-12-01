@@ -188,8 +188,8 @@ export function IntentBox({
             return;
           }
           if (!response.ok) throw new Error(`ask failed with ${response.status}`);
-          // One answer, or two when typed details are read: the cards open on the first
-          // and the second replaces them. The box stays busy until the last is in.
+          // One answer, or more for a new winner or typed details: the cards open on the
+          // first and each later one replaces them. The box stays busy until the last is in.
           let last: AskAnswer | null = null;
           for await (const answer of readAnswers(response)) {
             if (abort.signal.aborted) return;

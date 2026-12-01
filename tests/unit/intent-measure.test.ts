@@ -25,7 +25,7 @@ import {
   observeIntentEngine,
 } from '@/integrations';
 import { measuredAsk } from '@/intent-measure/ask';
-import { type CliDeps, latestMeasurement, main, parseArgs } from '@/intent-measure/cli';
+import { type CliDeps, PHRASES_FILE, latestMeasurement, main, parseArgs } from '@/intent-measure/cli';
 import { EXPERIMENT_TRACE, createMeasureLog, measureLog } from '@/intent-measure/log';
 import {
   type AskResult,
@@ -414,10 +414,10 @@ describe('the summary a pull request quotes', () => {
     expect(summary).toContain('# Intent engine measurement, 2026-12-02');
     expect(summary).toContain('decision `jev-1.14.0`, generative `deepseek-v4.1-flash-1017`');
     expect(summary).toContain('**The measurement fails: the bar is not met, and 1 must-pass phrase is wrong.**');
-    expect(summary).toContain(
-      '| sv | 100% (43.9% to 100%) | 0 | 0% (0% to 56.1%) | 100% (61% to 100%) | 0 | 0 | 170 / 170 | met, not proven |',
+    expect(summary).toMatch(
+      /\| sv \| 100% \(43\.9% to 100%\) \| 0 \| 0% \(0% to 56\.1%\) \| 100% \(61% to 100%\) \| 0 \| 0 \| 170 \/ 170 \| \d+ \/ \d+ \| met, not proven \|/,
     );
-    expect(summary).toMatch(/\| en \| 100% \(43\.9% to 100%\) \| 3 \| 50% \(18\.8% to 81\.2%\) \| n\/a \| 0 \| 0 \| 155 \/ 161 \| not met: /);
+    expect(summary).toMatch(/\| en \| 100% \(43\.9% to 100%\) \| 3 \| 50% \(18\.8% to 81\.2%\) \| n\/a \| 0 \| 0 \| 155 \/ 161 \| \d+ \/ \d+ \| not met: /);
     expect(summary).toContain(
       '- run 1, en, off-topic: `order pizza for the office` expected no card, got card for `find-member`.',
     );
@@ -584,7 +584,9 @@ describe('npm run intent:measure', () => {
     expect(existsSync(file)).toBe(true);
     const written = JSON.parse(readFileSync(file, 'utf8')) as { day: string; versions: unknown; runs: number; results: unknown[] };
     expect(written).toMatchObject({ day: '2026-12-02', versions: VERSIONS, runs: 1 });
-    expect(written.results).toHaveLength(100);
+    // One result per phrase in the phrase set: BCPLA-104 grew it from 100 phrases.
+    const phrases = (JSON.parse(readFileSync(PHRASES_FILE, 'utf8')) as { phrases: unknown[] }).phrases;
+    expect(written.results).toHaveLength(phrases.length);
     expect(readFileSync(file.replace(/\.json$/, '.md'), 'utf8')).toContain('# Intent engine measurement, 2026-12-02');
     // One run is not three, so the bar is not met and the exit code says so.
     expect(code).toBe(2);
@@ -725,8 +727,8 @@ describe('a phrase through the intent box’s ask', () => {
         ],
       },
     });
-    // Which intent, the typed details read out, and the check that the text states them.
-    expect(result.calls.map((call) => call.model)).toEqual(['decide', 'read', 'decide']);
+    // Which intent; its fields beside the typed details read out; and the check that the text states them.
+    expect(result.calls.map((call) => call.model)).toEqual(['decide', 'decide', 'read', 'decide']);
     expect(result.calls.every((call) => !('text' in call))).toBe(true);
   });
 
