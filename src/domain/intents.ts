@@ -16,6 +16,7 @@
 
 import { CATALOGUE_INTENTS } from './intent-catalogue';
 import type {
+  CatalogueEntry,
   ChoiceField,
   FieldChoices,
   FieldKind,
@@ -39,6 +40,7 @@ export {
   TYPED_DETAILS,
 } from './intent-catalogue/entry';
 export type {
+  CatalogueEntry,
   ChoiceField,
   ChoiceSource,
   DateField,
@@ -324,7 +326,7 @@ function choiceOptions(field: ChoiceField, choices: FieldChoices): readonly Fiel
 export function buildQuestions(
   intents: readonly IntentDescription[],
   candidates: readonly MemberCandidate[],
-  catalogue: readonly IntentDescription[] = intents,
+  catalogue: readonly CatalogueEntry[] = intents,
   choices: FieldChoices = {},
 ): DecisionQuestions {
   const questions: Record<string, DecisionQuestion> = {
@@ -404,6 +406,10 @@ export function rankIntents<I extends IntentDescription>(
     )
     .sort((a, b) => b.probability - a.probability)
     .slice(0, MAX_INTENT_CARDS);
+}
+
+export function chosenSignpost(_answers: DecisionAnswers): string | null {
+  throw new Error('not implemented');
 }
 
 export type FieldReading =
@@ -638,7 +644,16 @@ export type AskAnswer =
       /** Hidden until then rather than for the usual 60 seconds: the tenant reached its daily cap (AC19). */
       readonly reaskInMs?: number;
     }
-  | { readonly available: true; readonly cards: readonly IntentCard[] };
+  | {
+      readonly available: true;
+      readonly cards: readonly IntentCard[];
+      /**
+       * The id of the signpost, or `something-else`, that ranked first: no
+       * intent card opens. Left out when an intent ranked first or the text is
+       * off-topic. BCPLA-112 turns a signpost into its view link.
+       */
+      readonly signpost?: string;
+    };
 
 export interface FieldContext {
   readonly today: PlainDate;

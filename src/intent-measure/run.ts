@@ -14,6 +14,7 @@ import {
   type Comparison,
   type DatasetItem,
   type Interval,
+  type LanguageSignposts,
   type ExpectedOutput,
   type LanguageBar,
   type ModelVersions,
@@ -148,6 +149,8 @@ export interface MeasuredResult {
   readonly ok: boolean;
   readonly error: string | null;
   readonly firstCard: string | null;
+  /** The signpost, or `something-else`, that ranked first. Left out by older result files. */
+  readonly signpost?: string | null;
   readonly cards: readonly MeasuredCard[];
   readonly typed: Answer['typed'];
   /** Null when the intent engine gave no answer. */
@@ -172,6 +175,8 @@ export interface Measurement {
   readonly meetsBar: boolean;
   readonly mustPass: { readonly phrases: number; readonly failures: readonly MustPassFailure[] };
   readonly comparison: Comparison;
+  /** Per language, the no intent asks that chose their signpost or Something else. Not part of the bar. */
+  readonly signposts: readonly LanguageSignposts[];
   /** The bar met and every must-pass phrase right. */
   readonly passes: boolean;
   readonly results: readonly MeasuredResult[];
@@ -296,6 +301,7 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
     meetsBar,
     mustPass,
     comparison: compareMeasurements(results, options.previous ?? null),
+    signposts: [],
     passes: meetsBar && mustPass.failures.length === 0,
     results,
   };

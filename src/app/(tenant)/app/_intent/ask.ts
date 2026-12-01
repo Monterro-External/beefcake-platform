@@ -31,6 +31,7 @@ import type { LookedUp } from '@/domain/intent-log';
 import { PERSONAL_DATA_NOTICE } from '@/domain/intent-opt-in';
 import {
   type AskAnswer,
+  type CatalogueEntry,
   type FieldChoices,
   INTENTS,
   type IntentCard,
@@ -75,6 +76,11 @@ export interface AskInput {
   readonly pinned?: PinnedValues;
   /** Intent ids whose intent cards are on screen now: those stay down to the stay threshold. */
   readonly shown?: readonly string[];
+  /**
+   * What the decision model chooses among. The whole intent catalogue when
+   * left out; a measurement passes it without Something else to compare.
+   */
+  readonly catalogue?: readonly CatalogueEntry[];
   /** The request's abort signal, passed on to the vendor. */
   readonly signal?: AbortSignal;
   /**

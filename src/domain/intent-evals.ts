@@ -70,10 +70,12 @@ export interface Answer {
   readonly firstCard: string | null;
   /** The typed-detail fields of the first card. Empty when it has none. */
   readonly typed: readonly TypedAnswer[];
+  /** The signpost, or `something-else`, that ranked first; null when none did. Left out by older answers. */
+  readonly signpost?: string | null;
 }
 
 /** The answer in an ask's intent cards: the first card and its typed-detail fields. */
-export function answerOf(cards: readonly IntentCard[]): Answer {
+export function answerOf(cards: readonly IntentCard[], _signpost: string | null = null): Answer {
   const [first] = cards;
   if (first === undefined) return { firstCard: null, typed: [] };
   return {
@@ -100,6 +102,11 @@ export interface Scores {
   readonly typedReadRight: number | null;
   /** Typed details filled with a value the text does not contain. */
   readonly typedFilledWrong: number;
+  /**
+   * For a no intent phrase only: 1 when its signpost (Something else when it
+   * names none) ranked first. Not part of the bar and not of must-pass.
+   */
+  readonly rightSignpost?: number;
 }
 
 export function scoreAnswer(phrase: Phrase, answer: Answer): Scores {
@@ -131,6 +138,17 @@ export function scoreAnswer(phrase: Phrase, answer: Answer): Scores {
     typedReadRight: expected.length === 0 ? null : typedRight / expected.length,
     typedFilledWrong,
   };
+}
+
+/** One language's no intent asks, and how many chose the expected signpost or Something else. */
+export interface LanguageSignposts {
+  readonly lang: string;
+  readonly asks: number;
+  readonly right: number;
+}
+
+export function signpostsByLanguage(_asks: readonly ScoredAsk[]): LanguageSignposts[] {
+  throw new Error('not implemented');
 }
 
 /** A stable id for a phrase, so its dataset item survives reordering the file. */

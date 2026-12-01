@@ -1,19 +1,24 @@
 /**
  * The registry of the intent catalogue and the view map (ADR-0011). Each
- * intent and each view is one file in `intents/` or `views/`; a new one is a
- * new file plus its line here. A unit test checks the view map against the
- * tenant pages on disk and every intent's view against the view map.
+ * intent, signpost and view is one file in `intents/`, `signposts/` or
+ * `views/`; a new one is a new file plus its line here. A unit test checks the
+ * view map against the tenant pages on disk, and every intent's and
+ * signpost's view against the view map.
  *
  * Pure: no database, no clock, no vendor.
  */
 
-import type { IntentDescription, ViewEntry } from './entry';
+import type { CatalogueEntry, IntentDescription, SignpostEntry, ViewEntry } from './entry';
 import { CHANGE_SETTING } from './intents/change-setting';
 import { END_FREEZE } from './intents/end-freeze';
 import { FIND_MEMBER } from './intents/find-member';
 import { FREEZE_SUBSCRIPTION } from './intents/freeze-subscription';
 import { REGISTER_MEMBER } from './intents/register-member';
 import { SHOW_SUBSCRIPTION } from './intents/show-subscription';
+import { BOOK_CLASS } from './signposts/book-class';
+import { GIVE_NOTICE } from './signposts/give-notice';
+import { WHO_HAS_NOT_PAID } from './signposts/who-has-not-paid';
+import { SOMETHING_ELSE } from './something-else';
 import { ACCESS_VIEW } from './views/access';
 import { CLASS_VIEW } from './views/class';
 import { CLASSES_VIEW } from './views/classes';
@@ -40,6 +45,31 @@ export const CATALOGUE_INTENTS = [
   SHOW_SUBSCRIPTION,
   END_FREEZE,
 ] as const satisfies readonly IntentDescription[];
+
+/** The signposts: tasks staff ask for that the intent box builds no intent card for. */
+export const SIGNPOSTS = [GIVE_NOTICE, BOOK_CLASS, WHO_HAS_NOT_PAID] as const satisfies readonly SignpostEntry[];
+export type SignpostId = (typeof SIGNPOSTS)[number]['id'];
+
+export { SOMETHING_ELSE };
+
+/**
+ * The intent catalogue: everything the decision model chooses among, in the
+ * order it is offered. The intents, then the signposts, then Something else,
+ * always last. When a signpost or Something else ranks first no intent card
+ * opens.
+ */
+export const INTENT_CATALOGUE = [
+  ...CATALOGUE_INTENTS,
+  ...SIGNPOSTS,
+  SOMETHING_ELSE,
+] as const satisfies readonly CatalogueEntry[];
+
+/** The entries that open no intent card when they rank first: the signposts and Something else. */
+export const NO_CARD_ENTRIES: readonly CatalogueEntry[] = [...SIGNPOSTS, SOMETHING_ELSE];
+
+export function signpostById(_id: string): SignpostEntry | undefined {
+  throw new Error('not implemented');
+}
 
 /** The view map: every page of the tenant surface, in the nav's order. */
 export const VIEW_MAP = [
@@ -69,6 +99,8 @@ export interface CatalogueGaps {
   readonly viewsWithoutPage: readonly string[];
   /** Ids of intents whose view is not in the view map. */
   readonly intentsWithoutView: readonly string[];
+  /** Ids of signposts whose view is not in the view map, or needs an id (one member, one class). */
+  readonly signpostsWithoutListView: readonly string[];
 }
 
 /**
@@ -80,6 +112,7 @@ export function catalogueGaps(
   pages: readonly string[],
   views: readonly ViewEntry[] = VIEW_MAP,
   intents: readonly IntentDescription[] = CATALOGUE_INTENTS,
+  _signposts: readonly SignpostEntry[] = SIGNPOSTS,
 ): CatalogueGaps {
   const paths = new Set(views.map((view) => view.path));
   const ids = new Set(views.map((view) => view.id));
@@ -87,6 +120,7 @@ export function catalogueGaps(
     pagesWithoutView: pages.filter((page) => !paths.has(page)),
     viewsWithoutPage: views.filter((view) => !pages.includes(view.path)).map((view) => view.id),
     intentsWithoutView: intents.filter((intent) => !ids.has(intent.view)).map((intent) => intent.id),
+    signpostsWithoutListView: [],
   };
 }
 

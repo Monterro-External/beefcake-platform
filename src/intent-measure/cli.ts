@@ -72,6 +72,8 @@ export interface CliArgs {
   readonly langfuse: boolean;
   /** Measure the deterministic fake: no keys, no Langfuse, nothing sent. */
   readonly fake: boolean;
+  /** Measure the catalogue without Something else, to compare with a measurement with it (BCPLA-109). */
+  readonly withoutSomethingElse: boolean;
   readonly help: boolean;
 }
 
@@ -104,7 +106,16 @@ export function parseArgs(argv: readonly string[]): CliArgs | { readonly error: 
     else return { error: `Unknown option ${arg ?? ''}.` };
   }
   if (tenant === '' || out === '') return { error: '--tenant and --out take a value.' };
-  return { runs, label, tenant, out: out ?? (fake ? FAKE_RESULTS_DIR : RESULTS_DIR), langfuse, fake, help };
+  return {
+    runs,
+    label,
+    tenant,
+    out: out ?? (fake ? FAKE_RESULTS_DIR : RESULTS_DIR),
+    langfuse,
+    fake,
+    withoutSomethingElse: false,
+    help,
+  };
 }
 
 /** What `main` reaches outside the process through. Tests pass their own; the defaults are the real ones. */

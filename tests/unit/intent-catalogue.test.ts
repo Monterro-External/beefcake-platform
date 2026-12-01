@@ -152,6 +152,7 @@ describe('the catalogue coverage check', () => {
       pagesWithoutView: [],
       viewsWithoutPage: [],
       intentsWithoutView: [],
+      signpostsWithoutListView: [],
     });
   });
 

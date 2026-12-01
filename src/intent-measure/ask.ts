@@ -7,6 +7,7 @@
 import { askIntents } from '@/app/(tenant)/app/_intent/ask';
 import type { TenantScope } from '@/db/repositories/scope';
 import type { PlainDate } from '@/domain/dates';
+import type { CatalogueEntry } from '@/domain/intent-catalogue';
 import { answerOf } from '@/domain/intent-evals';
 import { type IntentEngine, observeIntentEngine } from '@/integrations';
 import type { Role } from '@/lib/session';
@@ -19,6 +20,8 @@ export interface MeasuredAskOptions {
   readonly today: PlainDate;
   /** The role that asks when the ask names none. The owner gets a card for every intent. */
   readonly role?: Role;
+  /** What the decision model chooses among. The whole intent catalogue when left out. */
+  readonly catalogue?: readonly CatalogueEntry[];
 }
 
 export function measuredAsk(options: MeasuredAskOptions): MeasuredAsk {
