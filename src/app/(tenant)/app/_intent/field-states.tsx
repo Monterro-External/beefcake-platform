@@ -13,6 +13,7 @@
 
 import type { ReactNode } from 'react';
 import { Button, Chip } from '@/components/ui';
+import type { FieldSetBy } from '@/domain/intent-usage';
 import type { CardField } from '@/domain/intents';
 
 export function FieldStateFrame({
@@ -23,8 +24,8 @@ export function FieldStateFrame({
 }: {
   field: CardField;
   disabled: boolean;
-  /** Called with the value of the chip chosen or the suggestion accepted. */
-  onPick: (value: string) => void;
+  /** Called with the value of the chip chosen or the suggestion accepted, and which of the two it was. */
+  onPick: (value: string, by: Extract<FieldSetBy, 'accepted' | 'chip'>) => void;
   /** The field's own control, as its kind always draws it. */
   children?: ReactNode;
 }) {
@@ -34,7 +35,7 @@ export function FieldStateFrame({
     return (
       <div className="flex items-end gap-2 rounded border border-accent-line bg-accent-soft px-2 py-1.5">
         <div className="min-w-0 flex-1">{children}</div>
-        <Button aria-label={`Accept ${first.label}`} disabled={disabled} onClick={() => onPick(first.value)}>
+        <Button aria-label={`Accept ${first.label}`} disabled={disabled} onClick={() => onPick(first.value, 'accepted')}>
           Accept
         </Button>
       </div>
@@ -47,7 +48,7 @@ export function FieldStateFrame({
         {children}
         <div className="flex flex-wrap gap-1.5">
           {field.candidates.map((option) => (
-            <Chip key={option.value} disabled={disabled} onClick={() => onPick(option.value)}>
+            <Chip key={option.value} disabled={disabled} onClick={() => onPick(option.value, 'chip')}>
               {option.label}
               {option.detail !== null && <span className="ml-1.5 font-normal text-ink-muted">{option.detail}</span>}
             </Chip>

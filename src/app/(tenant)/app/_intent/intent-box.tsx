@@ -37,7 +37,7 @@ import { useEffect, useRef, useState, useTransition } from 'react';
 import { acknowledgeIntentNotice } from '@/app/actions/intent-box';
 import { Button, Card, Completion, FOCUS_RING, FocusRing, Input, Skeleton } from '@/components/ui';
 import { subProcessorsWithCountries } from '@/domain/intent-opt-in';
-import { TYPING_PAUSE_MS } from '@/domain/intent-usage';
+import { type FieldSetBy, TYPING_PAUSE_MS, fieldsCorrectedByHand } from '@/domain/intent-usage';
 import type { AskAnswer, IntentCard } from '@/domain/intents';
 import { cn } from '@/lib/cn';
 import { createAnswerMemory } from './answer-memory';
@@ -95,6 +95,8 @@ export function IntentBox({
   const [reask, setReask] = useState(0);
   /** Values staff set by hand, by intent id and field id. Kept while the text grows. */
   const [edits, setEdits] = useState<Edits>({});
+  /** How each of `edits` was set: by hand, by Accept or by a chip. Only by hand is a correction. */
+  const [setBy, setSetBy] = useState<Readonly<Record<string, Readonly<Record<string, FieldSetBy>>>>>({});
   const [results, setResults] = useState<Readonly<Record<string, ConfirmResult>>>({});
   /** Confirmed intent cards, as they were at Confirm. They stay until the text changes. */
   const [settled, setSettled] = useState<Readonly<Record<string, IntentCard>>>({});
@@ -249,6 +251,7 @@ export function IntentBox({
       shownIds.current = [];
       setCards([]);
       setEdits({});
+      setSetBy({});
       setOpened([]);
       setBusy(false);
     } else {
@@ -256,9 +259,10 @@ export function IntentBox({
     }
   }
 
-  function onEdit(intentId: string, fieldId: string, value: string): void {
+  function onEdit(intentId: string, fieldId: string, value: string, by: FieldSetBy): void {
     const next = { ...edits, [intentId]: { ...edits[intentId], [fieldId]: value } };
     setEdits(next);
+    setSetBy((current) => ({ ...current, [intentId]: { ...current[intentId], [fieldId]: by } }));
     setGaveUp(false);
     showOrAsk(text.trim(), next);
   }
@@ -286,8 +290,11 @@ export function IntentBox({
     setResults((current) => ({ ...current, [card.intentId]: result }));
     if (!result.ok) return;
     setSettled((current) => ({ ...current, [card.intentId]: card }));
-    // Corrected by hand: the fields staff set themselves and did not hand back to the intent engine.
-    usage.confirmed(card.intentId, Object.values(edits[card.intentId] ?? {}).filter((value) => value !== '').length);
+    // Corrected by hand: typed or chosen in the control, not taken from Accept or a chip, and not handed back.
+    const cardEdits = Object.entries(edits[card.intentId] ?? {}).map(
+      ([fieldId, value]) => [fieldId, { value, by: setBy[card.intentId]?.[fieldId] ?? 'hand' }] as const,
+    );
+    usage.confirmed(card.intentId, fieldsCorrectedByHand(Object.fromEntries(cardEdits)));
     // What was answered before the confirm is out of date now.
     memory.forget();
     setRound((current) => current + 1);
@@ -409,7 +416,7 @@ export function IntentBox({
                           edits={edits[card.intentId] ?? {}}
                           result={results[card.intentId] ?? null}
                           settled={settled[card.intentId] !== undefined}
-                          onEdit={(fieldId, value) => onEdit(card.intentId, fieldId, value)}
+                          onEdit={(fieldId, value, by) => onEdit(card.intentId, fieldId, value, by)}
                           onResult={(result) => onResult(card, result)}
                           // A link in an answer opens another page: the box empties, so no card lies over it.
                           onLeave={() => onType('')}

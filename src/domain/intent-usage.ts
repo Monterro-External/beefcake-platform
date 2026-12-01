@@ -121,7 +121,24 @@ export function left(
   return shown(usage, null, at);
 }
 
-/** Confirm on an intent card went through, with this many of its fields set by hand. */
+/**
+ * How staff set a field's value: typed or chosen in the field's control
+ * (`hand`), Accept on a suggestion (`accepted`), or a chip (`chip`). All three
+ * pin the value; only `hand` is a correction of the intent engine.
+ */
+export type FieldSetBy = 'hand' | 'accepted' | 'chip';
+
+export interface FieldEdit {
+  readonly value: string;
+  readonly by: FieldSetBy;
+}
+
+/** The fields of one intent card corrected by hand, for `intent.confirmed`. An emptied field was handed back. */
+export function fieldsCorrectedByHand(edits: Readonly<Record<string, FieldEdit>>): number {
+  return Object.values(edits).filter((edit) => edit.by === 'hand' && edit.value !== '').length;
+}
+
+/** Confirm on an intent card went through, with this many of its fields corrected by hand. */
 export function confirmed(
   usage: IntentUsage,
   intentId: string,

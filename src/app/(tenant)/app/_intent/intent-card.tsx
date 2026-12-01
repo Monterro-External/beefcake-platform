@@ -16,6 +16,7 @@
 
 import { type ReactNode, useState, useTransition } from 'react';
 import { Button, Callout, Card, Field, Input, LinkButton, Select, Skeleton } from '@/components/ui';
+import type { FieldSetBy } from '@/domain/intent-usage';
 import type { CardField, IntentCard, IntentId } from '@/domain/intents';
 import { cn } from '@/lib/cn';
 import { AnswerView } from './answer';
@@ -38,7 +39,8 @@ export function IntentCardView({
   result: ConfirmResult | null;
   /** Confirmed and done: the intent card shows its result and takes no more input. */
   settled: boolean;
-  onEdit: (fieldId: string, value: string) => void;
+  /** A value set on a field, and how: by hand in its control, by Accept or by a chip. */
+  onEdit: (fieldId: string, value: string, by: FieldSetBy) => void;
   onResult: (result: ConfirmResult) => void;
   /** Staff followed a link in the intent card's answer to another page. */
   onLeave: () => void;
@@ -57,7 +59,7 @@ export function IntentCardView({
       field={field}
       edit={edits[field.id]}
       disabled={settled || pending}
-      onEdit={(value) => onEdit(field.id, value)}
+      onEdit={(value, by) => onEdit(field.id, value, by)}
     />
   );
 
@@ -160,7 +162,7 @@ function FieldRow({
   field: CardField;
   edit: string | undefined;
   disabled: boolean;
-  onEdit: (value: string) => void;
+  onEdit: (value: string, by: FieldSetBy) => void;
 }) {
   // A suggestion is shown in the control, on its tint, but is not the field's value yet.
   const suggested = field.state === 'suggested' ? field.candidates[0] : undefined;
@@ -199,7 +201,7 @@ function FieldRow({
           </div>
           {/* A member chosen by hand stays whatever is typed next, so staff need a way to let go of it. */}
           {field.pinned && !disabled && (
-            <Button className="mt-5" onClick={() => onEdit('')}>
+            <Button className="mt-5" onClick={() => onEdit('', 'hand')}>
               Change
             </Button>
           )}
@@ -213,7 +215,7 @@ function FieldRow({
             className={cn('w-full', value === '' && 'text-ink-muted')}
             value={value}
             disabled={disabled}
-            onChange={(event) => onEdit(event.target.value)}
+            onChange={(event) => onEdit(event.target.value, 'hand')}
           >
             {value === '' && <option value="">Choose</option>}
             {field.options.map((option) => (
@@ -237,7 +239,7 @@ function FieldRow({
               step={1}
               value={value}
               disabled={disabled}
-              onChange={(event) => onEdit(event.target.value)}
+              onChange={(event) => onEdit(event.target.value, 'hand')}
             />
             {field.unit !== null && <span className="text-ink-muted">{field.unit}</span>}
           </span>
@@ -247,7 +249,7 @@ function FieldRow({
     case 'date':
       return (
         <Field label={field.label}>
-          <Input type="date" value={value} disabled={disabled} onChange={(event) => onEdit(event.target.value)} />
+          <Input type="date" value={value} disabled={disabled} onChange={(event) => onEdit(event.target.value, 'hand')} />
         </Field>
       );
 
@@ -261,7 +263,7 @@ function FieldRow({
             spellCheck={false}
             value={value}
             disabled={disabled}
-            onChange={(event) => onEdit(event.target.value)}
+            onChange={(event) => onEdit(event.target.value, 'hand')}
           />
         </Field>,
       );
@@ -273,7 +275,7 @@ function FieldRow({
             className="w-full"
             value={value}
             disabled={disabled}
-            onChange={(event) => onEdit(event.target.value)}
+            onChange={(event) => onEdit(event.target.value, 'hand')}
           >
             {field.options.map((option) => (
               <option key={option.value} value={option.value}>

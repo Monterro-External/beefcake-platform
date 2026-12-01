@@ -68,6 +68,36 @@ test.describe('Usage events of the intent box', { tag: ['@intent-box'] }, () => 
     });
   });
 
+  test('a suggestion accepted before Confirm is not counted as corrected', { tag: '@edge' }, async ({
+    page,
+    context,
+    intentBox: arrange,
+  }) => {
+    const knee = 'freeze sara lind 2 months knee';
+    arrange.flag('Puls Träning', true);
+    arrange.member({ name: 'Sara Lind' });
+    await arrange.fake({
+      answers: [
+        { text: knee, decide: { 'freeze-subscription.reason': { Injury: 0.6 }, 'freeze-subscription.reason.mentioned': 0.9 } },
+      ],
+    });
+    await openAs(page, context, 'front_desk', 'Puls Träning');
+    const mark = eventMark();
+    const card = intentCard(page, 'Freeze a subscription');
+
+    await typeInIntentBox(page, knee);
+    await card.getByRole('button', { name: 'Accept Injury', exact: true }).click();
+    await expectAnswered(page);
+    await card.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect(card.getByText(/^Frozen from /)).toBeVisible();
+
+    await expect.poll(() => eventsSince(mark, 'Puls Träning', 'intent.')).toHaveLength(1);
+    expect(eventsSince(mark, 'Puls Träning', 'intent.')[0]).toMatchObject({
+      action: 'intent.confirmed',
+      payload: { intent_id: 'freeze-subscription', fields_corrected: 0 },
+    });
+  });
+
   test('a usage event with counts out of bounds, or for an intent the role may not do, is refused', { tag: '@negative' }, async ({
     page,
     context,
