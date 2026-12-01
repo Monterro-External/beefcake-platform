@@ -333,6 +333,29 @@ const SHOW_SUBSCRIPTION = {
 } as const satisfies IntentDescription;
 
 /**
+ * End a freeze has one field: the member. The freeze it ends follows from the
+ * member's freezes, the current one, else the next upcoming one
+ * (`freezeToEnd()`), and the card's consequence names it.
+ */
+const END_FREEZE = {
+  id: 'end-freeze',
+  name: 'End a freeze',
+  area: 'Members',
+  kind: 'do',
+  when: 'Staff want to end a member’s freeze early, or remove one that is booked, so the subscription runs again: unfreeze it, take it off freeze.',
+  roles: INTENT_ROLES,
+  fields: [
+    {
+      id: 'member',
+      label: 'Member',
+      kind: 'member',
+      required: true,
+      mentioned: 'Does the text name the member whose freeze is to end?',
+    },
+  ],
+} as const satisfies IntentDescription;
+
+/**
  * The intents the intent box offers. A new intent is added here, and the
  * compiler then asks for its preview and, unless it is a know intent, its
  * confirm binding.
@@ -343,6 +366,7 @@ export const INTENTS = [
   REGISTER_MEMBER,
   FIND_MEMBER,
   SHOW_SUBSCRIPTION,
+  END_FREEZE,
 ] as const satisfies readonly IntentDescription[];
 export type IntentId = (typeof INTENTS)[number]['id'];
 /** The intents with a Confirm. A know intent answers; it has nothing to carry out. */

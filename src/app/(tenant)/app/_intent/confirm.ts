@@ -8,7 +8,7 @@
  */
 
 import { setNumericSetting } from '@/app/actions/settings';
-import { type ActionResult, createMember, freezeSubscription } from '@/app/actions/subscriptions';
+import { type ActionResult, cancelFreeze, createMember, freezeSubscription } from '@/app/actions/subscriptions';
 import type { ConfirmArguments, ConfirmedIntentId } from '@/domain/intents';
 
 /** What the action answered, and where what it made can be opened, when it made something. */
@@ -36,4 +36,5 @@ export const INTENT_CONFIRMS: Readonly<Record<ConfirmedIntentId, ConfirmFunction
     if (result.memberId === undefined) return result;
     return { ...result, link: { href: `/app/members/${result.memberId}`, label: 'Open member' } };
   },
+  'end-freeze': (args) => cancelFreeze(String(args.freezeId)),
 };

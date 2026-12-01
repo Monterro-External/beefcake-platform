@@ -32,9 +32,11 @@ import {
 import {
   bindingFrom,
   decideFreeze,
+  decideFreezeRemoval,
   extendBinding,
   freezeAfterRemoval,
   freezeRefusalText,
+  freezeRemovalRefusalText,
   releaseBinding,
 } from '@/domain/freezes';
 import { memberStatusChange } from '@/domain/members';
@@ -223,14 +225,10 @@ export async function cancelFreeze(freezeId: string): Promise<ActionResult> {
   const frozenSubscription = subscriptionsRepo.getSubscription(ctx.scope, freeze.subscriptionId);
   if (frozenSubscription === null) return { ok: false, message: 'No such membership.' };
   assertMayChange(ctx, frozenSubscription.memberId);
-  if (freeze.endsOn < ctx.today) {
-    return { ok: false, message: 'That freeze has already finished.' };
-  }
-  if (freeze.endsOn === ctx.today) {
-    return { ok: false, message: 'That freeze ends today. The card works again tonight.' };
-  }
-
   const booked = { startsOn: freeze.startsOn as PlainDate, endsOn: freeze.endsOn as PlainDate };
+  const removable = decideFreezeRemoval(booked, ctx.today);
+  if (!removable.ok) return { ok: false, message: freezeRemovalRefusalText(removable) };
+
   // Days already frozen stay frozen: they were not billed and they stay on the
   // binding period. Only a freeze that has not started goes entirely.
   const kept = freezeAfterRemoval(booked, ctx.today);

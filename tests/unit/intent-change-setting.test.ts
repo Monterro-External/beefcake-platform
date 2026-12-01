@@ -82,6 +82,7 @@ describe('the questions when a role may not do every intent', () => {
       'Register a new member',
       'Find a member',
       "Show a member's subscription",
+      'End a freeze',
     ]);
   });
 
