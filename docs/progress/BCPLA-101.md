@@ -23,7 +23,7 @@ Delete this file before the PR is merged.
 | 109 | Signposts and Something else | 102, 108 | in progress |
 | 110 | Ask in two steps | 108 | in progress |
 | 115 | Weekly scheduled live measurement | 102 | merged |
-| 116 | "Wrong?" | 106 | in progress |
+| 116 | "Wrong?" | 106 | merged |
 | 111 | Calibration, held-out phrases | 102, 104 | todo |
 | 112 | View map: one Open link | 109, 110 | todo |
 | 114 | Candidate model version | 103 | in progress |
@@ -46,9 +46,12 @@ AS-1..AS-12: not yet written.
 - 106 merged. Decision for 116: "Wrong?" writes the event intent.dismissed and the single outcome score `reported` on the trace (one outcome per trace; never dismissed then reported).
 - 115 merged. Workflow `.github/workflows/intent-measurement.yml`; secrets Per must add: TYPESAFE_API_KEY, GRUNDEN_API_KEY, LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, LANGFUSE_BASE_URL (a Langfuse reachable from GitHub). Drop = at least one regression in a language.
 - 103 merged. Test commit 9873ab8 corrected in 9b310d3 before code (the harness asked a scripted engine that reports no tokens). Existing test tests/unit/intents.test.ts now expects the fake's `tokens: 50`, as the ticket requires. Disclose both.
+- 116 merged. Wrong? on unconfirmed intent cards closes all cards of that answer; one `reported` score. View-link Wrong? is 112's (score the trace directly, no event).
 - Fake measurement: `npm run intent:measure -- --fake` (no keys).
 
 ## Open questions
+
+- 116: Wrong? closes every intent card of the answer, not only the one pressed (the score is per ask). OK?
 
 - 103: model prices are placeholders (0.20 / 0.30 USD per million tokens, marked *). Real prices for jev-1.14.0 and deepseek-v4.1-flash-1017? Separate input/output rates?
 
