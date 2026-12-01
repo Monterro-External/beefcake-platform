@@ -110,6 +110,49 @@ export function failureBreakdown(scope: TenantScope, runId: string): FailureBrea
     .all();
 }
 
+export interface PartialRunFootprint {
+  readonly charges: number;
+  readonly receipts: number;
+}
+
+/** What discarding a half-finished run would delete. The payment run's dry run reports it. */
+/** The charges of a run, and the receipts of those charges: what a partial run owns. */
+function partialRunRows(scope: TenantScope, runId: string) {
+  const ofRun = and(eq(charges.tenantId, scope.tenantId), eq(charges.paymentRunId, runId));
+  const ofRunCharges = and(
+    eq(receipts.tenantId, scope.tenantId),
+    inArray(receipts.chargeId, scope.db.select({ id: charges.id }).from(charges).where(ofRun)),
+  );
+  return { ofRun, ofRunCharges };
+}
+
+/** What `discardPartialRun()` would delete, for a dry run. */
+export function partialRunFootprint(scope: TenantScope, runId: string): PartialRunFootprint {
+  const { ofRun, ofRunCharges } = partialRunRows(scope, runId);
+  const chargeCount = scope.db.select({ n: count() }).from(charges).where(ofRun).get();
+  const receiptCount = scope.db.select({ n: count() }).from(receipts).where(ofRunCharges).get();
+  return { charges: chargeCount?.n ?? 0, receipts: receiptCount?.n ?? 0 };
+}
+
+/**
+ * Deletes a run left `running` with everything it owns, in one transaction, and
+ * returns what was deleted. Shares its rows with `partialRunFootprint()`.
+ * Receipts go first because they reference the charges.
+ */
+export function discardPartialRun(scope: TenantScope, runId: string): PartialRunFootprint {
+  const { ofRun, ofRunCharges } = partialRunRows(scope, runId);
+  return scope.db.transaction(() => {
+    const footprint = partialRunFootprint(scope, runId);
+    scope.db.delete(receipts).where(ofRunCharges).run();
+    scope.db.delete(charges).where(ofRun).run();
+    scope.db
+      .delete(paymentRuns)
+      .where(and(eq(paymentRuns.tenantId, scope.tenantId), eq(paymentRuns.id, runId)))
+      .run();
+    return footprint;
+  });
+}
+
 export interface RunSummary {
   readonly tenantId: string;
   readonly period: string;

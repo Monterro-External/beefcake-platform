@@ -50,6 +50,37 @@ export interface CancellationPlan {
   readonly daysOfAccessLeft: number;
 }
 
+/**
+ * The last day of membership once notice has been given: the later of the end
+ * of the notice period and the end of the binding period, rounded up to the end
+ * of the billing period where the tenant bills that way. Worked out again
+ * whenever the binding period moves after notice.
+ */
+export function endsOnFor(
+  noticeEndsOn: PlainDate,
+  bindingUntil: PlainDate | null,
+  billToEndOfPeriod: boolean,
+): PlainDate {
+  const rawEnd = maxPlainDate(noticeEndsOn, bindingUntil ?? noticeEndsOn);
+  return billToEndOfPeriod ? lastDayOfMonth(rawEnd) : rawEnd;
+}
+
+/**
+ * `ends_on` is stored, so every move of the binding period after notice has to
+ * move it too. The new last day of membership, or `null` when there is nothing
+ * to move: no notice has been given, or the membership has already ended.
+ */
+export function endsOnAfterBindingMoved(
+  subscription: { readonly noticeEndsOn: PlainDate | null; readonly endsOn: PlainDate | null },
+  bindingUntil: PlainDate | null,
+  today: PlainDate,
+  billToEndOfPeriod: boolean,
+): PlainDate | null {
+  if (subscription.noticeEndsOn === null) return null;
+  if (subscription.endsOn !== null && subscription.endsOn < today) return null;
+  return endsOnFor(subscription.noticeEndsOn, bindingUntil, billToEndOfPeriod);
+}
+
 export function planCancellation(input: CancellationInput): CancellationPlan {
   const { requestedOn, bindingUntil, rules } = input;
   if (rules.noticePeriodDays < 0) {
@@ -59,8 +90,7 @@ export function planCancellation(input: CancellationInput): CancellationPlan {
   const noticeEndsOn = addDays(requestedOn, rules.noticePeriodDays);
   const bindingEnd = bindingUntil ?? noticeEndsOn;
   const driver: CancellationDriver = bindingEnd > noticeEndsOn ? 'binding' : 'notice';
-  const rawEnd = maxPlainDate(noticeEndsOn, bindingEnd);
-  const endsOn = rules.billToEndOfPeriod ? lastDayOfMonth(rawEnd) : rawEnd;
+  const endsOn = endsOnFor(noticeEndsOn, bindingUntil, rules.billToEndOfPeriod);
 
   return {
     requestedOn,

@@ -120,6 +120,38 @@ export function cleanMember(tenantId: string): { memberId: string; subscriptionI
   });
 }
 
+/**
+ * Like `cleanMember`, but inside a binding period, so a test can watch a freeze
+ * move `binding_until` out and back.
+ */
+export function boundMember(tenantId: string): {
+  memberId: string;
+  subscriptionId: string;
+  name: string;
+  bindingUntil: string;
+} {
+  return withDb((db) => {
+    const row = db
+      .prepare(
+        `select m.id as memberId, s.id as subscriptionId, m.name, s.binding_until as bindingUntil
+           from members m join subscriptions s on s.member_id = m.id
+          where m.tenant_id = ?
+            and m.status = 'active'
+            and s.status = 'active'
+            and s.cancelled_on is null
+            and s.binding_until > (select today from seed_meta)
+            and m.card_id is not null
+            and s.id not in (select subscription_id from freezes)
+          order by m.id limit 1`,
+      )
+      .get(tenantId) as
+      | { memberId: string; subscriptionId: string; name: string; bindingUntil: string }
+      | undefined;
+    if (row === undefined) throw new Error(`No bound, never-frozen member at ${tenantId}`);
+    return row;
+  });
+}
+
 export interface ClassRef {
   readonly classId: string;
   readonly name: string;

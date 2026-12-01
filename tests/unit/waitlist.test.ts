@@ -3,6 +3,7 @@ import {
   type BookingSnapshot,
   type ClassSnapshot,
   bookedCount,
+  cancelReasonFor,
   fillRate,
   freeSpots,
   noShowRate,
@@ -105,6 +106,18 @@ describe('renumbering', () => {
       { bookingId: 'b3', position: 2 },
       { bookingId: 'b4', position: 3 },
     ]);
+  });
+});
+
+describe('who cancelled a booking', () => {
+  it('a member cancelling in the member app is recorded as the member', () => {
+    expect(cancelReasonFor('member')).toBe('member');
+  });
+
+  it('staff cancelling on a member\'s behalf is recorded as front desk', () => {
+    expect(cancelReasonFor('front_desk')).toBe('front_desk');
+    expect(cancelReasonFor('site_manager')).toBe('front_desk');
+    expect(cancelReasonFor('owner')).toBe('front_desk');
   });
 });
 

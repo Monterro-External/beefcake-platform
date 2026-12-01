@@ -21,9 +21,11 @@ import type { AdminScope, Scope, TenantScope } from './scope';
 export type EventAction =
   | 'member.created'
   | 'member.blocked'
+  | 'member.unblocked'
   | 'subscription.created'
   | 'subscription.plan_changed'
   | 'subscription.frozen'
+  | 'subscription.freeze_removed'
   | 'subscription.cancelled'
   | 'subscription.cancellation_withdrawn'
   | 'booking.created'
