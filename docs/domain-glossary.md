@@ -399,7 +399,16 @@ taken from a costly mistake in real use.
 measurement and wrong in others.
 
 **Outcome** is what staff did with an intent card: *confirmed* untouched,
-*corrected* (confirmed after changing a field by hand) or *dismissed*.
+*corrected* (confirmed after changing a field by hand), *dismissed*, or
+*reported* (staff pressed Wrong? on it).
+
+**Missed ask** is an on-topic ask that opened no intent card and no view link,
+after which the same staff user opened a tenant page by hand within 10 seconds.
+It is the one sign in real use of an intent card that should have opened.
+
+**Candidate version** is a model version measured beside the pinned one, to see
+whether switching would be better, faster or cheaper. The intent box never uses
+a candidate version; switching is a pull request that pins it.
 
 **Held-out phrases** are the part of the phrase set, about a third of each
 language and phrase kind, that no description or cut-off is tuned on. Their score
