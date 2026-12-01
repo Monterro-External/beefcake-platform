@@ -15,7 +15,15 @@ import type { TenantScope } from '@/db/repositories/scope';
 import * as subscriptionsRepo from '@/db/repositories/subscriptions';
 import { type PlainDate, isPlainDate } from '@/domain/dates';
 import { freezeConsequence, freezeRefusalText, previewFreeze } from '@/domain/freezes';
-import { type CardAnswer, type ConfirmArguments, type IntentId, MAX_ANSWER_ROWS, listAnswer } from '@/domain/intents';
+import {
+  type CardAnswer,
+  type CardComparison,
+  type ConfirmArguments,
+  type IntentId,
+  MAX_ANSWER_ROWS,
+  listAnswer,
+} from '@/domain/intents';
+import { previewSettingChange, settingChangeConsequence, settingChangeRefusalText } from '@/domain/setting-change';
 import { effectiveStatus } from '@/domain/subscriptions';
 import type { TenantSettings } from '@/domain/tenant-settings';
 import { type Locale, amount, date as formatDate, humanise, integer } from '@/lib/format';
@@ -28,11 +36,18 @@ export interface PreviewContext {
   readonly locale: Locale;
   /** The typed words that point at members (`MemberLookup.search`). Empty when none does. */
   readonly search: string;
+  readonly tenantName: string;
 }
 
 /** A do or change intent previews what Confirm will do; a know intent answers. */
 export type IntentPreview =
-  | { readonly ok: true; readonly consequence: string; readonly confirm: ConfirmArguments }
+  | {
+      readonly ok: true;
+      readonly consequence: string;
+      readonly confirm: ConfirmArguments;
+      /** A change intent's old value and new one. */
+      readonly comparison?: CardComparison;
+    }
   | { readonly ok: true; readonly answer: CardAnswer }
   | { readonly ok: false; readonly refusal: string };
 
@@ -157,8 +172,26 @@ function answerShowSubscription(context: PreviewContext, values: Readonly<Record
   };
 }
 
+function previewChangeSetting(context: PreviewContext, values: Readonly<Record<string, string>>): IntentPreview {
+  const { scope, settings, locale, tenantName } = context;
+  const preview = previewSettingChange(
+    { key: values.setting ?? '', value: Number(values.value) },
+    // The existing member count, as the Members list counts its Active filter.
+    { settings, activeMembers: membersRepo.countMembers(scope, { status: 'active' }), tenantName },
+  );
+  if (!preview.ok) return { ok: false, refusal: settingChangeRefusalText(preview) };
+
+  return {
+    ok: true,
+    consequence: settingChangeConsequence(preview, (count) => integer(count, locale)),
+    comparison: { label: preview.label, from: preview.fromLabel, to: preview.toLabel },
+    confirm: { key: preview.key, value: preview.to },
+  };
+}
+
 export const INTENT_PREVIEWS: Readonly<Record<IntentId, PreviewFunction>> = {
   'freeze-subscription': previewFreezeSubscription,
   'find-member': answerFindMember,
   'show-subscription': answerShowSubscription,
+  'change-setting': previewChangeSetting,
 };

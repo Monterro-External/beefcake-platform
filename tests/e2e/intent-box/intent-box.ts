@@ -13,6 +13,8 @@ import { type Persona, personaFor, seededToday, signIn, withDb } from '../helper
  * fixture puts everything back when the test ends, pass or fail:
  *
  *  - `flag(tenantName, on)`: the tenant's `intent_box` flag, restored afterwards;
+ *  - `setting(tenantName, key, value)`: one tenant setting, restored afterwards
+ *    together with the `settings.changed` events the test caused for that key;
  *  - `member({ name, ... })`: a member by that name with an active subscription
  *    and exactly the freezes asked for, replaced if a run left one behind and
  *    removed afterwards with whatever the test did to them;
@@ -80,6 +82,53 @@ function writeFlag(tenantId: string, value: string | null): void {
        on conflict (tenant_id, key) do update set value = excluded.value, updated_at = excluded.updated_at`,
     ).run(tenantId, FLAG_KEY, value, `${seededToday()}T06:00:00.000Z`);
   });
+}
+
+// ---------------------------------------------------------------------------
+// A tenant setting
+// ---------------------------------------------------------------------------
+
+/** The stored value of one tenant setting, or null when the tenant has no row and runs on the default. */
+export function settingOf(tenantName: string, key: string): string | null {
+  const tenantId = tenantIdOf(tenantName);
+  return withDb((db) => {
+    const row = db.prepare('select value from tenant_settings where tenant_id = ? and key = ?').get(tenantId, key) as
+      | { value: string }
+      | undefined;
+    return row?.value ?? null;
+  });
+}
+
+function writeSetting(tenantId: string, key: string, value: string | null): void {
+  withWritableDb((db) => {
+    if (value === null) {
+      db.prepare('delete from tenant_settings where tenant_id = ? and key = ?').run(tenantId, key);
+      return;
+    }
+    db.prepare(
+      `insert into tenant_settings (tenant_id, key, value, updated_at) values (?, ?, ?, ?)
+       on conflict (tenant_id, key) do update set value = excluded.value, updated_at = excluded.updated_at`,
+    ).run(tenantId, key, value, `${seededToday()}T06:00:00.000Z`);
+  });
+}
+
+function settingEventIds(tenantId: string, key: string): string[] {
+  return withDb((db) =>
+    (
+      db
+        .prepare("select id from events where tenant_id = ? and action = 'settings.changed' and subject_id = ?")
+        .all(tenantId, key) as { id: string }[]
+    ).map((row) => row.id),
+  );
+}
+
+/** How many members of the tenant are active, as the Members list counts its Active filter. */
+export function activeMembersOf(tenantName: string): number {
+  const tenantId = tenantIdOf(tenantName);
+  return withDb(
+    (db) =>
+      (db.prepare("select count(*) as n from members where tenant_id = ? and status = 'active'").get(tenantId) as { n: number }).n,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -272,6 +321,8 @@ export function onTopic(text: string): FakeScript {
 
 export interface IntentBoxArrangements {
   flag(tenantName: string, on: boolean): void;
+  /** Set one tenant setting. What it was, and the events of a change the test makes, are put back afterwards. */
+  setting(tenantName: string, key: string, value: string): void;
   member(options: ArrangedMemberOptions): ArrangedMember;
   fake(script: FakeScript): Promise<void>;
 }
@@ -279,6 +330,7 @@ export interface IntentBoxArrangements {
 export const test = base.extend<{ intentBox: IntentBoxArrangements }>({
   intentBox: async ({ context }, provide) => {
     const flags = new Map<string, string | null>();
+    const settings: { tenantId: string; key: string; value: string | null; events: string[] }[] = [];
     const members: string[] = [];
     try {
       await provide({
@@ -286,6 +338,13 @@ export const test = base.extend<{ intentBox: IntentBoxArrangements }>({
           const tenantId = tenantIdOf(tenantName);
           if (!flags.has(tenantId)) flags.set(tenantId, readFlag(tenantId));
           writeFlag(tenantId, on ? 'true' : 'false');
+        },
+        setting(tenantName, key, value) {
+          const tenantId = tenantIdOf(tenantName);
+          if (!settings.some((s) => s.tenantId === tenantId && s.key === key)) {
+            settings.push({ tenantId, key, value: settingOf(tenantName, key), events: settingEventIds(tenantId, key) });
+          }
+          writeSetting(tenantId, key, value);
         },
         member(options) {
           const member = arrangeMember(options);
@@ -297,6 +356,13 @@ export const test = base.extend<{ intentBox: IntentBoxArrangements }>({
     } finally {
       removeMembers(members);
       for (const [tenantId, value] of flags) writeFlag(tenantId, value);
+      for (const { tenantId, key, value, events } of settings) {
+        writeSetting(tenantId, key, value);
+        const added = settingEventIds(tenantId, key).filter((id) => !events.includes(id));
+        withWritableDb((db) => {
+          for (const id of added) db.prepare('delete from events where id = ?').run(id);
+        });
+      }
     }
   },
 });

@@ -7,6 +7,7 @@
  * rules again, and its result is what the intent card shows.
  */
 
+import { setNumericSetting } from '@/app/actions/settings';
 import { type ActionResult, freezeSubscription } from '@/app/actions/subscriptions';
 import type { ConfirmArguments, ConfirmedIntentId } from '@/domain/intents';
 
@@ -16,4 +17,5 @@ export type ConfirmFunction = (args: ConfirmArguments) => Promise<ActionResult>;
 export const INTENT_CONFIRMS: Readonly<Record<ConfirmedIntentId, ConfirmFunction>> = {
   'freeze-subscription': (args) =>
     freezeSubscription(String(args.subscriptionId), String(args.startsOn), Number(args.months), String(args.reason)),
+  'change-setting': (args) => setNumericSetting(String(args.key), String(args.value)),
 };

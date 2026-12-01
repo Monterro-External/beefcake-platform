@@ -14,6 +14,7 @@
  */
 
 import { type PlainDate, isPlainDate } from './dates';
+import { NUMERIC_SETTINGS } from './setting-change';
 
 export const INTENT_AREAS = [
   'Overview',
@@ -96,7 +97,14 @@ export interface NumberField extends FieldBase {
   readonly mentioned: string;
   readonly min: number;
   readonly max: number;
-  readonly unit: { readonly one: string; readonly other: string };
+  /** Shown after the value. Left out when the unit depends on another field. */
+  readonly unit?: { readonly one: string; readonly other: string };
+  /**
+   * Read from the text as typed instead of being picked from min to max by the
+   * decision model: for a range too wide to list, or one that depends on
+   * another field. The model is only asked whether the text gives the number.
+   */
+  readonly asTyped?: boolean;
 }
 
 /** A calendar day. Not asked of the model: it starts at its default and staff change it. */
@@ -164,6 +172,42 @@ const FREEZE_SUBSCRIPTION = {
   ],
 } as const satisfies IntentDescription;
 
+const CHANGE_SETTING = {
+  id: 'change-setting',
+  name: 'Change a setting',
+  area: 'Settings',
+  kind: 'change',
+  // Worded without "freeze": the task here is the limit, not freezing somebody.
+  when: 'The owner wants to change one of the gym’s numeric settings: the notice period in days, the number of payment retry attempts, the days between retries, the access grace in hours, the longest single period a subscription may be frozen in months, or the frozen months allowed per year.',
+  roles: ['owner'],
+  fields: [
+    {
+      id: 'setting',
+      label: 'Setting',
+      kind: 'choice',
+      required: true,
+      mentioned: 'Does the text name the setting to change?',
+      options: NUMERIC_SETTINGS.map((setting) => ({
+        value: setting.key,
+        label: setting.label,
+        criteria: setting.criteria,
+      })),
+    },
+    {
+      id: 'value',
+      label: 'New value',
+      kind: 'number',
+      required: true,
+      mentioned:
+        'Does the text give the new value as a number, for example a number of days, hours, months or attempts?',
+      // Wider than any setting's own range: the preview refuses outside that, in the Settings page's words.
+      min: 0,
+      max: 9999,
+      asTyped: true,
+    },
+  ],
+} as const satisfies IntentDescription;
+
 /**
  * Find a member has no field: what it searches for is the part of the typed
  * text that points at members (`MemberLookup.search`), and its answer is the
@@ -206,6 +250,7 @@ const SHOW_SUBSCRIPTION = {
  */
 export const INTENTS = [
   FREEZE_SUBSCRIPTION,
+  CHANGE_SETTING,
   FIND_MEMBER,
   SHOW_SUBSCRIPTION,
 ] as const satisfies readonly IntentDescription[];
@@ -375,7 +420,20 @@ export function memberOptionLabels(candidates: readonly MemberCandidate[]): Map<
 }
 
 function numberLabel(field: NumberField, value: number): string {
+  if (field.unit === undefined) return String(value);
   return `${value} ${value === 1 ? field.unit.one : field.unit.other}`;
+}
+
+/**
+ * The whole numbers in the text exactly as typed, in order: "notice period 60
+ * days" gives 60. A number inside a word, a date or a decimal is not one.
+ */
+export function numbersTyped(text: string): number[] {
+  return text
+    .split(/\s+/)
+    .map((word) => word.replace(/[.,;:!?]+$/, ''))
+    .filter((word) => /^\d{1,9}$/.test(word))
+    .map(Number);
 }
 
 /** The options a field is asked with: label to criteria. Empty when there is nothing to pick from. */
@@ -389,6 +447,7 @@ function questionOptions(field: IntentField, candidates: readonly MemberCandidat
       return Object.fromEntries(field.options.map((option) => [option.label, option.criteria]));
     case 'number': {
       const options: Record<string, string> = {};
+      if (field.asTyped === true) return options;
       for (let value = field.min; value <= field.max; value += 1) {
         options[numberLabel(field, value)] = `The text says ${numberLabel(field, value)}.`;
       }
@@ -403,22 +462,32 @@ function questionOptions(field: IntentField, candidates: readonly MemberCandidat
  * Every question for one pause in typing, in one request: which intent, the
  * separate on-topic check, and per field of each intent one choice and one
  * "did the text mention it".
+ *
+ * `catalogue` is every intent the model chooses among, which may be more than
+ * the `intents` an intent card can be built for: a task the role may not do
+ * must be recognised as that task, or the model is left to pick the nearest
+ * one the role may do and staff get a wrong intent card instead of none.
  */
 export function buildQuestions(
   intents: readonly IntentDescription[],
   candidates: readonly MemberCandidate[],
+  catalogue: readonly IntentDescription[] = intents,
 ): DecisionQuestions {
   const questions: Record<string, DecisionQuestion> = {
     [INTENT_QUESTION]: {
       type: 'choice',
       instructions: 'Which task is the text asking for?',
-      options: Object.fromEntries(intents.map((intent) => [intent.name, intent.when])),
+      options: Object.fromEntries(catalogue.map((intent) => [intent.name, intent.when])),
     },
     [ON_TOPIC_QUESTION]: { type: 'yes_no', instructions: ON_TOPIC_INSTRUCTIONS },
   };
   for (const intent of intents) {
     for (const field of intent.fields) {
       if (field.kind === 'date') continue;
+      if (field.kind === 'number' && field.asTyped === true) {
+        questions[mentionedQuestion(intent.id, field.id)] = { type: 'yes_no', instructions: field.mentioned };
+        continue;
+      }
       const options = questionOptions(field, candidates);
       if (Object.keys(options).length === 0) continue;
       questions[fieldQuestion(intent.id, field.id)] = {
@@ -565,6 +634,13 @@ export function listAnswer(summary: string, rows: readonly AnswerRow[], links: r
   return { kind: 'list', summary, rows: rows.slice(0, MAX_ANSWER_ROWS), links };
 }
 
+/** What a change intent would change: one value, as it is and as it would be. */
+export interface CardComparison {
+  readonly label: string;
+  readonly from: string;
+  readonly to: string;
+}
+
 /** The arguments the intent's server action is called with on Confirm. */
 export type ConfirmArguments = Readonly<Record<string, string | number | boolean>>;
 
@@ -578,6 +654,8 @@ export interface IntentCard {
   readonly fields: readonly CardField[];
   /** What Confirm will do, once every required field is filled. */
   readonly consequence: string | null;
+  /** The old value and the new one, for a change that has both. Drawn the same for every intent. */
+  readonly comparison: CardComparison | null;
   /** Why the task cannot be done. An intent card with a refusal offers no Confirm. */
   readonly refusal: string | null;
   readonly confirm: ConfirmArguments | null;
@@ -592,6 +670,8 @@ export type AskAnswer =
 
 export interface FieldContext {
   readonly today: PlainDate;
+  /** The typed text, for a field read from it as typed. */
+  readonly text?: string;
   /** The members the lookup offered for this text, at most `MAX_MEMBER_CANDIDATES`. */
   readonly candidates: readonly MemberCandidate[];
   /** How many members matched when that was too many to offer, else null. */
@@ -619,6 +699,7 @@ function readableOptions(field: IntentField, context: FieldContext): Map<string,
       );
     case 'number': {
       const options = new Map<string, CardOption>();
+      if (field.asTyped === true) return options;
       for (let value = field.min; value <= field.max; value += 1) {
         options.set(numberLabel(field, value), { value: String(value), label: String(value), detail: null });
       }
@@ -652,7 +733,7 @@ function pinnedOption(field: IntentField, raw: string | undefined, context: Fiel
 }
 
 function fieldUnit(field: IntentField, value: string | null): string | null {
-  if (field.kind !== 'number') return null;
+  if (field.kind !== 'number' || field.unit === undefined) return null;
   return value === '1' ? field.unit.one : field.unit.other;
 }
 
@@ -706,6 +787,18 @@ export function buildField(
 
   if (field.kind === 'member' && context.tooManyMembers !== null) {
     return open('skeleton', [], `${context.tooManyMembers} members match, type more of the name`);
+  }
+
+  if (field.kind === 'number' && field.asTyped === true) {
+    // The value is ours to read; the model only says whether the text gives one.
+    const mentioned = yesProbability(answers, mentionedQuestion(intentId, field.id));
+    const typed = numbersTyped(context.text ?? '')
+      .filter((value) => value >= field.min && value <= field.max)
+      .map((value): CardOption => ({ value: String(value), label: String(value), detail: null }));
+    const [only, ...others] = typed;
+    if (mentioned < INTENT_THRESHOLDS.mentioned || only === undefined) return open('skeleton', [], null);
+    if (others.length > 0) return open('candidates', typed.slice(0, MAX_FIELD_CANDIDATES), null);
+    return mentioned >= INTENT_THRESHOLDS.filled ? settled(only, false) : open('suggested', [only], null);
   }
 
   const readable = readableOptions(field, context);
