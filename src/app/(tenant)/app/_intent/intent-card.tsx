@@ -28,6 +28,7 @@ export function IntentCardView({
   edits,
   result,
   settled,
+  waiting,
   onEdit,
   onResult,
   onLeave,
@@ -39,6 +40,11 @@ export function IntentCardView({
   result: ConfirmResult | null;
   /** Confirmed and done: the intent card shows its result and takes no more input. */
   settled: boolean;
+  /**
+   * The text or a field changed and the answer for it is not in yet: the card
+   * still holds the values it replaces, so Confirm waits for it.
+   */
+  waiting: boolean;
   /** A value set on a field, and how: by hand in its control, by Accept or by a chip. */
   onEdit: (fieldId: string, value: string, by: FieldSetBy) => void;
   onResult: (result: ConfirmResult) => void;
@@ -143,7 +149,7 @@ export function IntentCardView({
 
         {card.kind !== 'know' && card.refusal === null && !settled && (
           <div className="mt-3">
-            <Button variant="primary" disabled={card.confirm === null || pending} onClick={confirm}>
+            <Button variant="primary" disabled={card.confirm === null || pending || waiting} onClick={confirm}>
               Confirm
             </Button>
           </div>

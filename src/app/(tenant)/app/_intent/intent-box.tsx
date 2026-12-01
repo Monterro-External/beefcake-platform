@@ -423,6 +423,7 @@ export function IntentBox({
                           edits={edits[card.intentId] ?? {}}
                           result={results[card.intentId] ?? null}
                           settled={settled[card.intentId] !== undefined}
+                          waiting={busy}
                           onEdit={(fieldId, value, by) => onEdit(card.intentId, fieldId, value, by)}
                           onResult={(result) => onResult(card, index, result)}
                           // A link in an answer opens another page: the box empties, so no card lies over it.

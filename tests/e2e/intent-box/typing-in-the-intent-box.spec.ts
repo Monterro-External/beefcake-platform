@@ -50,6 +50,31 @@ test.describe('Typing in the intent box', { tag: ['@intent-box'] }, () => {
     expect(asked).toHaveLength(2);
   });
 
+  test('Confirm waits for the answer to a field just edited, never confirming the value it replaced', { tag: '@edge' }, async ({
+    page,
+    context,
+    intentBox: arrange,
+  }) => {
+    arrange.flag('Puls Träning', true);
+    arrange.member({ name: 'Sara Lind' });
+    await openAs(page, context, 'front_desk', 'Puls Träning');
+    const card = intentCard(page, 'Freeze a subscription');
+    const confirm = card.getByRole('button', { name: 'Confirm', exact: true });
+
+    await typeInIntentBox(page, 'freeze sara lind 2 months injury');
+    await expect(card.getByLabel('Length')).toHaveValue('2');
+    await expect(confirm).toBeEnabled();
+
+    // The answer for the edit takes a while: until it is in, the card still holds the 2 months.
+    await arrange.fake({ slowMs: 2_000 });
+    await card.getByLabel('Length').fill('3');
+    await expect(card.getByLabel('Length')).toHaveValue('3');
+    await expect(confirm).toBeDisabled();
+    await expectAnswered(page);
+    await expect(card.getByText(/frozen from .* to /)).toBeVisible();
+    await expect(confirm).toBeEnabled();
+  });
+
   test('an ask with no answer after 10 seconds is given up, and the box says so', { tag: '@error' }, async ({
     page,
     context,
