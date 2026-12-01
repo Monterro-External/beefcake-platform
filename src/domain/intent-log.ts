@@ -259,7 +259,7 @@ export function isPastRetention(at: string, now: Date): boolean {
 // ---------------------------------------------------------------------------
 
 /** What staff did with an intent card (glossary: Outcome). */
-export type IntentOutcome = 'confirmed' | 'corrected' | 'dismissed';
+export type IntentOutcome = 'confirmed' | 'corrected' | 'dismissed' | 'reported';
 
 /** The name of the score that carries an intent card's outcome. */
 export const OUTCOME_SCORE = 'outcome';
@@ -287,9 +287,9 @@ export function outcomeScore(traceId: string, outcome: IntentOutcome): TraceScor
   return traceScore(traceId, OUTCOME_SCORE, outcome);
 }
 
-/** The outcome a usage event records: Confirm after a field corrected by hand is corrected. */
+/** The outcome a usage event records: Confirm after a field corrected by hand is corrected; Wrong? is reported. */
 export function outcomeOf(event: UsageEvent): IntentOutcome {
-  if (event.event === 'dismissed') return 'dismissed';
+  if (event.event === 'dismissed') return event.reported === true ? 'reported' : 'dismissed';
   return event.fieldsCorrected > 0 ? 'corrected' : 'confirmed';
 }
 
