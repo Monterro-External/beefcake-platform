@@ -23,6 +23,9 @@ import { type Persona, personaFor, seededToday, signIn, withDb } from '../helper
  *    acknowledged by all tenant staff (the automatic `noticeAcknowledged`
  *    fixture, undone afterwards), so the box asks at once; only a scenario
  *    about the notice calls this;
+ *  - `onlyArrangedNamed(word, tenantName?)`: sets the seeded members whose name
+ *    the word matches aside, so the arranged ones are the only matches, and
+ *    brings them back afterwards;
  *  - `fake(script)`: scripts the deterministic fake intent engine for this
  *    browser context: an answer for one exact text, a model unavailable or slow.
  *    It is a cookie the ask route reads outside production
@@ -335,6 +338,53 @@ export function freezesOf(subscriptionId: string): { startsOn: string; endsOn: s
 }
 
 // ---------------------------------------------------------------------------
+// Namesakes
+// ---------------------------------------------------------------------------
+
+/**
+ * Written in front of a name part to set a seeded member aside. The lookup
+ * matches a typed word against the start of each part of a name, so
+ * "e2eibxAnna Holmberg" is no longer found by "anna". The marker is the whole
+ * record of what was changed: taking it out of every name restores them, also
+ * after a run that was killed before it could tidy up.
+ */
+const ASIDE = `${PREFIX}x`;
+
+/** The members of a tenant, former ones left out, with a name part starting with this word. */
+export function membersNamed(tenantName: string, word: string): { id: string; name: string }[] {
+  const tenantId = tenantIdOf(tenantName);
+  const start = word.toLowerCase();
+  return withDb(
+    (db) =>
+      db.prepare("select id, name from members where tenant_id = ? and status <> 'former'").all(tenantId) as {
+        id: string;
+        name: string;
+      }[],
+  ).filter((member) => member.name.toLowerCase().split(/[\s-]+/).some((part) => part.startsWith(start)));
+}
+
+/**
+ * Make the arranged members the only ones a word finds: the Gherkin says "Anna
+ * Berg and Anna Holm are members" and expects those two to choose from, while
+ * the seed has seven more Annas at Puls Träning, which is too many to offer.
+ */
+export function setNamesakesAside(tenantName: string, word: string): void {
+  const seeded = membersNamed(tenantName, word).filter((member) => !member.id.includes(`_${PREFIX}_`));
+  const starts = new RegExp(`(^|[\\s-])(?=${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'giu');
+  withWritableDb((db) => {
+    const rename = db.prepare('update members set name = ? where id = ?');
+    for (const member of seeded) rename.run(member.name.replace(starts, `$1${ASIDE}`), member.id);
+  });
+}
+
+/** Bring back every member a run set aside. Safe, and cheap, when there are none. */
+export function restoreNamesakes(): void {
+  withWritableDb((db) => {
+    db.prepare('update members set name = replace(name, ?, ?) where instr(name, ?) > 0').run(ASIDE, '', ASIDE);
+  });
+}
+
+// ---------------------------------------------------------------------------
 // The fake intent engine
 // ---------------------------------------------------------------------------
 
@@ -380,6 +430,8 @@ export interface IntentBoxArrangements {
    * used the intent box: they have not acknowledged the first-use notice.
    */
   neverUsed(role: string, tenantName: string): Persona;
+  /** Only the arranged members match this word from now on. Defaults to Puls Träning. */
+  onlyArrangedNamed(word: string, tenantName?: string): void;
   fake(script: FakeScript): Promise<void>;
 }
 
@@ -405,6 +457,8 @@ export const test = base.extend<{ intentBox: IntentBoxArrangements; noticeAcknow
     const flags = new Map<string, string | null>();
     const settings: { tenantId: string; key: string; value: string | null; events: string[] }[] = [];
     const members: string[] = [];
+    // A run that was killed may have left members set aside: put them back first.
+    restoreNamesakes();
     try {
       await provide({
         flag(tenantName, on) {
@@ -429,9 +483,13 @@ export const test = base.extend<{ intentBox: IntentBoxArrangements; noticeAcknow
           unacknowledgeNotice([persona.userId]);
           return persona;
         },
+        onlyArrangedNamed(word, tenantName = 'Puls Träning') {
+          setNamesakesAside(tenantName, word);
+        },
         fake: (script) => scriptFake(context, script),
       });
     } finally {
+      restoreNamesakes();
       removeMembers(members);
       for (const [tenantId, value] of flags) {
         writeFlag(tenantId, value);
@@ -483,6 +541,20 @@ export function intentCards(page: Page): Locator {
 /** The intent card for one intent, by the intent's name. */
 export function intentCard(page: Page, name: string): Locator {
   return page.getByRole('group', { name, exact: true });
+}
+
+/** The chips a card offers to choose from, in order: the values that compete for a field. */
+export function chipsOf(card: Locator): Locator {
+  return card.locator('button[aria-pressed]');
+}
+
+/** Type more after what is already in the intent box, and wait for the answer to all of it. */
+export async function typeAfterInIntentBox(page: Page, more: string): Promise<void> {
+  const box = intentBox(page);
+  await box.focus();
+  await box.evaluate((input: HTMLInputElement) => input.setSelectionRange(input.value.length, input.value.length));
+  await box.pressSequentially(more);
+  await expectAnswered(page);
 }
 
 /** The tenant nav's items, in order. */
