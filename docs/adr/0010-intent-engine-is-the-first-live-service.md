@@ -62,6 +62,12 @@ fast typist would wait behind answers to text that is already gone.
   consequences and know answers are not sent at all. The trace's `userId` is
   the tenant id, so one tenant's traces can be deleted in one call. The staff
   user id, the intent, the field states and the model versions are metadata.
+- Each answer carries its ask's trace id to the browser, and the usage event
+  brings it back. The server then adds a categorical score `outcome`
+  (confirmed, corrected or dismissed) to that trace, after the response and
+  with a failed write dropped, as for the trace itself. The score's id is the
+  trace id and the score name, so a repeated beacon writes once. The events in
+  `events` are unchanged; the trace id is not stored there (BCPLA-106).
 - The trace log is an interface (`TraceLog`) with an in-memory fake as the
   default. Langfuse is used whenever `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY`
   and `LANGFUSE_SECRET_KEY` are all set, with the fake engine as well as the

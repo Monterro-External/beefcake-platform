@@ -7,14 +7,18 @@
  * numbers within bounds, and its intent must be one the asking role may do.
  * Whose event it is (tenant, actor, role) comes from the scope alone.
  *
- * The route handler next door calls this with the session's scope and role. It
- * is the seam the unit tests use.
+ * With the ask's trace id in the body, a recorded event also answers the score
+ * that puts the intent card's outcome on that trace (`outcomeScore()`). The
+ * event's payload is the same either way. The route handler next door calls
+ * this with the session's scope and role, and sends the score after the
+ * response. It is the seam the unit tests use.
  */
 
 import { z } from 'zod';
 import * as observabilityRepo from '@/db/repositories/observability';
 import type { TenantScope } from '@/db/repositories/scope';
 import * as tenantsRepo from '@/db/repositories/tenants';
+import { TRACE_ID, type TraceScore, outcomeOf, outcomeScore } from '@/domain/intent-log';
 import { MAX_USAGE_COUNT, MAX_USAGE_MS } from '@/domain/intent-usage';
 import { intentsFor } from '@/domain/intents';
 import type { Role } from '@/lib/session';
@@ -23,9 +27,19 @@ const ms = z.number().int().min(0).max(MAX_USAGE_MS);
 const count = z.number().int().min(0).max(MAX_USAGE_COUNT);
 const intentId = z.string().min(1).max(100);
 
+/** The ask's trace id, for the outcome score. One in any other shape is ignored, never a reason to lose the event. */
+const traceId = z.string().regex(TRACE_ID).optional().catch(undefined);
+
 const usageSchema = z.discriminatedUnion('event', [
-  z.object({ event: z.literal('confirmed'), intentId, msToConfirm: ms, pauses: count, fieldsCorrected: count }),
-  z.object({ event: z.literal('dismissed'), intentId, msShown: ms }),
+  z.object({
+    event: z.literal('confirmed'),
+    intentId,
+    msToConfirm: ms,
+    pauses: count,
+    fieldsCorrected: count,
+    traceId,
+  }),
+  z.object({ event: z.literal('dismissed'), intentId, msShown: ms, traceId }),
 ]);
 
 export interface UsageInput {
@@ -37,7 +51,7 @@ export interface UsageInput {
 }
 
 export type UsageOutcome =
-  | { readonly ok: true }
+  | { readonly ok: true; readonly score?: TraceScore }
   | { readonly ok: false; readonly reason: 'malformed' | 'not_for_role' | 'off' };
 
 export function recordUsage(scope: TenantScope, input: UsageInput): UsageOutcome {
@@ -71,5 +85,6 @@ export function recordUsage(scope: TenantScope, input: UsageInput): UsageOutcome
       at: input.at,
     });
   }
-  return { ok: true };
+  // The outcome on the ask's trace: the route sends it after the response (BCPLA-106).
+  return usage.traceId === undefined ? { ok: true } : { ok: true, score: outcomeScore(usage.traceId, outcomeOf(usage)) };
 }

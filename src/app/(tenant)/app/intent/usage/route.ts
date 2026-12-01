@@ -10,12 +10,18 @@
  * Whose event it is comes from the session alone; the body is checked in
  * `recordUsage()`. Confirming an intent card is still the page's own server
  * action, which records its own event as before.
+ *
+ * When the event names its ask's trace, the intent card's outcome is added to
+ * that trace as a Langfuse score after the response (`sendScore()`). With
+ * Langfuse off it goes to the in-memory fake; a failed write is dropped.
  */
 
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
+import { createIntegrations } from '@/integrations';
 import { clock } from '@/lib/clock';
 import { isCrossSite } from '@/lib/same-origin';
 import { can, getSession, tenantScopeFor } from '@/lib/session';
+import { sendScore } from '../../_intent/log';
 import { recordUsage } from '../../_intent/usage';
 
 export const dynamic = 'force-dynamic';
@@ -38,7 +44,15 @@ export async function POST(request: Request): Promise<NextResponse> {
     at: clock().now.toISOString(),
   });
 
-  if (outcome.ok) return new NextResponse(null, { status: 204, headers: NO_STORE });
+  if (outcome.ok) {
+    // The intent card's outcome on its ask's trace, after the response; a failed write is dropped (BCPLA-106).
+    const score = outcome.score;
+    if (score !== undefined) {
+      const { traceLog } = createIntegrations({ salt: 'beefcake' });
+      after(() => sendScore(traceLog, score));
+    }
+    return new NextResponse(null, { status: 204, headers: NO_STORE });
+  }
   if (outcome.reason === 'malformed') {
     return NextResponse.json(
       {
