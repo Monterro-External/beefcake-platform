@@ -494,3 +494,41 @@ export async function navItems(page: Page): Promise<string[]> {
 export function freezesTable(page: Page): Locator {
   return page.locator('section').filter({ has: page.getByRole('heading', { name: 'Freezes', exact: true }) });
 }
+
+// ---------------------------------------------------------------------------
+// Narrow screens (BCPLA-96)
+// ---------------------------------------------------------------------------
+
+/** One place per intent card below the box, in rank order: the card, or its title row while it is closed. */
+export function cardSlots(page: Page): Locator {
+  return page.getByRole('region', { name: 'Intent cards' }).locator('> div');
+}
+
+/** The closed intent cards of a desk tablet: a title row each, which opens the card on tap. */
+export function titleRows(page: Page): Locator {
+  return page.getByRole('region', { name: 'Intent cards' }).getByRole('button', { expanded: false });
+}
+
+/** Every intent card, open or closed, is as wide as the row of cards and lies below the one before it. */
+export async function expectStackedInOneColumn(page: Page): Promise<void> {
+  const region = await page.getByRole('region', { name: 'Intent cards' }).boundingBox();
+  if (region === null) throw new Error('No intent cards on screen');
+  const slots = cardSlots(page);
+  let bottom = region.y;
+  for (let index = 0; index < (await slots.count()); index++) {
+    const box = await slots.nth(index).boundingBox();
+    if (box === null) throw new Error(`Intent card ${index + 1} is not on screen`);
+    expect(Math.round(box.x)).toBe(Math.round(region.x));
+    expect(Math.round(box.width)).toBe(Math.round(region.width));
+    expect(box.y).toBeGreaterThanOrEqual(bottom);
+    bottom = box.y + box.height;
+  }
+}
+
+/** The height in px of every control staff can touch in the intent cards that are open. */
+export async function touchTargetHeights(page: Page): Promise<number[]> {
+  const controls = page.getByRole('region', { name: 'Intent cards' }).locator('button:visible, input:visible, select:visible');
+  const heights: number[] = [];
+  for (const control of await controls.all()) heights.push((await control.boundingBox())?.height ?? 0);
+  return heights;
+}
