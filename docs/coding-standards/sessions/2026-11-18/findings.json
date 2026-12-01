@@ -1,0 +1,196 @@
+{
+  "session": "2026-11-18",
+  "mode": "re-run, report only",
+  "commit": "553df63",
+  "previous_session": "2026-10-25",
+  "previous_commit": "831d102",
+  "decided_by": null,
+  "report": "report.html",
+  "scanned": "40 files changed between 831d102 and 553df63; the only code change is BCPLA-36 (dunning search and filters)",
+  "rule_health": {
+    "example_paths_checked": 28,
+    "example_paths_missing": 0,
+    "rules_with_empty_scope": 0
+  },
+  "movement": [
+    { "id": "data-access-report-queries", "ref": "C1", "before": { "A": 4, "B": 19 }, "after": { "A": 5, "B": 18 }, "note": "Open dunning moved from src/export/reports.ts to src/db/repositories/payments.ts in a3212c3, after ADR-0009. See data-access-joined-list-queries." },
+    { "id": "data-value-lists", "ref": "C8", "before": { "A": 14, "B": 8 }, "after": { "A": 14, "B": 8, "repository": 1 }, "note": "DUNNING_STATUSES is declared in a repository, a third place. See drift-value-list-declared-in-a-repository." },
+    { "id": "imports-repositories", "ref": "C11", "before": { "A": 47, "B": 0 }, "after": { "A": 51, "B": 0 }, "note": "Four new namespace imports. Both unused barrels still exist." },
+    { "id": "unit-test-db-setup", "ref": "C13", "before": { "A": 2, "B": 3 }, "after": { "A": 2, "B": 4, "external database": 1 }, "note": "The losing variant grew by one (tests/unit/open-dunning.test.ts:30). The rule allows it until createTestDb() takes a seed." },
+    { "id": "e2e-test-data", "ref": "C14", "before": { "A": 2, "B": 1, "C": 3 }, "after": { "A": 3, "B": 1, "C": 3 }, "note": "Read-only rows found in the seed, as the rule allows." },
+    { "id": "e2e-file-generations", "ref": "C15", "before": { "A": 18, "B": 13, "C": 6 }, "after": { "A": 31, "B": 13, "C": 6 }, "note": "13 new acceptance files, all on the template." },
+    { "id": "e2e-form-locators", "ref": "C16", "before": { "A": 3, "B": 1 }, "after": { "A": 3, "B": 1, "role and name": 1 }, "note": "See drift-e2e-search-field-located-by-role." },
+    { "id": "unit-test-titles", "ref": "C17", "before": { "A": 380, "B": 57 }, "after": { "A": 403, "B": 57 }, "note": "All 23 new titles are predicates." },
+    { "id": "actions-expected-failure", "ref": "C2", "note": "No change. No server action was added or edited." },
+    { "id": "actions-permission-check", "ref": "C3", "note": "No change. A new key dunning.read is read with can() in two pages." },
+    { "id": "scope-staff-narrowing", "ref": "C4", "note": "No change: 1 impersonate, 7 fresh tenantScope." },
+    { "id": "time-now-source", "ref": "C5", "note": "No change." }
+  ],
+  "resolved": [
+    { "id": "drift-repositories-are-reached-via-index-ts-agents-md", "status": "resolved", "evidence": "AGENTS.md:34 now shows the namespace import" },
+    { "id": "drift-a-report-query-filters-every-joined-table-on-the", "status": "partly resolved", "evidence": "6 one-sided joins became 5: src/export/reports.ts:74, 103, 225, 350, 387. The open-dunning join left the file and its replacement filters both tables (src/db/repositories/payments.ts:255)." },
+    { "id": "drift-never-query-a-tenant-scoped-table-outside-src-db", "status": "docs aligned, code unchanged", "evidence": "docs/agents/rules.md:22 names the reports.ts exception; the builder calls in jobs, pages, actions and lib are untouched" },
+    { "id": "consistent-string-literal-unions-for-domain-enums-no-enum-k", "status": "now tool-enforced", "evidence": "eslint.config.mjs:18 NO_ENUM" },
+    { "id": "consistent-failures-are-logged-with-recorderror-to-the-erro", "status": "now tool-enforced", "evidence": "eslint.config.mjs:54 no-console" }
+  ],
+  "still_open": {
+    "drift_items_from_2026-10-25": 28,
+    "note": "Their files did not change. Spot-checked: 7 fresh tenantScope calls in admin code, slice(0, 10) at reports.ts:188 and :243, the single-currency sum at payments/page.tsx:117.",
+    "cleanup_not_done": ["src/db/repositories/index.ts and src/domain/index.ts still exist with 0 importers", "payments.revenueByPeriod duplicate still in src/db/repositories/payments.ts"]
+  },
+  "findings": [
+    {
+      "id": "data-access-joined-list-queries",
+      "report_ref": "N1",
+      "bucket": "competing",
+      "title": "Where a list that joins two entities lives",
+      "variants": [
+        { "name": "A", "summary": "src/export/reports.ts", "count": 9, "examples": ["src/export/reports.ts:212", "src/export/reports.ts:338", "src/export/reports.ts:63"], "newest_commit": "2026-10-25" },
+        { "name": "B", "summary": "The entity's repository, rows through guard()", "count": 10, "examples": ["src/db/repositories/payments.ts:317", "src/db/repositories/classes.ts:172", "src/db/repositories/members.ts:129"], "newest_commit": "2026-10-25" }
+      ],
+      "recency": "B is newer: a3212c3 moved open dunning out of reports.ts after ADR-0009 was accepted.",
+      "recommendation": "Both, with a sharper rule: rows of one entity with joined columns for display or search belong in that entity's repository, with the counts of the same list beside it; aggregates and results shaped from several entities belong in reports.ts.",
+      "outcome": null,
+      "decided_by": null,
+      "rule_ref": null
+    },
+    {
+      "id": "pages-list-filter-from-address",
+      "report_ref": "N2",
+      "bucket": "competing",
+      "title": "How a list page reads its filters from the address",
+      "variants": [
+        { "name": "A", "summary": "Inline in the page; a client component merges useSearchParams", "count": 3, "examples": ["src/app/(tenant)/app/members/page.tsx:63", "src/app/(tenant)/app/classes/page.tsx:54", "src/app/(tenant)/app/access/page.tsx:53"], "newest_commit": "before 2026-10-25" },
+        { "name": "B", "summary": "A filter module reads the address, the repository returns the filter it applied, links are built from that", "count": 2, "examples": ["src/app/(tenant)/app/_dunning/filter.ts:33", "src/db/repositories/payments.ts:301", "src/app/(tenant)/app/payments/page.tsx:93"], "newest_commit": "2026-10-25" }
+      ],
+      "recency": "B is newer (BCPLA-36).",
+      "recommendation": "Both, with a rule: B for a list with more than one filter or one shared by two pages; A for a page with a single parameter.",
+      "outcome": null,
+      "decided_by": null,
+      "rule_ref": null
+    },
+    {
+      "id": "e2e-table-and-card-locators",
+      "report_ref": "N3",
+      "bucket": "competing",
+      "title": "How an e2e test finds a card and reads a table cell",
+      "variants": [
+        { "name": "A", "summary": "Role and text locators only", "count": 110, "examples": ["tests/e2e/first-time-visitor/", "tests/e2e/calendar-file/", "tests/e2e/dunning-search-filters/dunning-search-filters.ts:75"] },
+        { "name": "B", "summary": "Structural CSS or xpath (section, tbody, td:first-child)", "count": 19, "examples": ["tests/e2e/dunning-search-filters/dunning-search-filters.ts:23", "tests/e2e/dunning-search-filters/dunning-search-filters.ts:29", "tests/e2e/member-registration/"] },
+        { "name": "C", "summary": "data-* attribute on the row", "count": 1, "examples": ["tests/e2e/calendar-file/"] }
+      ],
+      "recency": "B is newest: 15 of its 19 uses arrived with dunning-search-filters.",
+      "recommendation": "A is the standard, with B allowed only inside a feature's helper module where no role reaches the element.",
+      "outcome": null,
+      "decided_by": null,
+      "rule_ref": null
+    },
+    {
+      "id": "app-shared-route-code-location",
+      "report_ref": "N4",
+      "bucket": "competing",
+      "title": "Where code shared by two routes lives",
+      "variants": [
+        { "name": "A", "summary": "A file beside the page that uses it", "count": 13, "examples": ["src/app/(tenant)/app/members/filters.tsx", "src/app/(tenant)/app/members/new/form.tsx", "src/app/(tenant)/app/payments/run-button.tsx"] },
+        { "name": "B", "summary": "A private _name/ folder under the routes' common parent", "count": 1, "examples": ["src/app/(tenant)/app/_dunning/filter.ts", "src/app/(tenant)/app/_dunning/filters.tsx", "src/app/(tenant)/app/_dunning/search.tsx"] }
+      ],
+      "recency": "B is new (BCPLA-36) and is the first code two routes share.",
+      "recommendation": "Both, with a rule: beside the page when one route uses it; _name/ under the nearest common parent when two do.",
+      "outcome": null,
+      "decided_by": null,
+      "rule_ref": null
+    },
+    {
+      "id": "term-report-for-a-repository-query",
+      "bucket": "terminology",
+      "title": "report",
+      "variants": [
+        { "summary": "ADR-0009: a report is a cross-entity query in src/export/reports.ts. The open-dunning query is called a report in 10 places but lives in a repository.", "examples": ["tests/unit/open-dunning.test.ts:88", "src/app/(tenant)/app/_dunning/filter.ts:5", "docs/adr/0009-report-queries-in-export.md:20"] }
+      ],
+      "outcome": null,
+      "decided_by": null,
+      "rule_ref": null
+    },
+    {
+      "id": "term-filter-field-names",
+      "bucket": "terminology",
+      "title": "Filter field names: q/search, site/siteId, reason/failureCode",
+      "variants": [
+        { "summary": "MemberFilter says search and siteId; DunningFilter says q and site. The address says q and site on both. The chip group and filter say reason; the column, the row and the glossary say failure code.", "examples": ["src/db/repositories/members.ts:5", "src/db/repositories/payments.ts:196", "src/app/(tenant)/app/_dunning/filters.tsx:106"] }
+      ],
+      "outcome": null,
+      "decided_by": null,
+      "rule_ref": null
+    },
+    {
+      "id": "consistent-case-insensitive-search-folds-with-fold-case",
+      "bucket": "consistent",
+      "title": "Case-insensitive matching folds with fold_case(), never SQLite lower()",
+      "variants": [{ "count": "3 / 0", "examples": ["src/db/repositories/members.ts:41", "src/db/client.ts:45"] }],
+      "outcome": null,
+      "decided_by": null,
+      "rule_ref": null
+    },
+    {
+      "id": "consistent-screens-import-query-types-by-name-from-the-repository",
+      "bucket": "consistent",
+      "title": "A screen imports the types of a query with import type from the repository that declares them",
+      "variants": [{ "count": "3 / 0", "examples": ["src/app/(tenant)/app/_dunning/filter.ts:10", "src/app/(tenant)/app/_dunning/filters.tsx:14", "src/app/(tenant)/app/_dunning/search.tsx:13"] }],
+      "outcome": null,
+      "decided_by": null,
+      "rule_ref": null
+    },
+    {
+      "id": "absence-no-performance-check-in-ci",
+      "bucket": "absence",
+      "title": "No performance check runs in CI.",
+      "variants": [{ "summary": "The one performance test is skipped unless BEEFCAKE_PERF_DB is set. CI builds a full-scale database (ci.yml:63) but never points the test at it.", "examples": ["tests/unit/open-dunning-perf.test.ts:30", ".github/workflows/ci.yml:45", ".github/workflows/ci.yml:63"] }],
+      "outcome": null,
+      "decided_by": null,
+      "rule_ref": null
+    },
+    {
+      "id": "drift-abandoned-and-given-up-on-the-same-card",
+      "bucket": "drift",
+      "title": "Say abandoned, never \"given up\" (glossary:175)",
+      "severity": "med",
+      "where": "The new chips say Abandoned (src/app/(tenant)/app/_dunning/filters.tsx:33) while the badge on each row below still says Given up (src/lib/format.ts:126), as does the tile hint at payments/page.tsx:158. specs/dunning-search-filters.md:31 notes it.",
+      "effect": "Two words for one status on the same card",
+      "outcome": "drift"
+    },
+    {
+      "id": "drift-value-list-declared-in-a-repository",
+      "bucket": "drift",
+      "title": "Declare each value list once, in src/domain (CODING_STANDARDS.md, Domain)",
+      "severity": "low",
+      "where": "DUNNING_STATUSES at src/db/repositories/payments.ts:189",
+      "effect": "A third home for value lists, after the schema and the domain",
+      "outcome": "drift"
+    },
+    {
+      "id": "drift-named-import-from-a-repository-in-a-test",
+      "bucket": "drift",
+      "title": "Import a repository as import * as xRepo (CODING_STANDARDS.md, Repositories)",
+      "severity": "low",
+      "where": "tests/unit/open-dunning-perf.test.ts:24 imports openDunning by name",
+      "effect": "Cosmetic",
+      "outcome": "drift"
+    },
+    {
+      "id": "drift-e2e-search-field-located-by-role",
+      "bucket": "drift",
+      "title": "Locate form fields with getByLabel (CODING_STANDARDS.md, E2E tests)",
+      "severity": "low",
+      "where": "tests/e2e/dunning-search-filters/dunning-search-filters.ts:75 uses getByRole('searchbox', { name }); the field has an aria-label and no visible label",
+      "effect": "The rule does not say what to do for a field without a visible label",
+      "outcome": "drift"
+    },
+    { "id": "discarded-searchparams-typed-as-a-promise", "bucket": "discarded", "title": "searchParams typed as a Promise and awaited: Next.js 15 requires it." },
+    { "id": "discarded-enum-ban-and-no-console", "bucket": "discarded", "title": "No enum, no console in src: now eslint rules (NO_ENUM, no-console)." },
+    { "id": "discarded-scroll-false-on-filter-links", "bucket": "discarded", "title": "scroll={false} on filter links and router.push: one feature, cosmetic." },
+    { "id": "discarded-repository-imports-a-repository", "bucket": "discarded", "title": "payments.ts imports memberSearchCondition from members.ts: the Queries rule already asks for this reuse." }
+  ],
+  "open_questions": [
+    "Formatter: adopt Prettier or keep .editorconfig only? Carried from 2026-10-25, still parked."
+  ]
+}

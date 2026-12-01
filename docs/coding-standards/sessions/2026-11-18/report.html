@@ -1,0 +1,307 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Beefcake Conventions Re-scan</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column; a ledger of what moved first, then one card per open decision. */
+:root {
+  --bg: #f6f7f5; --surface: #ffffff; --ink: #1b2420; --muted: #5d6a64; --line: #d9dfdb;
+  --accent: #0f6b52; --accent-soft: #e2f1eb; --a: #2f6fb3; --b: #b3622f; --c: #7a5ab0;
+  --good: #1f7a45; --warn: #9a6a00; --bad: #b03a32; --code: #eef1ee;
+  --display: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif;
+  --body: Inter, 'Segoe UI', system-ui, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121715; --surface: #1a211e; --ink: #e6ece8; --muted: #9aa8a1; --line: #2e3833;
+  --accent: #5fc9a6; --accent-soft: #1d332b; --a: #7fb2e6; --b: #e39a6b; --c: #b79ae0;
+  --good: #6fcf8f; --warn: #e0b24a; --bad: #ef8079; --code: #222a27; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #121715; --surface: #1a211e; --ink: #e6ece8; --muted: #9aa8a1; --line: #2e3833;
+  --accent: #5fc9a6; --accent-soft: #1d332b; --a: #7fb2e6; --b: #e39a6b; --c: #b79ae0;
+  --good: #6fcf8f; --warn: #e0b24a; --bad: #ef8079; --code: #222a27; color-scheme: dark }
+body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--body); margin: 0;
+  padding-block: 28px 56px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+main { max-width: 920px; margin: 0 auto; display: flex; flex-direction: column; gap: 36px; }
+section { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; line-height: 1.2; }
+h1 { font-size: 30px; } h2 { font-size: 21px; } h3 { font-size: 17px; }
+p { margin: 0; max-width: 68ch; }
+.lede { color: var(--muted); }
+.eyebrow { font: 500 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
+code, .path { font: 12.5px var(--mono); background: var(--code); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+.path { display: inline-block; margin: 2px 4px 2px 0; }
+pre.code { font: 12.5px/1.5 var(--mono); background: var(--code); padding: 10px 12px; border-radius: 6px; margin: 0; overflow-x: auto; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.tile b { display: block; font: 600 24px var(--display); font-variant-numeric: tabular-nums; }
+.tile span { color: var(--muted); font-size: 13px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 500 12px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+td.n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pill { display: inline-block; font: 500 12px var(--mono); padding: 1px 8px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
+.good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); } .muted { color: var(--muted); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.variants { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.variant { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.variant h4 { margin: 0; font: 600 14px var(--body); }
+.va { color: var(--a); } .vb { color: var(--b); } .vc { color: var(--c); }
+.bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--line); }
+.bar i { display: block; } .bar .ia { background: var(--a); } .bar .ib { background: var(--b); } .bar .ic { background: var(--c); }
+.meta { color: var(--muted); font-size: 13px; }
+.reco { background: var(--accent-soft); border-radius: 8px; padding: 10px 12px; }
+.reco b, .decision b { font: 500 12px var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--accent); display: block; }
+.decision { border: 1px dashed var(--line); border-radius: 8px; padding: 10px 12px; color: var(--muted); }
+pre.mermaid { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 0; overflow-x: auto; text-align: center; }
+details { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
+summary { cursor: pointer; font-weight: 500; }
+summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; max-width: 72ch; }
+</style>
+
+<main>
+<header>
+  <section>
+    <div class="eyebrow">Conventions re-scan · report only · 18 Nov 2026</div>
+    <h1>One feature landed since the last scan. It follows the rules, and it raises four questions.</h1>
+    <p class="lede">Scanned <code>beefcake-platform</code> at <code>553df63</code> against the session of 25 Oct 2026 (<code>831d102</code>). 40 files changed. The only code change is BCPLA-36, search and filters in "In dunning now". No rule changes until each question below has an answer.</p>
+    <div class="tiles">
+      <div class="tile"><b>4</b><span>competing patterns</span></div>
+      <div class="tile"><b>2</b><span>terminology</span></div>
+      <div class="tile"><b>2</b><span>consistent, to confirm</span></div>
+      <div class="tile"><b>1</b><span>absence</span></div>
+      <div class="tile"><b>4</b><span>new drift</span></div>
+      <div class="tile"><b>4</b><span>discarded</span></div>
+    </div>
+  </section>
+</header>
+
+<section id="changed">
+  <h2>Changed since last run</h2>
+  <p>The rules file is healthy: all 28 example paths in <code>CODING_STANDARDS.md</code> exist, and no rule has a scope that matches no files.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Decided pattern</th><th>25 Oct</th><th>Now</th><th>Reading</th></tr></thead>
+    <tbody>
+      <tr><td>C1 Report queries: repository / <code>reports.ts</code></td><td class="n">4 / 19</td><td class="n">5 / 18</td><td><span class="pill warn">moved against the rule</span> Open dunning left <code>reports.ts</code> for the payments repository in <code>a3212c3</code>, after ADR-0009. See N1.</td></tr>
+      <tr><td>C8 Value lists: schema / domain</td><td class="n">14 / 8</td><td class="n">14 / 8 +1</td><td><span class="pill warn">third home</span> <code>DUNNING_STATUSES</code> is declared in a repository.</td></tr>
+      <tr><td>C11 Repository imports: namespace / barrel</td><td class="n">47 / 0</td><td class="n">51 / 0</td><td><span class="pill good">holding</span> Both unused barrels still exist.</td></tr>
+      <tr><td>C13 Unit test database: <code>createTestDb()</code> / by hand</td><td class="n">2 / 3</td><td class="n">2 / 4</td><td><span class="pill warn">losing variant grew</span> Allowed until <code>createTestDb()</code> takes a seed. <span class="path">tests/unit/open-dunning.test.ts:30</span></td></tr>
+      <tr><td>C14 E2E data: seed rows / fixture / through the UI</td><td class="n">2 / 1 / 3</td><td class="n">3 / 1 / 3</td><td><span class="pill good">within the rule</span> Read-only checks on seed rows.</td></tr>
+      <tr><td>C15 E2E files: acceptance / planner / root</td><td class="n">18 / 13 / 6</td><td class="n">31 / 13 / 6</td><td><span class="pill good">winning variant grew</span> 13 new files, all on the template, Spec tag on the test.</td></tr>
+      <tr><td>C17 Unit test titles: predicate / standalone</td><td class="n">380 / 57</td><td class="n">403 / 57</td><td><span class="pill good">winning variant grew</span> All 23 new titles are predicates.</td></tr>
+      <tr><td>C2, C3, C4, C5 (actions, permissions, staff scope, clock)</td><td class="n">—</td><td class="n">no change</td><td class="muted">No server action or admin code was touched.</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Drift from 25 Oct</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Item</th><th>Status</th><th>Evidence</th></tr></thead>
+    <tbody>
+      <tr><td>AGENTS.md said repositories are reached via <code>index.ts</code></td><td><span class="pill good">resolved</span></td><td><span class="path">AGENTS.md:34</span></td></tr>
+      <tr><td>Report joins filter one side only</td><td><span class="pill warn">6 → 5</span></td><td><span class="path">src/export/reports.ts:74</span><span class="path">:103</span><span class="path">:225</span><span class="path">:350</span><span class="path">:387</span> remain. The new open-dunning query filters both tables: <span class="path">src/db/repositories/payments.ts:255</span></td></tr>
+      <tr><td>Raw queries outside repositories</td><td><span class="pill warn">docs aligned</span></td><td><span class="path">docs/agents/rules.md:22</span> names the <code>reports.ts</code> exception. Jobs, pages, actions and lib are unchanged.</td></tr>
+      <tr><td>No <code>enum</code>; no <code>console</code> in <code>src</code></td><td><span class="pill good">now lint rules</span></td><td><span class="path">eslint.config.mjs:18</span><span class="path">:54</span></td></tr>
+      <tr><td>The other 28 drift items</td><td><span class="pill bad">still open</span></td><td>Their files did not change. Spot-checked: 7 actorless <code>tenantScope</code> calls in admin code, <span class="path">src/export/reports.ts:188</span>, <span class="path">src/app/(tenant)/app/payments/page.tsx:117</span>.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="architecture">
+  <h2>The code as it is today</h2>
+  <p>Orange edges are where two patterns compete. The dashed edge is new: one repository now imports from another.</p>
+  <pre class="mermaid">
+flowchart TD
+  P["Pages and route handlers<br/>src/app"] --> A["Server actions<br/>src/app/actions"]
+  P -->|"lists and reads"| R["Repositories<br/>src/db/repositories"]
+  P -->|"reports"| X["Report queries<br/>src/export/reports.ts"]
+  A --> D["Domain<br/>src/domain"]
+  A --> R
+  J["Jobs<br/>src/jobs"] --> D
+  J --> R
+  J --> I["Integrations and fakes<br/>src/integrations"]
+  R -.->|"payments → members, tenants"| R
+  R --> S[("SQLite<br/>src/db/schema.ts")]
+  X --> S
+  linkStyle 1,2 stroke:#b3622f,stroke-width:3px
+  </pre>
+</section>
+
+<section id="competing">
+  <h2>Competing patterns</h2>
+  <p class="lede">Ordered by how much future code each one steers.</p>
+
+  <article class="card" id="n1">
+    <div class="eyebrow">N1 · reopens the boundary of C1 and ADR-0009</div>
+    <h3>Where a list that joins two entities lives</h3>
+    <div class="variants">
+      <div class="variant"><h4 class="va">A · <code>src/export/reports.ts</code> · 9 queries</h4>
+<pre class="code">// reports.ts:212
+export function churnWithPaymentLag(
+  scope: TenantScope, window: ReportWindow,
+): ChurnDetailRow[] { … }</pre>
+        <div><span class="path">src/export/reports.ts:212</span><span class="path">src/export/reports.ts:338</span><span class="path">src/export/reports.ts:63</span></div></div>
+      <div class="variant"><h4 class="vb">B · the entity's repository · 10 functions with a join</h4>
+<pre class="code">// payments.ts:317
+export function listOpenDunning(scope, query = {}) {
+  const open = openDunningCharges(scope, filter);
+  return guard(scope, 'charges', … ) as DunningRow[];
+}</pre>
+        <div><span class="path">src/db/repositories/payments.ts:317</span><span class="path">src/db/repositories/classes.ts:172</span><span class="path">src/db/repositories/members.ts:129</span></div></div>
+    </div>
+    <div class="bar" role="img" aria-label="47 percent reports.ts, 53 percent repositories"><i class="ia" style="width:47%"></i><i class="ib" style="width:53%"></i></div>
+    <p class="meta">Recency: B. Commit <code>a3212c3</code> moved open dunning, with its totals and chip counts, out of <code>reports.ts</code> on the day ADR-0009 was accepted. Its message says the list reads charges and members, "so they belong behind the repository boundary".</p>
+    <p><b>Why it matters for agents.</b> ADR-0009 sends a "cross-entity report query" to <code>reports.ts</code> and "a list of charges" to the repository. Open dunning is both, and it carries aggregate counts. The next filtered list will be put wherever the agent reads first.</p>
+    <div class="reco"><b>Recommendation</b>Both, with a sharper rule: rows of one entity with joined columns for display or search go in that entity's repository, with the counts of the same list beside them. Aggregates and results shaped from several entities go in <code>reports.ts</code>.</div>
+    <div class="decision"><b>Decision</b>Open.</div>
+  </article>
+
+  <article class="card" id="n2">
+    <div class="eyebrow">N2</div>
+    <h3>How a list page reads its filters from the address</h3>
+    <div class="variants">
+      <div class="variant"><h4 class="va">A · inline in the page · 3 pages</h4>
+<pre class="code">// members/page.tsx:64
+const search = params.q ?? '';
+const siteId = params.site === '' ? undefined : params.site;
+const status = params.status === 'active' || … ? params.status : undefined;</pre>
+        <div><span class="path">src/app/(tenant)/app/members/page.tsx:63</span><span class="path">src/app/(tenant)/app/classes/page.tsx:54</span><span class="path">src/app/(tenant)/app/access/page.tsx:53</span></div></div>
+      <div class="variant"><h4 class="vb">B · filter module, repository returns the applied filter · 2 pages</h4>
+<pre class="code">// _dunning/filter.ts:33, payments.ts:301
+const requested = readDunningFilter(await searchParams);
+const open = paymentsRepo.openDunning(scope, requested);
+dunningHref('/app', open.filter, { status });</pre>
+        <div><span class="path">src/app/(tenant)/app/_dunning/filter.ts:33</span><span class="path">src/db/repositories/payments.ts:301</span><span class="path">src/app/(tenant)/app/payments/page.tsx:93</span></div></div>
+    </div>
+    <div class="bar" role="img" aria-label="60 percent inline, 40 percent filter module"><i class="ia" style="width:60%"></i><i class="ib" style="width:40%"></i></div>
+    <p class="meta">Recency: B (BCPLA-36). A's client component rebuilds the address from <code>useSearchParams</code>; B builds every link on the server from the filter the query applied. B handles a repeated parameter and checks that a site belongs to the tenant; the members page does neither.</p>
+    <p><b>Why it matters for agents.</b> A third filtered list will copy one of these. Copying A onto a multi-filter list repeats the parsing in each page and lets an unknown site id through to the query.</p>
+    <div class="reco"><b>Recommendation</b>Both, with a rule: B for a list with more than one filter or one shared by two pages; A for a page with a single parameter.</div>
+    <div class="decision"><b>Decision</b>Open.</div>
+  </article>
+
+  <article class="card" id="n3">
+    <div class="eyebrow">N3</div>
+    <h3>How an e2e test finds a card and reads a table cell</h3>
+    <div class="variants">
+      <div class="variant"><h4 class="va">A · role and text · 110 uses</h4>
+<pre class="code">dunningCard(page)
+  .getByRole('searchbox', { name: 'Search members in dunning' })</pre>
+        <div><span class="path">tests/e2e/first-time-visitor/</span><span class="path">tests/e2e/calendar-file/</span></div></div>
+      <div class="variant"><h4 class="vb">B · structural CSS or xpath · 19 uses</h4>
+<pre class="code">page.locator('section').filter({ has: heading })
+rows.locator('td:first-child').allTextContents()</pre>
+        <div><span class="path">tests/e2e/dunning-search-filters/dunning-search-filters.ts:23</span><span class="path">:29</span><span class="path">tests/e2e/member-registration/</span></div></div>
+      <div class="variant"><h4 class="vc">C · <code>data-*</code> on the row · 1 use</h4>
+        <div><span class="path">tests/e2e/calendar-file/</span></div></div>
+    </div>
+    <div class="bar" role="img" aria-label="85 percent role, 14 percent structural, 1 percent data attribute"><i class="ia" style="width:85%"></i><i class="ib" style="width:14%"></i><i class="ic" style="width:1%"></i></div>
+    <p class="meta">Recency: B. 15 of its 19 uses arrived with <code>dunning-search-filters</code>. The current rule covers form fields and table rows, not cards or cells.</p>
+    <p><b>Why it matters for agents.</b> <code>td:first-child</code> passes until a column is added in front of it, then fails for a reason unrelated to the scenario.</p>
+    <div class="reco"><b>Recommendation</b>A is the standard. B only inside a feature's helper module, where no role reaches the element.</div>
+    <div class="decision"><b>Decision</b>Open.</div>
+  </article>
+
+  <article class="card" id="n4">
+    <div class="eyebrow">N4</div>
+    <h3>Where code shared by two routes lives</h3>
+    <div class="variants">
+      <div class="variant"><h4 class="va">A · a file beside its page · 13 files</h4>
+        <div><span class="path">src/app/(tenant)/app/members/filters.tsx</span><span class="path">src/app/(tenant)/app/members/new/form.tsx</span><span class="path">src/app/(tenant)/app/payments/run-button.tsx</span></div></div>
+      <div class="variant"><h4 class="vb">B · a private <code>_name/</code> folder · 1 folder, 3 files</h4>
+        <div><span class="path">src/app/(tenant)/app/_dunning/filter.ts</span><span class="path">filters.tsx</span><span class="path">search.tsx</span></div></div>
+    </div>
+    <div class="bar" role="img" aria-label="13 files beside a page, 3 files in a private folder"><i class="ia" style="width:81%"></i><i class="ib" style="width:19%"></i></div>
+    <p class="meta">Recency: B. It is the first code that two routes (<code>/app</code> and <code>/app/payments</code>) share.</p>
+    <p><b>Why it matters for agents.</b> Without a rule the next shared piece lands in <code>src/components</code>, <code>src/lib</code> or a second page's folder.</p>
+    <div class="reco"><b>Recommendation</b>Both, with a rule: beside the page when one route uses it; <code>_name/</code> under the nearest common parent when two do.</div>
+    <div class="decision"><b>Decision</b>Open.</div>
+  </article>
+</section>
+
+<section id="terminology">
+  <h2>Terminology</h2>
+  <pre class="mermaid">
+flowchart LR
+  t1["report (open-dunning report)"] --> c1(["Cross-entity query in reports.ts"])
+  t1 --> c2(["A list query in a repository"])
+  q["q"] --> s(["The member search term"])
+  se["search"] --> s
+  si["site"] --> h(["The member's home site"])
+  sid["siteId"] --> h
+  re["reason"] --> f(["Failure code"])
+  fc["failureCode"] --> f
+  </pre>
+  <div class="scroll"><table>
+    <thead><tr><th>Term</th><th>What was found</th><th>Evidence</th></tr></thead>
+    <tbody>
+      <tr><td>report</td><td>One word, two things. ADR-0009 defines a report as a query in <code>reports.ts</code>. The open-dunning query is called a report in 10 places and lives in a repository.</td><td><span class="path">tests/unit/open-dunning.test.ts:88</span><span class="path">src/app/(tenant)/app/_dunning/filter.ts:5</span></td></tr>
+      <tr><td>q / search, site / siteId, reason / failureCode</td><td>Two names each. The address says <code>q</code> and <code>site</code> on both lists; <code>MemberFilter</code> says <code>search</code> and <code>siteId</code>, <code>DunningFilter</code> says <code>q</code> and <code>site</code>. The chips say Reason; the column and the glossary say failure code.</td><td><span class="path">src/db/repositories/members.ts:5</span><span class="path">src/db/repositories/payments.ts:196</span><span class="path">src/app/(tenant)/app/_dunning/filters.tsx:106</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="consistent">
+  <h2>Consistent conventions to confirm</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Convention</th><th>Scope</th><th>Count</th><th>Example</th><th>Confirm</th></tr></thead>
+    <tbody>
+      <tr><td>Case-insensitive matching folds with <code>fold_case()</code>, never SQLite's ASCII-only <code>lower()</code></td><td><code>src/db/repositories</code></td><td class="n">3 / 0</td><td><span class="path">src/db/repositories/members.ts:41</span></td><td class="muted">open</td></tr>
+      <tr><td>A screen imports a query's types with <code>import type { … }</code> from the repository that declares them</td><td><code>src/app</code></td><td class="n">3 / 0</td><td><span class="path">src/app/(tenant)/app/_dunning/filters.tsx:14</span></td><td class="muted">open</td></tr>
+    </tbody>
+  </table></div>
+  <p class="meta">Both come from one feature. Three examples meets the threshold, but they share one author and one week.</p>
+</section>
+
+<section id="absence-drift">
+  <h2>Absences and drift</h2>
+  <ul>
+    <li><b>No performance check runs in CI.</b> The one performance test is skipped unless <code>BEEFCAKE_PERF_DB</code> is set. CI builds a full-scale database and never points the test at it. Intentional? <span class="path">tests/unit/open-dunning-perf.test.ts:30</span><span class="path">.github/workflows/ci.yml:63</span></li>
+  </ul>
+  <div class="scroll"><table>
+    <thead><tr><th>Documented decision</th><th>Where the new code contradicts it</th><th>Severity</th></tr></thead>
+    <tbody>
+      <tr><td>Say abandoned, never "given up" (glossary:175)</td><td>The new chips say Abandoned (<span class="path">src/app/(tenant)/app/_dunning/filters.tsx:33</span>). The badge on each row below still says Given up (<span class="path">src/lib/format.ts:126</span>), as does <span class="path">src/app/(tenant)/app/payments/page.tsx:158</span>. Two words for one status on one card.</td><td><span class="pill warn">med</span></td></tr>
+      <tr><td>Declare each value list once, in <code>src/domain</code></td><td><code>DUNNING_STATUSES</code> at <span class="path">src/db/repositories/payments.ts:189</span></td><td><span class="pill muted">low</span></td></tr>
+      <tr><td>Import a repository as <code>import * as xRepo</code></td><td>Named value import at <span class="path">tests/unit/open-dunning-perf.test.ts:24</span></td><td><span class="pill muted">low</span></td></tr>
+      <tr><td>Locate form fields with <code>getByLabel</code></td><td><code>getByRole('searchbox', { name })</code> at <span class="path">tests/e2e/dunning-search-filters/dunning-search-filters.ts:75</span>. The field has an <code>aria-label</code> and no visible label; the rule is silent on that case.</td><td><span class="pill muted">low</span></td></tr>
+    </tbody>
+  </table></div>
+  <p class="meta">The feature follows the six retro rules it produced: escaped search terms, list and count from one set of conditions, a total order, unfiltered tiles, rows keyed by id, <code>exact: true</code>.</p>
+</section>
+
+<section id="discarded">
+  <h2>Discarded</h2>
+  <details><summary>4 items filtered out, and why</summary>
+    <ul>
+      <li><code>searchParams</code> typed as a Promise and awaited: Next.js 15 requires it.</li>
+      <li>No <code>enum</code>, no <code>console</code> in <code>src</code>: now eslint rules.</li>
+      <li><code>scroll={false}</code> on filter links: one feature, cosmetic.</li>
+      <li><code>payments.ts</code> imports <code>memberSearchCondition</code> from <code>members.ts</code>: the Queries rule already asks for this reuse.</li>
+    </ul>
+  </details>
+</section>
+
+<section id="open">
+  <h2>Open questions</h2>
+  <ul>
+    <li>Formatter: adopt Prettier or keep <code>.editorconfig</code> only? Carried from 25 Oct, still parked.</li>
+    <li>Cleanup from 25 Oct not yet ticketed or done: the two unused barrels, the duplicate <code>payments.revenueByPeriod</code>, and <code>impersonate()</code> in the admin pages.</li>
+  </ul>
+</section>
+</main>
+
+<script>
+// Published as an artifact, the diagrams render natively. Opened from disk, load Mermaid.
+if (location.protocol === 'file:' && !window.mermaid) {
+  var s = document.createElement('script');
+  s.src = 'https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js';
+  s.onload = function () {
+    var dark = matchMedia('(prefers-color-scheme: dark)').matches;
+    window.mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'neutral' });
+    window.mermaid.run();
+  };
+  document.head.appendChild(s);
+}
+</script>
