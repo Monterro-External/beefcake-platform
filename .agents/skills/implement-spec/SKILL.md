@@ -29,7 +29,8 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 4. Use a fresh **implementer subagent** for each ticket, each in its own worktree on its own branch. Each implementer subagent:
    - confirms its worktree is based on the integration branch before starting, and resets onto it if not;
    - calls the Skill tool with `tdd` to build the ticket;
-   - merges the integration branch tip into its own branch before reporting done
+   - merges the integration branch tip into its own branch before reporting done;
+   - ends its commits with the attribution line from its own system reminder (the brief names none, so a model switch mid-run stays correct)
 
 5. Once an **implementer subagent** completes, merge its work to the integration branch with a **merger subagent**.
 
@@ -37,6 +38,6 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 7. Once all tickets are complete, call the Skill tool with `code-review` on the integration branch. Fix all issues raised by the code review in a single fresh **implementer subagent**.
 
-8. If a draft PR exists, mark it ready for review. Otherwise, resolve each ticket the way the issue tracker closes work, and report the integration branch.
+8. If a draft PR exists, mark it ready for review, then wait for every check and bot review on it to finish (`gh pr checks <n> --watch`, then the PR's reviews and inline comments). Hand every unresolved review finding to one fresh **implementer subagent**, as in step 7, resolve each review thread once its fix is verified (a push does not resolve it), hand any thread that needs a reviewer's decision to the user, and repeat until every check is green, no change is requested and no review thread is unresolved. Otherwise, resolve each ticket the way the issue tracker closes work, and report the integration branch.
 
 9. Clean up all **implementer subagent** worktrees.

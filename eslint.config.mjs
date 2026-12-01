@@ -30,6 +30,8 @@ const config = [
       'src/db/migrations/**',
       'playwright-report/**',
       'test-results/**',
+      // Agent worktrees: each has its own .next output and its own lint run.
+      '.claude/**',
     ],
   },
   ...next,
@@ -100,7 +102,20 @@ const config = [
     // Playwright best practice: an un-awaited action or assertion passes silently.
     files: ['tests/e2e/**/*.ts'],
     languageOptions: { parserOptions: { project: './tests/e2e/tsconfig.json', tsconfigRootDir: import.meta.dirname } },
-    rules: { '@typescript-eslint/no-floating-promises': 'error' },
+    rules: {
+      '@typescript-eslint/no-floating-promises': 'error',
+      // A second tab records a second video, and the PR evidence timeline
+      // (.github/scripts/bdd-timeline.cjs) needs exactly one per test. Before
+      // this rule it failed only in CI's acceptance job (BCPLA-85, AS-2).
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "CallExpression[callee.property.name='newPage']",
+          message:
+            'One tab per test: a second page records a second video and the PR evidence timeline goes missing. Drive the scenario in `page`.',
+        },
+      ],
+    },
   },
 ];
 
