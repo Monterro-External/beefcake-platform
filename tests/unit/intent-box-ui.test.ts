@@ -177,6 +177,9 @@ describe('the intent box', () => {
   });
 
   it('lifts the stacked title rows of closed intent cards the same way', () => {
-    expect(source('intent-box.tsx')).toMatch(/aria-expanded=\{false\}[\s\S]{0,200}border-accent-line[^']*shadow-overlay/);
+    // The classes of the button that carries aria-expanded={false}, in any order.
+    const row = /aria-expanded=\{false\}[\s\S]*?className=\{([\s\S]*?)\}\s*onClick/.exec(source('intent-box.tsx'))?.[1] ?? '';
+    expect(row).toContain('border-accent-line');
+    expect(row).toContain('shadow-overlay');
   });
 });
