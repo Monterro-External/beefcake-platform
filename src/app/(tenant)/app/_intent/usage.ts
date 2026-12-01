@@ -12,6 +12,10 @@
  * event's payload is the same either way. The route handler next door calls
  * this with the session's scope and role, and sends the score after the
  * response. It is the seam the unit tests use.
+ *
+ * Wrong? on an intent card is a dismissal marked `reported` (BCPLA-116): it is
+ * recorded as `intent.dismissed`, payload unchanged, so it counts as dismissed,
+ * and its one score on the trace is the outcome `reported`.
  */
 
 import { z } from 'zod';
@@ -30,6 +34,9 @@ const intentId = z.string().min(1).max(100);
 /** The ask's trace id, for the outcome score. One in any other shape is ignored, never a reason to lose the event. */
 const traceId = z.string().regex(TRACE_ID).optional().catch(undefined);
 
+/** Wrong? was pressed: the outcome on the trace is reported. Any other value is a plain dismissal. */
+const reported = z.literal(true).optional().catch(undefined);
+
 const usageSchema = z.discriminatedUnion('event', [
   z.object({
     event: z.literal('confirmed'),
@@ -39,7 +46,7 @@ const usageSchema = z.discriminatedUnion('event', [
     fieldsCorrected: count,
     traceId,
   }),
-  z.object({ event: z.literal('dismissed'), intentId, msShown: ms, traceId }),
+  z.object({ event: z.literal('dismissed'), intentId, msShown: ms, reported, traceId }),
 ]);
 
 export interface UsageInput {

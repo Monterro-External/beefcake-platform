@@ -5,7 +5,8 @@
  *  - `intent.confirmed`: the intent, the ms from the first keystroke to Confirm,
  *    the number of pauses in the typing and the number of fields corrected by hand;
  *  - `intent.dismissed`: the intent cards closed without Confirm; the intent of
- *    the top intent card and the ms they were shown.
+ *    the top intent card and the ms they were shown. Wrong? on an intent card is
+ *    one too, marked reported for the trace's outcome; the event is the same.
  *
  * Pure: every instant is passed in, as ms on any clock that only moves forward.
  * The box feeds it keystrokes, the top intent card on screen and Confirm; it
@@ -124,10 +125,12 @@ export function reported(
   intentId: string,
   at: number,
 ): { readonly usage: IntentUsage; readonly dismissed: DismissedUsage } {
-  void usage;
-  void intentId;
-  void at;
-  throw new Error('not implemented');
+  // A report is said on purpose, so it counts after a Confirm in the same task too.
+  const since = usage.shownSince ?? at;
+  return {
+    usage: { ...usage, shownSince: null, topIntentId: null, confirmed: false },
+    dismissed: { event: 'dismissed', intentId, msShown: wholeWithin(at - since, MAX_USAGE_MS), reported: true },
+  };
 }
 
 /** Staff left the page: whatever intent cards were open closed with it. */

@@ -12,11 +12,23 @@
  *
  * Each event carries the trace id of the ask whose intent card it was, when the
  * answer had one, so the server can put the outcome on that trace (BCPLA-106).
+ * Wrong? sends the one outcome of its trace (BCPLA-116): no later event names a
+ * reported trace, so `reported` is never replaced by what staff do next with
+ * the same answer.
  *
  * Like the box's memory, it lives and dies with the box.
  */
 
-import { type IntentUsage, NO_USAGE, type UsageEvent, confirmed, left, shown, typed } from '@/domain/intent-usage';
+import {
+  type IntentUsage,
+  NO_USAGE,
+  type UsageEvent,
+  confirmed,
+  left,
+  reported,
+  shown,
+  typed,
+} from '@/domain/intent-usage';
 
 const USAGE_PATH = '/app/intent/usage';
 
@@ -61,11 +73,21 @@ export function createUsageTracker(
   let usage: IntentUsage = NO_USAGE;
   /** The trace of the last answer that showed intent cards: a dismissal is that ask's outcome, not the empty one after it. */
   let shownTrace: string | undefined;
+  /** Traces staff reported with Wrong?: their outcome is said, and no later event names them. */
+  const reportedTraces = new Set<string>();
   const traced = (event: UsageEvent, traceId: string | undefined): SentUsage =>
-    traceId === undefined ? event : { ...event, traceId };
+    traceId === undefined || reportedTraces.has(traceId) ? event : { ...event, traceId };
+  /** A failed send is dropped: it never keeps an intent card open. */
+  function trySend(event: SentUsage): void {
+    try {
+      send(event);
+    } catch {
+      // Dropped.
+    }
+  }
   function closing(result: ReturnType<typeof shown>): void {
     usage = result.usage;
-    if (result.dismissed !== null) send(traced(result.dismissed, shownTrace));
+    if (result.dismissed !== null) trySend(traced(result.dismissed, shownTrace));
     if (usage.topIntentId === null) shownTrace = undefined;
   }
   return {
@@ -79,10 +101,12 @@ export function createUsageTracker(
     confirmed(intentId, fieldsCorrected, traceId) {
       const result = confirmed(usage, intentId, fieldsCorrected, now());
       usage = result.usage;
-      send(traced(result.confirmed, traceId));
+      trySend(traced(result.confirmed, traceId));
     },
-    reported() {
-      throw new Error('not implemented');
+    reported(intentId) {
+      const trace = shownTrace;
+      closing(reported(usage, intentId, now()));
+      if (trace !== undefined) reportedTraces.add(trace);
     },
     left: () => closing(left(usage, now())),
   };
