@@ -11,23 +11,43 @@
  *
  * Nothing is saved from here but by Confirm on an intent card. After a confirm
  * the box asks again with the same text, so the other cards reflect the change.
+ *
+ * While staff type, the completion (the greyed rest of the most probable
+ * intent) follows the text; Tab accepts it and Enter moves to the first intent
+ * card. Text typed before shows its answer at once from the box's memory, so
+ * deleting runs the stages backwards. An ask with no answer after 10 seconds
+ * is given up, and the box says so.
  */
 
 import { useEffect, useRef, useState } from 'react';
 import type { ActionResult } from '@/app/actions/subscriptions';
-import { Card, FocusRing, Input, Skeleton } from '@/components/ui';
+import { Card, Completion, FocusRing, Input, Skeleton } from '@/components/ui';
 import type { AskAnswer, IntentCard } from '@/domain/intents';
 import { cn } from '@/lib/cn';
+import { createAnswerMemory } from './answer-memory';
+import { completionFor } from './completion';
 import { IntentCardView } from './intent-card';
-import { isFocusShortcut } from './keys';
+import { isAcceptKey, isActKey, isFocusShortcut } from './keys';
 
 /** The pause in typing after which the intent engine is asked. */
 const ASK_PAUSE_MS = 200;
+/** An ask with no answer after this long is given up, and the box says so. */
+const ASK_GIVE_UP_MS = 10_000;
 const ASK_PATH = '/app/intent/ask';
+/** What Enter moves to: the first control of the first intent card that staff can use. */
+const FIRST_CONTROL =
+  'input:not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href]';
+
+const GAVE_UP_TEXT = 'No answer after 10 seconds, so this was given up. Type it again, or use the menu above.';
 
 type Edits = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
-export function IntentBox() {
+export function IntentBox({
+  intentNames = [],
+}: {
+  /** The names of the intents this user's role may do, for the completion. */
+  intentNames?: readonly string[];
+}) {
   const [text, setText] = useState('');
   const [cards, setCards] = useState<readonly IntentCard[]>([]);
   /** Typed or edited, and the answer for it is not in yet. */
@@ -42,6 +62,12 @@ export function IntentBox() {
   const [round, setRound] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const shownIds = useRef<readonly string[]>([]);
+  /** The last ask got no answer in 10 seconds. Cleared by the next keystroke. */
+  const [gaveUp, setGaveUp] = useState(false);
+  const cardsRegion = useRef<HTMLDivElement>(null);
+  /** Enter was pressed while an answer was pending: act on the first card when it is in. */
+  const actWhenAnswered = useRef(false);
+  const [memory] = useState(createAnswerMemory);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
@@ -56,7 +82,16 @@ export function IntentBox() {
   useEffect(() => {
     const typed = text.trim();
     if (typed === '') return;
+    // Typed before: `showOrAsk` has put the remembered answer on screen already.
+    if (memory.recall(typed, edits) !== null) return;
     const abort = new AbortController();
+    const giveUp = setTimeout(() => {
+      abort.abort();
+      shownIds.current = [];
+      setCards([]);
+      setBusy(false);
+      setGaveUp(true);
+    }, ASK_PAUSE_MS + ASK_GIVE_UP_MS);
     const timer = setTimeout(() => {
       void (async () => {
         try {
@@ -69,10 +104,12 @@ export function IntentBox() {
           if (!response.ok) throw new Error(`ask failed with ${response.status}`);
           const answer = (await response.json()) as AskAnswer;
           if (abort.signal.aborted) return;
+          clearTimeout(giveUp);
           if (!answer.available) {
             setHidden(true);
             return;
           }
+          memory.remember(typed, edits, answer.cards);
           shownIds.current = answer.cards.map((card) => card.intentId);
           setCards(answer.cards);
           setBusy(false);
@@ -84,34 +121,78 @@ export function IntentBox() {
     }, ASK_PAUSE_MS);
     return () => {
       clearTimeout(timer);
+      clearTimeout(giveUp);
       abort.abort();
     };
-  }, [text, edits, round]);
+  }, [text, edits, round, memory]);
+
+  useEffect(() => {
+    if (busy || !actWhenAnswered.current) return;
+    actWhenAnswered.current = false;
+    focusFirstCard();
+  }, [busy, cards]);
+
+  function focusFirstCard(): void {
+    cardsRegion.current?.querySelector('[role="group"]')?.querySelector<HTMLElement>(FIRST_CONTROL)?.focus();
+  }
+
+  /** Show what this text was answered with before, at once; otherwise wait for the ask. */
+  function showOrAsk(typed: string, pinned: Edits): void {
+    const remembered = memory.recall(typed, pinned);
+    if (remembered === null) {
+      setBusy(true);
+      return;
+    }
+    shownIds.current = remembered.map((card) => card.intentId);
+    setCards(remembered);
+    setBusy(false);
+  }
 
   function onType(next: string): void {
     setText(next);
     // New text is a new task as far as a finished one goes: its result leaves.
     setResults({});
     setSettled({});
+    setGaveUp(false);
+    actWhenAnswered.current = false;
     if (next.trim() === '') {
+      // The task is dropped: the next one starts from nothing.
+      memory.forget();
       shownIds.current = [];
       setCards([]);
       setEdits({});
       setBusy(false);
     } else {
-      setBusy(true);
+      showOrAsk(next.trim(), edits);
     }
   }
 
   function onEdit(intentId: string, fieldId: string, value: string): void {
-    setEdits((current) => ({ ...current, [intentId]: { ...current[intentId], [fieldId]: value } }));
-    setBusy(true);
+    const next = { ...edits, [intentId]: { ...edits[intentId], [fieldId]: value } };
+    setEdits(next);
+    setGaveUp(false);
+    showOrAsk(text.trim(), next);
+  }
+
+  function onKey(event: React.KeyboardEvent<HTMLInputElement>): void {
+    if (event.nativeEvent.isComposing) return;
+    if (isAcceptKey(event) && completion !== '') {
+      event.preventDefault();
+      onType(text + completion);
+    } else if (isActKey(event)) {
+      event.preventDefault();
+      // Enter never acts on the answer to older text: it waits for the one for this text.
+      if (busy) actWhenAnswered.current = true;
+      else focusFirstCard();
+    }
   }
 
   function onResult(card: IntentCard, result: ActionResult): void {
     setResults((current) => ({ ...current, [card.intentId]: result }));
     if (!result.ok) return;
     setSettled((current) => ({ ...current, [card.intentId]: card }));
+    // What was answered before the confirm is out of date now.
+    memory.forget();
     setRound((current) => current + 1);
   }
 
@@ -119,11 +200,12 @@ export function IntentBox() {
 
   const confirmedOnly = Object.values(settled).filter((done) => !cards.some((card) => card.intentId === done.intentId));
   const shown = [...confirmedOnly, ...cards.map((card) => settled[card.intentId] ?? card)];
+  const completion = completionFor(text, [...cards.map((card) => card.name), ...intentNames]);
 
   return (
     <div className="relative border-b border-line bg-surface-raised" aria-busy={busy}>
       <div className="mx-auto flex h-12 max-w-shell items-center gap-3 px-6">
-        <FocusRing className="flex-1">
+        <FocusRing className="relative flex-1">
           <Input
             ref={input}
             type="text"
@@ -133,17 +215,25 @@ export function IntentBox() {
             spellCheck={false}
             value={text}
             onChange={(event) => onType(event.target.value)}
+            onKeyDown={onKey}
           />
+          <Completion typed={text} rest={completion} />
         </FocusRing>
         <span className="text-xs text-ink-muted" aria-hidden="true">
           ⌘K
         </span>
       </div>
 
-      {(shown.length > 0 || busy) && (
+      {(shown.length > 0 || busy || gaveUp) && (
         <div className="absolute inset-x-0 top-full z-10">
           <div className="mx-auto max-w-shell px-6 pt-2">
-            {shown.length === 0 ? (
+            {gaveUp ? (
+              <div className="lg:w-1/2">
+                <Card>
+                  <p role="status">{GAVE_UP_TEXT}</p>
+                </Card>
+              </div>
+            ) : shown.length === 0 ? (
               <div className="lg:w-1/2">
                 <Card>
                   <div className="space-y-2">
@@ -154,7 +244,7 @@ export function IntentBox() {
                 </Card>
               </div>
             ) : (
-              <div role="region" aria-label="Intent cards" className="flex flex-wrap items-start gap-3">
+              <div ref={cardsRegion} role="region" aria-label="Intent cards" className="flex flex-wrap items-start gap-3">
                 {shown.map((card, index) => (
                   <div key={card.intentId} className={cn('w-full', index === 0 ? 'lg:w-1/2' : 'lg:w-1/4')}>
                     <IntentCardView
