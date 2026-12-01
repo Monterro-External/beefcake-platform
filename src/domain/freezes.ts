@@ -25,6 +25,7 @@ import {
   maxPlainDate,
   subDays,
 } from './dates';
+import { endsOnAfterBindingMoved } from './cancellation';
 
 export interface FreezePeriod {
   readonly startsOn: PlainDate;
@@ -257,4 +258,124 @@ export function freezeConsequence(
   const frozen = `${memberName}'s subscription is frozen from ${formatDate(period.startsOn)} to ${formatDate(period.endsOn)}, and runs again from ${formatDate(period.resumesOn)}.`;
   if (binding === null) return frozen;
   return `${frozen} The binding period moves from ${formatDate(binding.from)} to ${formatDate(binding.to)}.`;
+}
+
+// ---------------------------------------------------------------------------
+// Ending a freeze
+// ---------------------------------------------------------------------------
+
+export type FreezeRemovalRejection = { readonly ok: false; readonly reason: 'already_finished' | 'ends_today' };
+
+/**
+ * What staff read when a freeze cannot be ended. One text per reason, shared by
+ * the member page's freeze removal and the End a freeze intent card.
+ */
+export const FREEZE_REMOVAL_REFUSAL_TEXTS: Record<FreezeRemovalRejection['reason'], string> = {
+  already_finished: 'That freeze has already finished.',
+  ends_today: 'That freeze ends today. The card works again tonight.',
+};
+
+export function freezeRemovalRefusalText(rejection: FreezeRemovalRejection): string {
+  return FREEZE_REMOVAL_REFUSAL_TEXTS[rejection.reason];
+}
+
+/** Whether a freeze can still be ended on `today`: not once it has finished, nor on its last day. */
+export function decideFreezeRemoval(
+  freeze: StoredFreeze,
+  today: PlainDate,
+): { readonly ok: true } | FreezeRemovalRejection {
+  if (freeze.endsOn < today) return { ok: false, reason: 'already_finished' };
+  if (freeze.endsOn === today) return { ok: false, reason: 'ends_today' };
+  return { ok: true };
+}
+
+/**
+ * The freeze an End a freeze card ends: the current one, else the next
+ * upcoming one. With neither, the one that finished last, so the card can say
+ * it has finished. Null when the subscription was never frozen.
+ */
+export function freezeToEnd<F extends StoredFreeze>(freezes: readonly F[], today: PlainDate): F | null {
+  const current = freezes.find((f) => isWithin(today, f.startsOn, f.endsOn));
+  if (current !== undefined) return current;
+  const byStart = [...freezes].sort((a, b) => (a.startsOn < b.startsOn ? -1 : a.startsOn > b.startsOn ? 1 : 0));
+  return byStart.find((f) => f.startsOn > today) ?? byStart.filter((f) => f.endsOn < today).at(-1) ?? null;
+}
+
+/** What a subscription has when one of its freezes is ended. */
+export interface FreezeRemovalFacts {
+  readonly bindingUntil: PlainDate | null;
+  /** Set once notice has been given. */
+  readonly noticeEndsOn: PlainDate | null;
+  /** The last day of membership, set once notice has been given. */
+  readonly endsOn: PlainDate | null;
+  readonly billToEndOfPeriod: boolean;
+  readonly today: PlainDate;
+}
+
+export type FreezeRemovalPreview =
+  | {
+      readonly ok: true;
+      readonly freeze: StoredFreeze;
+      /** What stays of the freeze: cut at today when it has started, null when it is removed. */
+      readonly kept: StoredFreeze | null;
+      /** Where the binding date moves back to, or null when it does not move. */
+      readonly binding: { readonly from: PlainDate; readonly to: PlainDate } | null;
+      /** Where the last day of membership moves, when notice has been given. */
+      readonly endsOn: { readonly from: PlainDate | null; readonly to: PlainDate } | null;
+    }
+  | FreezeRemovalRejection;
+
+/**
+ * What ending a freeze would do, without doing it, from the rule functions the
+ * freeze removal action uses: `freezeAfterRemoval()`, `releaseBinding()` and
+ * the last day of membership moved with the binding date.
+ */
+export function previewFreezeRemoval(freeze: StoredFreeze, facts: FreezeRemovalFacts): FreezeRemovalPreview {
+  const decision = decideFreezeRemoval(freeze, facts.today);
+  if (!decision.ok) return decision;
+  const kept = freezeAfterRemoval(freeze, facts.today);
+  const released = releaseBinding(facts.bindingUntil, freeze, facts.today);
+  const binding =
+    facts.bindingUntil !== null && released !== null && released !== facts.bindingUntil
+      ? { from: facts.bindingUntil, to: released }
+      : null;
+  const endsOn =
+    binding === null
+      ? null
+      : endsOnAfterBindingMoved(
+          { noticeEndsOn: facts.noticeEndsOn, endsOn: facts.endsOn },
+          binding.to,
+          facts.today,
+          facts.billToEndOfPeriod,
+        );
+  return { ok: true, freeze, kept, binding, endsOn: endsOn === null ? null : { from: facts.endsOn, to: endsOn } };
+}
+
+/**
+ * The consequence of ending a freeze, as the sentence an intent card shows
+ * before Confirm. `formatDate` is the caller's, so the dates read in the tenant's locale.
+ */
+export function freezeRemovalConsequence(
+  memberName: string,
+  preview: Extract<FreezeRemovalPreview, { ok: true }>,
+  formatDate: (day: PlainDate) => string,
+): string {
+  const { freeze, kept, binding, endsOn } = preview;
+  const period = `${memberName}'s freeze from ${formatDate(freeze.startsOn)} to ${formatDate(freeze.endsOn)}`;
+  const sentences = [
+    kept === null
+      ? `${period} has not started and is removed.`
+      : `${period} ends today, ${formatDate(kept.endsOn)}. The card works again tonight, once access syncs.`,
+  ];
+  if (binding !== null) {
+    sentences.push(`The binding period moves back from ${formatDate(binding.from)} to ${formatDate(binding.to)}.`);
+  }
+  if (endsOn !== null) {
+    sentences.push(
+      endsOn.from === null
+        ? `The last day of membership is ${formatDate(endsOn.to)}.`
+        : `The last day of membership moves from ${formatDate(endsOn.from)} to ${formatDate(endsOn.to)}.`,
+    );
+  }
+  return sentences.join(' ');
 }

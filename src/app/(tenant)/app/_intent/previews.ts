@@ -15,7 +15,15 @@ import type { TenantScope } from '@/db/repositories/scope';
 import * as subscriptionsRepo from '@/db/repositories/subscriptions';
 import * as tenantsRepo from '@/db/repositories/tenants';
 import { type PlainDate, isPlainDate } from '@/domain/dates';
-import { freezeConsequence, freezeRefusalText, previewFreeze } from '@/domain/freezes';
+import {
+  freezeConsequence,
+  freezeRefusalText,
+  freezeRemovalConsequence,
+  freezeRemovalRefusalText,
+  freezeToEnd,
+  previewFreeze,
+  previewFreezeRemoval,
+} from '@/domain/freezes';
 import {
   type CardAnswer,
   type CardComparison,
@@ -90,6 +98,48 @@ function previewFreezeSubscription(context: PreviewContext, values: Readonly<Rec
     ok: true,
     consequence: freezeConsequence(member.name, preview, (day) => formatDate(day, locale)),
     confirm: { subscriptionId: subscription.id, startsOn, months, reason: values.reason ?? 'other' },
+  };
+}
+
+/**
+ * End a freeze: the member's current freeze, else the next upcoming one, ended
+ * as the member page's freeze removal ends it (`cancelFreeze`).
+ */
+function previewEndFreeze(context: PreviewContext, values: Readonly<Record<string, string>>): IntentPreview {
+  const { scope, settings, today, locale } = context;
+  const member = membersRepo.getMember(scope, values.member ?? '');
+  if (member === null) return { ok: false, refusal: 'No such member.' };
+  const subscription = subscriptionsRepo.currentSubscription(scope, member.id);
+  const freeze =
+    subscription === null
+      ? null
+      : freezeToEnd(
+          subscriptionsRepo.listFreezes(scope, subscription.id).map((row) => ({
+            id: row.id,
+            startsOn: row.startsOn as PlainDate,
+            endsOn: row.endsOn as PlainDate,
+          })),
+          today,
+        );
+  if (subscription === null || freeze === null) return { ok: false, refusal: `${member.name} has no freeze to end.` };
+
+  const record = subscriptionsRepo.toRecord(subscription);
+  const preview = previewFreezeRemoval(
+    { startsOn: freeze.startsOn, endsOn: freeze.endsOn },
+    {
+      bindingUntil: record.bindingUntil,
+      noticeEndsOn: record.noticeEndsOn,
+      endsOn: record.endsOn,
+      billToEndOfPeriod: settings.billToEndOfPeriod,
+      today,
+    },
+  );
+  if (!preview.ok) return { ok: false, refusal: freezeRemovalRefusalText(preview) };
+
+  return {
+    ok: true,
+    consequence: freezeRemovalConsequence(member.name, preview, (day) => formatDate(day, locale)),
+    confirm: { freezeId: freeze.id },
   };
 }
 
@@ -234,4 +284,5 @@ export const INTENT_PREVIEWS: Readonly<Record<IntentId, PreviewFunction>> = {
   'show-subscription': answerShowSubscription,
   'change-setting': previewChangeSetting,
   'register-member': previewRegisterMember,
+  'end-freeze': previewEndFreeze,
 };
