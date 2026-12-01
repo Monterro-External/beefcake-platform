@@ -72,6 +72,13 @@ describe('the first intent the decision model picks', () => {
     ).toEqual({ intentId: 'find-member', probability: 0.15 });
   });
 
+  it('is none when a signpost ranks first, as the intent box then opens no intent card', () => {
+    expect(topIntent(intentsFor('owner'), answers(0.9, { 'Book a class': 0.5, 'Find a member': 0.3 }))).toEqual({
+      intentId: null,
+      probability: 0,
+    });
+  });
+
   it('is none when the on-topic check says no: no cut-off would show a card', () => {
     expect(topIntent(intentsFor('owner'), answers(0.2, { 'Freeze a subscription': 0.9 }))).toEqual({
       intentId: null,
