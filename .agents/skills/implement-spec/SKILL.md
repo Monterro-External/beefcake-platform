@@ -38,6 +38,6 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 7. Once all tickets are complete, call the Skill tool with `code-review` on the integration branch. Fix all issues raised by the code review in a single fresh **implementer subagent**.
 
-8. If a draft PR exists, mark it ready for review, then wait for every check and bot review on it to finish (`gh pr checks <n> --watch`, then the PR's reviews and inline comments). Hand every unresolved review finding to one fresh **implementer subagent**, as in step 7, and repeat until `gh pr view <n> --json mergeStateStatus,reviewDecision` shows no change requested and every check green. Otherwise, resolve each ticket the way the issue tracker closes work, and report the integration branch.
+8. If a draft PR exists, mark it ready for review, then wait for every check and bot review on it to finish (`gh pr checks <n> --watch`, then the PR's reviews and inline comments). Hand every unresolved review finding to one fresh **implementer subagent**, as in step 7, resolve each review thread once its fix is verified (a push does not resolve it), hand any thread that needs a reviewer's decision to the user, and repeat until every check is green, no change is requested and no review thread is unresolved. Otherwise, resolve each ticket the way the issue tracker closes work, and report the integration branch.
 
 9. Clean up all **implementer subagent** worktrees.
