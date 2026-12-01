@@ -25,7 +25,7 @@ import {
   observeIntentEngine,
 } from '@/integrations';
 import { measuredAsk } from '@/intent-measure/ask';
-import { type CliDeps, latestMeasurement, main, parseArgs } from '@/intent-measure/cli';
+import { type CliDeps, PHRASES_FILE, latestMeasurement, main, parseArgs } from '@/intent-measure/cli';
 import { EXPERIMENT_TRACE, createMeasureLog, measureLog } from '@/intent-measure/log';
 import {
   type AskResult,
@@ -584,7 +584,9 @@ describe('npm run intent:measure', () => {
     expect(existsSync(file)).toBe(true);
     const written = JSON.parse(readFileSync(file, 'utf8')) as { day: string; versions: unknown; runs: number; results: unknown[] };
     expect(written).toMatchObject({ day: '2026-12-02', versions: VERSIONS, runs: 1 });
-    expect(written.results).toHaveLength(100);
+    // One result per phrase in the phrase set: BCPLA-104 grew it from 100 phrases.
+    const phrases = (JSON.parse(readFileSync(PHRASES_FILE, 'utf8')) as { phrases: unknown[] }).phrases;
+    expect(written.results).toHaveLength(phrases.length);
     expect(readFileSync(file.replace(/\.json$/, '.md'), 'utf8')).toContain('# Intent engine measurement, 2026-12-02');
     // One run is not three, so the bar is not met and the exit code says so.
     expect(code).toBe(2);
