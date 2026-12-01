@@ -29,8 +29,15 @@ import {
   firstDayOfMonth,
   lastDayOfMonth,
 } from '@/domain/dates';
-import { decideFreeze, extendBinding } from '@/domain/freezes';
-import { planCancellation } from '@/domain/cancellation';
+import {
+  bindingFrom,
+  decideFreeze,
+  extendBinding,
+  freezeAfterRemoval,
+  releaseBinding,
+} from '@/domain/freezes';
+import { memberStatusChange } from '@/domain/members';
+import { endsOnAfterBindingMoved, planCancellation } from '@/domain/cancellation';
 import { canChangePlan, effectiveStatus } from '@/domain/subscriptions';
 import { prorateFirstPeriod, proratePlanChange } from '@/domain/proration';
 import { createIntegrations } from '@/integrations';
@@ -85,6 +92,28 @@ function assertMayChange(
     return;
   }
   requirePermission(ctx.session, 'subscriptions.write');
+}
+
+/**
+ * Move the binding period, and the last day of membership with it when notice
+ * has been given. Every write of `binding_until` goes through here.
+ */
+function moveBinding(
+  ctx: Awaited<ReturnType<typeof context>>,
+  subscription: NonNullable<ReturnType<typeof subscriptionsRepo.getSubscription>>,
+  bindingUntil: PlainDate,
+): PlainDate | null {
+  const endsOn = endsOnAfterBindingMoved(
+    {
+      noticeEndsOn: subscription.noticeEndsOn as PlainDate | null,
+      endsOn: subscription.endsOn as PlainDate | null,
+    },
+    bindingUntil,
+    ctx.today,
+    ctx.settings.billToEndOfPeriod,
+  );
+  subscriptionsRepo.setBindingUntil(ctx.scope, subscription.id, bindingUntil, endsOn);
+  return endsOn;
 }
 
 const FREEZE_REJECTIONS: Record<string, string> = {
@@ -143,15 +172,7 @@ export async function freezeSubscription(
 
     // A frozen month is not a month of membership, so the binding period moves.
     const extended = extendBinding((subscription.bindingUntil as PlainDate | null) ?? null, period);
-    if (extended !== null) {
-      ctx.scope.db
-        .update(subscriptions)
-        .set({ bindingUntil: extended })
-        .where(
-          and(eq(subscriptions.tenantId, ctx.scope.tenantId), eq(subscriptions.id, subscriptionId)),
-        )
-        .run();
-    }
+    if (extended !== null) moveBinding(ctx, subscription, extended);
   });
 
   const member = membersRepo.getMember(ctx.scope, subscription.memberId);
@@ -205,17 +226,44 @@ export async function cancelFreeze(freezeId: string): Promise<ActionResult> {
   if (freeze.endsOn < ctx.today) {
     return { ok: false, message: 'That freeze has already finished.' };
   }
+  if (freeze.endsOn === ctx.today) {
+    return { ok: false, message: 'That freeze ends today. The card works again tonight.' };
+  }
 
-  ctx.scope.db
-    .delete(freezesTable)
-    .where(and(eq(freezesTable.tenantId, ctx.scope.tenantId), eq(freezesTable.id, freezeId)))
-    .run();
+  const booked = { startsOn: freeze.startsOn as PlainDate, endsOn: freeze.endsOn as PlainDate };
+  // Days already frozen stay frozen: they were not billed and they stay on the
+  // binding period. Only a freeze that has not started goes entirely.
+  const kept = freezeAfterRemoval(booked, ctx.today);
+  // The freeze pushed the binding period out by its whole length. Give back the
+  // days that will now not be frozen.
+  const released = releaseBinding(
+    (frozenSubscription.bindingUntil as PlainDate | null) ?? null,
+    booked,
+    ctx.today,
+  );
+
+  // Notice given while the binding period was pushed out ends too late now, so
+  // the last day of membership moves back with it.
+  let endsOn: PlainDate | null = null;
+  ctx.scope.db.transaction(() => {
+    if (kept === null) subscriptionsRepo.deleteFreeze(ctx.scope, freezeId);
+    else subscriptionsRepo.endFreezeOn(ctx.scope, freezeId, kept.endsOn);
+    if (released !== null && released !== frozenSubscription.bindingUntil) {
+      endsOn = moveBinding(ctx, frozenSubscription, released);
+    }
+  });
 
   recordEvent(ctx.scope, {
-    action: 'subscription.frozen',
+    action: 'subscription.freeze_removed',
     subjectType: 'subscription',
     subjectId: freeze.subscriptionId,
-    payload: { removed: true, starts_on: freeze.startsOn, ends_on: freeze.endsOn },
+    payload: {
+      starts_on: freeze.startsOn,
+      ends_on: freeze.endsOn,
+      kept_until: kept?.endsOn ?? null,
+      binding_until: released,
+      ...(endsOn === null ? {} : { subscription_ends_on: endsOn }),
+    },
     at: ctx.now.toISOString(),
   });
 
@@ -261,14 +309,18 @@ export async function changePlan(subscriptionId: string, planId: string): Promis
   });
 
   const at = ctx.now.toISOString();
-  subscriptionsRepo.changePlan(ctx.scope, subscriptionId, planId);
-  if (target.bindingMonths > 0) {
-    ctx.scope.db
-      .update(subscriptions)
-      .set({ bindingUntil: addMonths(ctx.today, target.bindingMonths) })
-      .where(and(eq(subscriptions.tenantId, ctx.scope.tenantId), eq(subscriptions.id, subscriptionId)))
-      .run();
-  }
+  ctx.scope.db.transaction(() => {
+    subscriptionsRepo.changePlan(ctx.scope, subscriptionId, planId);
+    if (target.bindingMonths > 0) {
+      // A new binding period starts today. Frozen days are not days of
+      // membership, so a freeze running now or booked ahead pushes it out, which
+      // is also what removing that freeze later gives back.
+      const freezes = subscriptionsRepo
+        .listFreezes(ctx.scope, subscriptionId)
+        .map((f) => ({ startsOn: f.startsOn as PlainDate, endsOn: f.endsOn as PlainDate }));
+      moveBinding(ctx, subscription, bindingFrom(ctx.today, target.bindingMonths, freezes));
+    }
+  });
 
   recordEvent(ctx.scope, {
     action: 'subscription.plan_changed',
@@ -409,6 +461,14 @@ export async function setMemberStatus(
   const member = membersRepo.getMember(ctx.scope, memberId);
   if (member === null) return { ok: false, message: 'No such member.' };
 
+  if (member.status === status) {
+    return { ok: true, message: status === 'blocked' ? 'Already blocked.' : 'Already active.' };
+  }
+  const change = memberStatusChange(member.status, status);
+  if (change === null) {
+    return { ok: false, message: 'A former member has no block to lift.' };
+  }
+
   ctx.scope.db
     .update(members)
     .set({ status })
@@ -416,7 +476,7 @@ export async function setMemberStatus(
     .run();
 
   recordEvent(ctx.scope, {
-    action: status === 'blocked' ? 'member.blocked' : 'member.created',
+    action: `member.${change}`,
     subjectType: 'member',
     subjectId: memberId,
     payload: { status, previous: member.status },
