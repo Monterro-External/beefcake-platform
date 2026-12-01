@@ -22,7 +22,7 @@ import {
   sites,
   subscriptions,
 } from '@/db/schema';
-import { type TenantScope, guard } from '@/db/repositories/scope';
+import { type AdminScope, type TenantScope, guard } from '@/db/repositories/scope';
 import * as classesRepo from '@/db/repositories/classes';
 import {
   type BillingPeriod,
@@ -37,6 +37,7 @@ import {
 import type { Currency, Money } from '@/domain/money';
 import { type SiteClassFill, tallyClassFill } from '@/domain/class-fill';
 import { type HealthInputs, type HealthScore, scoreTenantHealth } from '@/domain/health';
+import type { IntentOutcomeRow } from '@/domain/intent-outcomes';
 
 export interface ReportWindow {
   readonly from: PlainDate;
@@ -568,6 +569,22 @@ export function tenantHealth(scope: TenantScope, today: PlainDate, now: Date): H
   };
 
   return { inputs, score: scoreTenantHealth(inputs), activeMembers: active };
+}
+
+// ---------------------------------------------------------------------------
+// Intent box outcomes
+// ---------------------------------------------------------------------------
+
+export type { IntentOutcomeRow } from '@/domain/intent-outcomes';
+
+/** Not yet implemented (BCPLA-105): the tests are committed first. */
+export function intentOutcomesByDay(_scope: TenantScope, _since: PlainDate): IntentOutcomeRow[] {
+  throw new Error('intentOutcomesByDay is not implemented yet');
+}
+
+/** Not yet implemented (BCPLA-105): the tests are committed first. */
+export function allIntentOutcomesByDay(_admin: AdminScope, _since: PlainDate): IntentOutcomeRow[] {
+  throw new Error('allIntentOutcomesByDay is not implemented yet');
 }
 
 export { billingPeriodOf, lt, or };
