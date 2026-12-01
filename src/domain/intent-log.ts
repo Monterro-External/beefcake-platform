@@ -273,14 +273,28 @@ export interface TraceScore {
   readonly value: string;
 }
 
+/**
+ * A score named `name` on the trace `traceId`. One score of a name per trace:
+ * the id is the trace id and the name, so a beacon sent twice writes once.
+ * The seam for every score the intent box adds to a trace after the ask.
+ */
 export function traceScore(traceId: string, name: string, value: string): TraceScore {
-  throw new Error(`not implemented: ${traceId} ${name} ${value}`);
+  return { id: `${traceId}-${name}`, traceId, name, value };
 }
 
+/** An intent card's outcome as the score on its ask's trace. */
 export function outcomeScore(traceId: string, outcome: IntentOutcome): TraceScore {
-  throw new Error(`not implemented: ${traceId} ${outcome}`);
+  return traceScore(traceId, OUTCOME_SCORE, outcome);
 }
 
+/** The outcome a usage event records: Confirm after a field corrected by hand is corrected. */
 export function outcomeOf(event: UsageEvent): IntentOutcome {
-  throw new Error(`not implemented: ${event.event}`);
+  if (event.event === 'dismissed') return 'dismissed';
+  return event.fieldsCorrected > 0 ? 'corrected' : 'confirmed';
 }
+
+/**
+ * A trace id as the ask route makes them (`randomUUID()`). One that comes back
+ * from the browser in any other shape is not ours, and no score is added.
+ */
+export const TRACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

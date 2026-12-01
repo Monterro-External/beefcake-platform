@@ -24,7 +24,8 @@
  * is given up, and the box says so.
  *
  * A confirmed intent card, and intent cards that close without Confirm, are
- * each sent as a usage event (`usage-tracker.ts`); nothing else leaves the box.
+ * each sent as a usage event (`usage-tracker.ts`), with the trace id of the ask
+ * that showed them, so the outcome lands on that trace; nothing else leaves the box.
  *
  * By screen width: from 1024 px the intent cards lie side by side. From 768 px
  * (a tablet at the desk) they stack in one column, the first open and each
@@ -89,6 +90,10 @@ export function IntentBox({
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [acknowledging, startAcknowledging] = useTransition();
   const [cards, setCards] = useState<readonly IntentCard[]>([]);
+  /** The trace id of the ask that answered with `cards`, sent back with the usage event for the outcome score. */
+  const [traceId, setTraceId] = useState<string | undefined>(undefined);
+  /** The trace id of each remembered answer, by its cards: the memory keeps cards only. */
+  const [traceOf] = useState(() => new WeakMap<readonly IntentCard[], string>());
   /** Typed or edited, and the answer for it is not in yet. */
   const [busy, setBusy] = useState(false);
   const [hidden, setHidden] = useState(false);
@@ -118,7 +123,7 @@ export function IntentBox({
   const topIntentId = hidden || gaveUp ? null : (cards[0]?.intentId ?? null);
 
   // Intent cards going from some to none without a Confirm is a dismissal; so is leaving with one open.
-  useEffect(() => usage.shown(topIntentId), [usage, topIntentId]);
+  useEffect(() => usage.shown(topIntentId, traceId), [usage, topIntentId, traceId]);
   useEffect(() => {
     const onLeave = (): void => usage.left();
     window.addEventListener('pagehide', onLeave);
@@ -191,7 +196,9 @@ export function IntentBox({
             }
             last = answer;
             shownIds.current = answer.cards.map((card) => card.intentId);
+            if (answer.traceId !== undefined) traceOf.set(answer.cards, answer.traceId);
             setCards(answer.cards);
+            setTraceId(answer.traceId);
           }
           if (abort.signal.aborted) return;
           if (last === null) throw new Error('ask answered nothing');
@@ -214,7 +221,7 @@ export function IntentBox({
       clearTimeout(giveUp);
       abort.abort();
     };
-  }, [text, edits, round, reask, memory, acknowledged]);
+  }, [text, edits, round, reask, memory, acknowledged, traceOf]);
 
   useEffect(() => {
     if (busy || !actWhenAnswered.current) return;
@@ -235,6 +242,7 @@ export function IntentBox({
     }
     shownIds.current = remembered.map((card) => card.intentId);
     setCards(remembered);
+    setTraceId(traceOf.get(remembered));
     setBusy(false);
   }
 
@@ -299,7 +307,7 @@ export function IntentBox({
     const cardEdits = Object.entries(edits[card.intentId] ?? {}).map(
       ([fieldId, value]) => [fieldId, { value, by: setBy[card.intentId]?.[fieldId] ?? 'hand' }] as const,
     );
-    usage.confirmed(card.intentId, fieldsCorrectedByHand(Object.fromEntries(cardEdits)));
+    usage.confirmed(card.intentId, fieldsCorrectedByHand(Object.fromEntries(cardEdits)), traceId);
     // What was answered before the confirm is out of date now.
     memory.forget();
     setRound((current) => current + 1);

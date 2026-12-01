@@ -15,6 +15,7 @@
  * confirming an intent card is the page's own server action.
  */
 
+import { randomUUID } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { NextResponse, after } from 'next/server';
 import { z } from 'zod';
@@ -65,6 +66,8 @@ export async function POST(request: Request): Promise<NextResponse> {
   const scope = tenantScopeFor(session);
   // Collects while the ask is answered; sends nothing until `after()` below.
   const recorder = recordAsk();
+  // The ask's trace, named now so the answer can carry it: the usage event brings it back for the outcome score.
+  const traceId = randomUUID();
   const integrations = createIntegrations({
     salt: 'beefcake',
     intentScript: fakeScriptFrom(jar.get(FAKE_SCRIPT_COOKIE)?.value),
@@ -108,11 +111,12 @@ export async function POST(request: Request): Promise<NextResponse> {
       outcome,
       versions: integrations.intent.versions,
       traceLog: integrations.traceLog,
+      id: traceId,
     });
   });
 
   const first = await Promise.race([asking.then((outcome) => ({ outcome })), opened]);
-  if ('opened' in first) return answeredTwice(first.opened, asking);
+  if ('opened' in first) return answeredTwice(first.opened, asking, traceId);
   const { outcome } = first;
 
   // Before the first-use notice is acknowledged nothing is sent to a vendor; the box shows the notice.
@@ -124,19 +128,23 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
   // Replaced by a newer ask: the client is no longer listening.
   if ('aborted' in outcome) return new NextResponse(null, { status: 499, headers: NO_STORE });
-  return NextResponse.json(outcome, { headers: NO_STORE });
+  return NextResponse.json({ ...outcome, traceId }, { headers: NO_STORE });
 }
 
 /** The intent cards now, and the answer with the typed details read when the ask is done. */
-function answeredTwice(opened: AskAnswer, asking: Promise<AskOutcome | NoticeUnacknowledged>): NextResponse {
+function answeredTwice(
+  opened: AskAnswer,
+  asking: Promise<AskOutcome | NoticeUnacknowledged>,
+  traceId: string,
+): NextResponse {
   const encoder = new TextEncoder();
   const lines = new ReadableStream<Uint8Array>({
     async start(controller) {
-      controller.enqueue(encoder.encode(answerLine(opened)));
+      controller.enqueue(encoder.encode(answerLine(opened, traceId)));
       try {
         const outcome = await asking;
         // Replaced by a newer ask: nobody reads the rest. (The notice is settled before anything opens.)
-        if ('available' in outcome) controller.enqueue(encoder.encode(answerLine(outcome)));
+        if ('available' in outcome) controller.enqueue(encoder.encode(answerLine(outcome, traceId)));
         controller.close();
       } catch (error) {
         controller.error(error);

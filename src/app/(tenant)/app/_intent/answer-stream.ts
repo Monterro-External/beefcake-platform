@@ -6,6 +6,9 @@
  * has two: the intent cards as the decision model's answer gives them, sent at
  * once so the card opens, and then the same cards with the typed details read.
  * The last line is the answer; an earlier one is only what to show meanwhile.
+ *
+ * Every line carries the id of the ask's trace (BCPLA-106), which the box sends
+ * back with the usage event so the intent card's outcome lands on that trace.
  */
 
 import type { AskAnswer } from '@/domain/intents';
@@ -15,10 +18,9 @@ export const ANSWER_STREAM_TYPE = 'application/x-ndjson; charset=utf-8';
 /** An answer as the box gets it: with the id of the ask's trace, for the outcome score. */
 export type TracedAnswer = AskAnswer & { readonly traceId?: string };
 
-/** One answer as it is sent: a line of its own. */
+/** One answer as it is sent: a line of its own, with the ask's trace id when it has one. */
 export function answerLine(answer: AskAnswer, traceId?: string): string {
-  void traceId;
-  return `${JSON.stringify(answer)}\n`;
+  return `${JSON.stringify(traceId === undefined ? answer : { ...answer, traceId })}\n`;
 }
 
 /** The answers of one ask, each as soon as its line is complete. */

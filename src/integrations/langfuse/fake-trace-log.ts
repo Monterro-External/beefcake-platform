@@ -35,6 +35,7 @@ const DOWN = { ok: false, message: 'The fake trace log is scripted to be unavail
 export function createFakeTraceLog(options: FakeTraceLogOptions = {}): FakeTraceLog {
   const sent: IntentTrace[] = [];
   const deletes: string[][] = [];
+  const scores: TraceScore[] = [];
   let stored: StoredTrace[] = [...(options.traces ?? [])];
 
   /** The scripted failure, if any. Inside an async method, so a scripted throw is a rejection. */
@@ -54,11 +55,17 @@ export function createFakeTraceLog(options: FakeTraceLogOptions = {}): FakeTrace
     get deletes() {
       return deletes;
     },
-    get scores(): readonly TraceScore[] {
-      throw new Error('not implemented');
+    get scores() {
+      return scores;
     },
-    async score(): Promise<TraceLogOutcome> {
-      throw new Error('not implemented');
+    async score(score): Promise<TraceLogOutcome> {
+      const down = scripted();
+      if (down !== null) return down;
+      // Langfuse replaces a score with the same id; so does the fake.
+      const index = scores.findIndex((kept) => kept.id === score.id);
+      if (index === -1) scores.push(score);
+      else scores[index] = score;
+      return { ok: true };
     },
     async send(trace): Promise<TraceLogOutcome> {
       const down = scripted();

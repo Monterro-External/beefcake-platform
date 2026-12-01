@@ -80,5 +80,9 @@ export function recordAsk(): AskRecorder {
 
 /** Add one score to a trace, for `after()`: resolves whether or not it was written, never rejects. */
 export async function sendScore(traceLog: TraceLog, score: TraceScore): Promise<void> {
-  throw new Error(`not implemented: ${traceLog.name} ${score.id}`);
+  try {
+    await traceLog.score(score);
+  } catch {
+    // Dropped: a score is never on the path of what staff did.
+  }
 }
