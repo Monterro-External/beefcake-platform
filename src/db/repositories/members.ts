@@ -1,5 +1,11 @@
 import { type SQL, and, asc, count, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
-import { type MemberCandidate, MAX_MEMBER_CANDIDATES, lookupWords, wordsMatching } from '@/domain/intents';
+import {
+  type MemberCandidate,
+  MAX_MEMBER_CANDIDATES,
+  lookupIdentifiers,
+  lookupWords,
+  wordsMatching,
+} from '@/domain/intents';
 import { type Member, members, sites, subscriptions } from '../schema';
 import { type TenantScope, guard, guardOne } from './scope';
 
@@ -14,7 +20,9 @@ export interface MemberLookup {
  * The intent box's lookup: which members the typed words point at. A word
  * matches a member when it starts any part of their name, ignoring case; with
  * several words, the members matching the most of them are the result, so a
- * second word narrows the first. Former members are left out.
+ * second word narrows the first. A word that looks like an email address, a
+ * phone number or a card id is matched exactly on that column instead, and
+ * such a match wins over the names. Former members are left out.
  *
  * More than `limit` matches gives the count and no candidates: staff are asked
  * to type more of the name, and nobody is offered to the decision model. A
@@ -26,35 +34,8 @@ export function lookUpMembers(
   text: string,
   limit: number = MAX_MEMBER_CANDIDATES,
 ): MemberLookup {
-  const words = lookupWords(text);
-  if (words.length === 0) return { total: 0, candidates: [] };
-
-  // Every name of the tenant is read and matched here, not in SQL. Measured at
-  // Nordic Fitness Group full scale (23,500 members): a `fold_case(name) like`
-  // per word and name part took 108 ms for a 13-word text, because the case
-  // fold runs once per pattern and row; reading the names takes a few
-  // milliseconds whatever was typed, with no index to keep.
-  const names = guard(
-    scope,
-    'members',
-    scope.db
-      .select({ tenantId: members.tenantId, memberId: members.id, name: members.name })
-      .from(members)
-      .where(and(eq(members.tenantId, scope.tenantId), ne(members.status, 'former')))
-      .all(),
-  );
-
-  let most = 0;
-  let matchingIds: string[] = [];
-  for (const row of names) {
-    const matched = wordsMatching(row.name, words);
-    if (matched === 0 || matched < most) continue;
-    if (matched > most) {
-      most = matched;
-      matchingIds = [];
-    }
-    matchingIds.push(row.memberId);
-  }
+  let matchingIds = membersIdentifiedBy(scope, text);
+  if (matchingIds.length === 0) matchingIds = membersNamedBy(scope, text);
   if (matchingIds.length === 0) return { total: 0, candidates: [] };
   if (matchingIds.length > limit) return { total: matchingIds.length, candidates: [] };
 
@@ -89,6 +70,60 @@ export function lookUpMembers(
     total: matching.length,
     candidates: matching.map((row) => toCandidate(row, siteNames.get(row.homeSiteId) ?? 'Unknown site')),
   };
+}
+
+/** The members whose name the typed words start: those matching the most words. */
+function membersNamedBy(scope: TenantScope, text: string): string[] {
+  const words = lookupWords(text);
+  if (words.length === 0) return [];
+
+  // Every name of the tenant is read and matched here, not in SQL. Measured at
+  // Nordic Fitness Group full scale (23,500 members): a `fold_case(name) like`
+  // per word and name part took 108 ms for a 13-word text, because the case
+  // fold runs once per pattern and row; reading the names takes a few
+  // milliseconds whatever was typed, with no index to keep.
+  const names = guard(
+    scope,
+    'members',
+    scope.db
+      .select({ tenantId: members.tenantId, memberId: members.id, name: members.name })
+      .from(members)
+      .where(and(eq(members.tenantId, scope.tenantId), ne(members.status, 'former')))
+      .all(),
+  );
+
+  let most = 0;
+  let matchingIds: string[] = [];
+  for (const row of names) {
+    const matched = wordsMatching(row.name, words);
+    if (matched === 0 || matched < most) continue;
+    if (matched > most) {
+      most = matched;
+      matchingIds = [];
+    }
+    matchingIds.push(row.memberId);
+  }
+  return matchingIds;
+}
+
+/** The members a typed email address, phone number or card id names exactly. */
+function membersIdentifiedBy(scope: TenantScope, text: string): string[] {
+  const { emails, phones, cardIds } = lookupIdentifiers(text);
+  const exact = [
+    ...(emails.length > 0 ? [inArray(sql`lower(${members.email})`, emails)] : []),
+    ...(phones.length > 0 ? [inArray(members.phone, phones)] : []),
+    ...(cardIds.length > 0 ? [inArray(sql`lower(${members.cardId})`, cardIds)] : []),
+  ];
+  if (exact.length === 0) return [];
+  return guard(
+    scope,
+    'members',
+    scope.db
+      .select({ tenantId: members.tenantId, memberId: members.id })
+      .from(members)
+      .where(and(eq(members.tenantId, scope.tenantId), ne(members.status, 'former'), or(...exact)))
+      .all(),
+  ).map((row) => row.memberId);
 }
 
 function toCandidate(

@@ -58,14 +58,16 @@ test.describe('Typed details in the intent box', { tag: ['@intent-box', '@BCPLA-
 
     await typeInIntentBox(page, TEXT);
     await expect(card.getByLabel('Name', { exact: true })).toHaveValue('Erik Holm');
-    await expect(card.getByLabel('Email', { exact: true })).toHaveValue('');
-    await expect(card.getByText('Suggested: erik.holm@example.com')).toBeVisible();
+    // Offered in the field with Accept, as every suggestion is; it is not the field's value yet.
+    const accept = card.getByRole('button', { name: 'Accept erik.holm@example.com', exact: true });
+    await expect(card.getByLabel('Email', { exact: true })).toHaveValue('erik.holm@example.com');
+    await expect(accept).toBeVisible();
     await expect(confirm).toBeDisabled();
 
-    await card.getByRole('button', { name: 'Accept email', exact: true }).click();
+    await accept.click();
     await expectAnswered(page);
     await expect(card.getByLabel('Email', { exact: true })).toHaveValue('erik.holm@example.com');
-    await expect(card.getByText('Suggested:')).toHaveCount(0);
+    await expect(accept).toHaveCount(0);
     await expect(confirm).toBeEnabled();
   });
 });

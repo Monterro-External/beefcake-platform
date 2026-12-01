@@ -323,15 +323,52 @@ export function intentsFor(role: string): readonly (typeof INTENTS)[number][] {
 
 const MAX_LOOKUP_WORDS = 12;
 
+/** A typed word that names one member outright: matched exactly on its own column, never as a name. */
+const EMAIL_WORD = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_WORD = /^\+?\d{6,}$/;
+const CARD_ID_WORD = /^card_[a-z0-9_]+$/;
+
+export interface LookupIdentifiers {
+  readonly emails: readonly string[];
+  readonly phones: readonly string[];
+  readonly cardIds: readonly string[];
+}
+
+function typedWords(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/\s+/)
+    .map((word) => word.replace(/[.,;:!?]+$/, ''))
+    .filter((word) => word.length > 0);
+}
+
+function isIdentifier(word: string): boolean {
+  return EMAIL_WORD.test(word) || PHONE_WORD.test(word) || CARD_ID_WORD.test(word);
+}
+
 /**
- * The typed words a member is looked up by: every word of two letters or more,
- * lower-cased, each with the spellings it is tried as. A trailing s is also
- * tried without it, so "annas" finds Anna. No misspelling tolerance.
+ * The typed words that look like an email address, a phone number or a card
+ * id, lower-cased. Each is matched exactly on its column and is not a name word.
+ */
+export function lookupIdentifiers(text: string): LookupIdentifiers {
+  const words = [...new Set(typedWords(text))].slice(0, MAX_LOOKUP_WORDS);
+  return {
+    emails: words.filter((word) => EMAIL_WORD.test(word)),
+    phones: words.filter((word) => PHONE_WORD.test(word)),
+    cardIds: words.filter((word) => CARD_ID_WORD.test(word)),
+  };
+}
+
+/**
+ * The typed words a member is looked up by name with: every word of two
+ * letters or more, lower-cased, each with the spellings it is tried as. A
+ * trailing s is also tried without it, so "annas" finds Anna. No misspelling
+ * tolerance.
  */
 export function lookupWords(text: string): string[][] {
-  const words = text
-    .toLowerCase()
-    .split(/[^\p{L}]+/u)
+  const words = typedWords(text)
+    .filter((word) => !isIdentifier(word))
+    .flatMap((word) => word.split(/[^\p{L}]+/u))
     .filter((word) => word.length >= 2);
   const unique = [...new Set(words)].slice(0, MAX_LOOKUP_WORDS);
   return unique.map((word) => (word.length > 2 && word.endsWith('s') ? [word, word.slice(0, -1)] : [word]));

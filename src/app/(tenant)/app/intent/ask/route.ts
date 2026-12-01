@@ -9,8 +9,10 @@
  * cards as the decision model's answer gives them, at once, and then the cards
  * with the details read (`answer-stream.ts`). Every other ask is one JSON body.
  *
- * Whose members are looked up comes from the session alone. Nothing is saved
- * here: confirming an intent card is the page's own server action.
+ * Whose members are looked up comes from the session alone, and so does whether
+ * the staff user has acknowledged the first-use notice: until then nothing is
+ * looked up or sent, whatever the client does. Nothing is saved here:
+ * confirming an intent card is the page's own server action.
  */
 
 import { cookies } from 'next/headers';
@@ -22,7 +24,8 @@ import { timezoneForCountry } from '@/jobs/runner';
 import { clock } from '@/lib/clock';
 import { getSession, tenantScopeFor } from '@/lib/session';
 import { ANSWER_STREAM_TYPE, answerLine } from '../../_intent/answer-stream';
-import { type AskOutcome, askIntents } from '../../_intent/ask';
+import type { AskOutcome } from '../../_intent/ask';
+import { type NoticeUnacknowledged, askAfterNotice } from '../../_intent/opt-in';
 import { FAKE_SCRIPT_COOKIE, fakeScriptFrom } from '../../_intent/fake-script';
 
 export const dynamic = 'force-dynamic';
@@ -56,7 +59,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   const opened = new Promise<{ readonly opened: AskAnswer }>((resolve) => {
     open = (answer) => resolve({ opened: answer });
   });
-  const asking = askIntents(
+  const asking = askAfterNotice(
     tenantScopeFor(session),
     {
       text: body.data.text,
@@ -73,22 +76,30 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   const first = await Promise.race([asking.then((outcome) => ({ outcome })), opened]);
   if ('opened' in first) return answeredTwice(first.opened, asking);
+  const { outcome } = first;
 
+  // Before the first-use notice is acknowledged nothing is sent to a vendor; the box shows the notice.
+  if ('notice' in outcome) {
+    return NextResponse.json(
+      { error: 'Acknowledge the first-use notice first', notice: outcome.notice },
+      { status: 409, headers: NO_STORE },
+    );
+  }
   // Replaced by a newer ask: the client is no longer listening.
-  if ('aborted' in first.outcome) return new NextResponse(null, { status: 499, headers: NO_STORE });
-  return NextResponse.json(first.outcome, { headers: NO_STORE });
+  if ('aborted' in outcome) return new NextResponse(null, { status: 499, headers: NO_STORE });
+  return NextResponse.json(outcome, { headers: NO_STORE });
 }
 
 /** The intent cards now, and the answer with the typed details read when the ask is done. */
-function answeredTwice(opened: AskAnswer, asking: Promise<AskOutcome>): NextResponse {
+function answeredTwice(opened: AskAnswer, asking: Promise<AskOutcome | NoticeUnacknowledged>): NextResponse {
   const encoder = new TextEncoder();
   const lines = new ReadableStream<Uint8Array>({
     async start(controller) {
       controller.enqueue(encoder.encode(answerLine(opened)));
       try {
         const outcome = await asking;
-        // Replaced by a newer ask: nobody reads the rest.
-        if (!('aborted' in outcome)) controller.enqueue(encoder.encode(answerLine(outcome)));
+        // Replaced by a newer ask: nobody reads the rest. (The notice is settled before anything opens.)
+        if ('available' in outcome) controller.enqueue(encoder.encode(answerLine(outcome)));
         controller.close();
       } catch (error) {
         controller.error(error);

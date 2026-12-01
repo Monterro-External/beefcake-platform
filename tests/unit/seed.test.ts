@@ -234,6 +234,11 @@ describe('the twelve tenants', () => {
     );
     expect(on.map((r) => r.name)).toEqual(['Puls Träning']);
   });
+
+  it('leaves the intent box notice for every user to acknowledge themselves', () => {
+    // The first-use notice is each staff user's own to read: the seed acknowledges it for nobody.
+    expect(sql('select id from users where intent_notice_acknowledged_at is not null')).toEqual([]);
+  });
 });
 
 describe('every row belongs to exactly one tenant', () => {
