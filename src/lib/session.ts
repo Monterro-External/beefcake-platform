@@ -87,6 +87,8 @@ export const PERMISSIONS = {
   'settings.read': ['owner', 'site_manager'],
   'settings.write': ['owner'],
   'access.read': ['owner', 'site_manager', 'front_desk'],
+  // Asking the intent box, and acknowledging its first-use notice. Which cards a role gets is `intentsFor(role)`.
+  'intent_box.use': ['owner', 'site_manager', 'front_desk'],
   // The member app. A member acts on their own record only, which the actions
   // enforce by comparing the session member to the subject.
   'self.book': ['member'],

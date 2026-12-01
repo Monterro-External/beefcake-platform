@@ -56,6 +56,7 @@ export function writeCore(
     'role',
     'memberId',
     'createdAt',
+    'intentNoticeAcknowledgedAt',
   ]);
   const planRows = new BulkInserter(sqlite, 'plans', [
     'id',
@@ -117,6 +118,7 @@ export function writeCore(
       role: 'beefcake_admin',
       memberId: null,
       createdAt: `${addMonths(anchors.today, -40)}T08:00:00.000Z`,
+      intentNoticeAcknowledgedAt: null,
     });
   }
 
@@ -167,6 +169,7 @@ export function writeCore(
         role: person.role,
         memberId: null,
         createdAt: tenant.createdAt,
+        intentNoticeAcknowledgedAt: null,
       });
     }
 
@@ -243,6 +246,7 @@ export function writeCore(
         role: 'member',
         memberId: member.id,
         createdAt: `${member.joinedOn}T09:05:00.000Z`,
+        intentNoticeAcknowledgedAt: null,
       });
     }
   }

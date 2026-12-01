@@ -15,6 +15,8 @@
  */
 
 import type { Currency } from '@/domain/money';
+import type { IntentTrace } from '@/domain/intent-log';
+import type { DecisionAnswers, DecisionQuestions } from '@/domain/intents';
 import type { FailureCode } from '@/domain/retry-policy';
 
 // ---------------------------------------------------------------------------
@@ -136,4 +138,126 @@ export type SendOutcome =
 export interface EmailSender {
   readonly name: string;
   send(message: Message): SendOutcome;
+}
+
+// ---------------------------------------------------------------------------
+// Intent engine (ADR-0010)
+// ---------------------------------------------------------------------------
+
+/**
+ * The two models behind the intent box. The decision model picks among fixed
+ * options and gives each a probability; the generative model copies typed
+ * details (a name, an email) out of the text.
+ */
+export const INTENT_MODELS = ['decide', 'read'] as const;
+export type IntentModel = (typeof INTENT_MODELS)[number];
+
+export interface DecideRequest {
+  /** What staff typed, as typed. */
+  readonly text: string;
+  readonly questions: DecisionQuestions;
+}
+
+/** Why a model gave no answer. `aborted` is the caller's own signal, never a failure. */
+export interface IntentEngineFailure {
+  readonly ok: false;
+  readonly reason: 'unavailable' | 'aborted';
+  readonly message: string;
+  /** The vendor's HTTP status when it answered with one, such as 429. Never set by the fake. */
+  readonly status?: number;
+}
+
+export type DecideOutcome =
+  | {
+      readonly ok: true;
+      readonly answers: DecisionAnswers;
+      /** Tokens the vendor billed for the call, when it says. */
+      readonly tokens?: number | null;
+    }
+  | IntentEngineFailure;
+
+export interface ReadRequest {
+  readonly text: string;
+  /** Detail id to what to copy out of the text, such as `email: "an email address"`. */
+  readonly details: Readonly<Record<string, string>>;
+}
+
+export type ReadOutcome =
+  | {
+      readonly ok: true;
+      readonly values: Readonly<Record<string, string | null>>;
+      readonly tokens?: number | null;
+    }
+  | IntentEngineFailure;
+
+/**
+ * Both calls are asynchronous, the only ones below a page that are, and
+ * neither throws: an outage is an outcome. `signal` is the request's own abort
+ * signal, passed on so a replaced ask stops at the vendor too.
+ */
+export interface IntentEngine {
+  readonly name: string;
+  /** The model version behind each call. Pinned constants for the live engine, `fake` for the fake. */
+  readonly versions: Readonly<Record<IntentModel, string>>;
+  decide(request: DecideRequest, signal?: AbortSignal): Promise<DecideOutcome>;
+  read(request: ReadRequest, signal?: AbortSignal): Promise<ReadOutcome>;
+}
+
+/**
+ * One finished call to either model, as `IntegrationOptions.onIntentCall` gets
+ * it: what logging after the response is built from. `text` is what staff
+ * typed, unmasked: mask it before it leaves the server.
+ */
+export interface IntentEngineCall {
+  readonly model: IntentModel;
+  /** The engine's name: `live-intent-engine` or `fake-intent-engine`. */
+  readonly engine: string;
+  readonly version: string;
+  readonly text: string;
+  readonly ok: boolean;
+  readonly reason?: IntentEngineFailure['reason'];
+  readonly status?: number;
+  readonly tokens?: number | null;
+  readonly elapsedMs: number;
+}
+
+// ---------------------------------------------------------------------------
+// Trace log: Langfuse (ADR-0010)
+// ---------------------------------------------------------------------------
+
+/** A trace as the trace log lists it back: enough to decide whether it has been kept long enough. */
+export interface StoredTrace {
+  readonly id: string;
+  readonly name: string;
+  /** The instant the trace is dated, as an ISO string. */
+  readonly at: string;
+  /** Whose it is: for an ask, the tenant id. */
+  readonly userId?: string | null;
+}
+
+export type TraceLogOutcome = { readonly ok: true } | { readonly ok: false; readonly message: string };
+
+export type TraceEraseOutcome =
+  | { readonly ok: true; readonly deleted: number }
+  | { readonly ok: false; readonly message: string };
+
+export type TraceListOutcome =
+  | { readonly ok: true; readonly traces: readonly StoredTrace[] }
+  | { readonly ok: false; readonly message: string };
+
+/**
+ * Where the intent box's asks are logged, and deleted from when they are old:
+ * Langfuse, or the in-memory fake. Asynchronous like the intent engine, and
+ * like it no call throws: a log that fails is an outcome the caller drops.
+ * A trace is already masked when it gets here (`askTrace()`).
+ */
+export interface TraceLog {
+  readonly name: string;
+  send(trace: IntentTrace): Promise<TraceLogOutcome>;
+  /** The traces of one name dated before an instant, oldest first, at most a night's worth. */
+  tracesBefore(query: { readonly name: string; readonly before: Date }): Promise<TraceListOutcome>;
+  /** Delete by id. Deleting a trace that is already gone is not a failure. */
+  deleteTraces(ids: readonly string[]): Promise<TraceLogOutcome>;
+  /** Delete every trace filed under one tenant id (`userId`), for a tenant that leaves. */
+  deleteTenantTraces(tenantId: string): Promise<TraceEraseOutcome>;
 }

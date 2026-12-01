@@ -12,3 +12,4 @@ export * as subscriptions from './subscriptions';
 export * as health from './health';
 export * as billing from './billing';
 export * as calendarFile from './calendar-file';
+export * as intents from './intents';

@@ -32,18 +32,21 @@
       ]
     }
   },
-  // `.next/types` is deliberately not included: `npm run typecheck` should work
-  // on a clean clone, before anything has been built. `next build` validates the
-  // generated route types on its own.
+  // `next dev` adds its build folder's generated types here on every start, so
+  // both folders are listed (`.next-e2e` is the e2e server's, playwright.config.ts)
+  // and a test run leaves this file unchanged. A pattern with no files is fine:
+  // `npm run typecheck` still works on a clean clone, before anything is built.
   "include": [
     "**/*.ts",
     "**/*.tsx",
     "next-env.d.ts",
-    ".next/types/**/*.ts"
+    ".next/types/**/*.ts",
+    ".next-e2e/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
     ".next",
+    ".next-e2e",
     "tests/e2e"
   ]
 }

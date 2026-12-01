@@ -17,11 +17,14 @@ export function Shell({
   session,
   nav,
   surface,
+  belowHeader,
   children,
 }: {
   session: Session;
   nav: readonly NavItem[];
   surface: Surface;
+  /** A full-width row between the header and the page, such as the tenant surface's intent box. */
+  belowHeader?: ReactNode;
   children: ReactNode;
 }) {
   const contextName =
@@ -60,6 +63,8 @@ export function Shell({
           </div>
         </div>
       </header>
+
+      {belowHeader}
 
       <main className="mx-auto max-w-shell px-6 py-6">{children}</main>
     </div>
