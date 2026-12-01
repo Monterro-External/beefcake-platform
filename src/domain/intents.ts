@@ -312,22 +312,20 @@ function choiceOptions(field: ChoiceField, choices: FieldChoices): readonly Fiel
 }
 
 /**
- * Every question for one pause in typing, in one request: which intent, the
- * separate on-topic check, the personal-data question, and per field of each
- * intent one choice and one "did the text mention it".
+ * Step 1 of a pause in typing, choose (ADR-0011): which intent, the separate
+ * on-topic check and the personal-data question. The intents are offered by
+ * name and description only; no field of any intent is asked here.
  *
  * `catalogue` is every intent the model chooses among, which may be more than
- * the `intents` an intent card can be built for: a task the role may not do
+ * the intents an intent card can be built for: a task the role may not do
  * must be recognised as that task, or the model is left to pick the nearest
  * one the role may do and staff get a wrong intent card instead of none.
+ *
+ * The view question (the view map, BCPLA-112) belongs here too, as a question
+ * of its own beside the intent question, never as more options in it.
  */
-export function buildQuestions(
-  intents: readonly IntentDescription[],
-  candidates: readonly MemberCandidate[],
-  catalogue: readonly IntentDescription[] = intents,
-  choices: FieldChoices = {},
-): DecisionQuestions {
-  const questions: Record<string, DecisionQuestion> = {
+export function buildChooseQuestions(catalogue: readonly IntentDescription[]): DecisionQuestions {
+  return {
     [INTENT_QUESTION]: {
       type: 'choice',
       instructions: 'Which task is the text asking for?',
@@ -336,6 +334,19 @@ export function buildQuestions(
     [ON_TOPIC_QUESTION]: { type: 'yes_no', instructions: ON_TOPIC_INSTRUCTIONS },
     [PERSONAL_DATA_QUESTION]: { type: 'yes_no', instructions: PERSONAL_DATA_INSTRUCTIONS },
   };
+}
+
+/**
+ * Step 2 of a pause in typing, fill (ADR-0011): per field of each given intent
+ * one choice and one "did the text mention it". Only the intents whose intent
+ * cards are shown are given, so the catalogue grows without every ask growing.
+ */
+export function buildFillQuestions(
+  intents: readonly IntentDescription[],
+  candidates: readonly MemberCandidate[],
+  choices: FieldChoices = {},
+): DecisionQuestions {
+  const questions: Record<string, DecisionQuestion> = {};
   for (const intent of intents) {
     for (const field of intent.fields) {
       // Read from the text as typed: the model is only asked whether the text gives it.
@@ -359,20 +370,27 @@ export function buildQuestions(
   return questions;
 }
 
-export function buildChooseQuestions(_catalogue: readonly IntentDescription[]): DecisionQuestions {
-  throw new Error('not implemented');
-}
-
-export function buildFillQuestions(
-  _intents: readonly IntentDescription[],
-  _candidates: readonly MemberCandidate[],
-  _choices: FieldChoices = {},
+/**
+ * Both steps of a pause in one request: choosing among `catalogue`, and the
+ * field questions of every one of `intents`. The measurement's fixtures and
+ * the tests of the fake read a whole pause this way.
+ */
+export function buildQuestions(
+  intents: readonly IntentDescription[],
+  candidates: readonly MemberCandidate[],
+  catalogue: readonly IntentDescription[] = intents,
+  choices: FieldChoices = {},
 ): DecisionQuestions {
-  throw new Error('not implemented');
+  return { ...buildChooseQuestions(catalogue), ...buildFillQuestions(intents, candidates, choices) };
 }
 
-export function shownIntents<I extends IntentDescription>(_intents: readonly I[], _shown: readonly string[]): I[] {
-  throw new Error('not implemented');
+/**
+ * The intents whose intent cards were shown on the last pause, of those the
+ * role may do, in the catalogue's order and at most three: their field
+ * questions go in the same request as step 1. A first pause has none.
+ */
+export function shownIntents<I extends IntentDescription>(intents: readonly I[], shown: readonly string[]): I[] {
+  return intents.filter((intent) => shown.includes(intent.id)).slice(0, MAX_INTENT_CARDS);
 }
 
 // ---------------------------------------------------------------------------

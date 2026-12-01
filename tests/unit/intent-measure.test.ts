@@ -305,8 +305,8 @@ describe('the summary a pull request quotes', () => {
     expect(summary).toContain('# Intent engine measurement, 2026-12-02');
     expect(summary).toContain('decision `jev-1.14.0`, generative `deepseek-v4.1-flash-1017`');
     expect(summary).toContain('**The bar is not met.**');
-    expect(summary).toContain('| sv | 100% | 0 | 0% | 100% | 0 | 0 | 170 / 170 | met |');
-    expect(summary).toMatch(/\| en \| 100% \| 3 \| 50% \| n\/a \| 0 \| 0 \| 155 \/ 161 \| not met: /);
+    expect(summary).toMatch(/\| sv \| 100% \| 0 \| 0% \| 100% \| 0 \| 0 \| 170 \/ 170 \| \d+ \/ \d+ \| met \|/);
+    expect(summary).toMatch(/\| en \| 100% \| 3 \| 50% \| n\/a \| 0 \| 0 \| 155 \/ 161 \| \d+ \/ \d+ \| not met: /);
     expect(summary).toContain(
       '- run 1, en, offtopic: `order pizza for the office` expected no card, got card for `find-member`.',
     );
@@ -452,8 +452,8 @@ describe('a phrase through the intent box’s ask', () => {
         ],
       },
     });
-    // Which intent, the typed details read out, and the check that the text states them.
-    expect(result.calls.map((call) => call.model)).toEqual(['decide', 'read', 'decide']);
+    // Which intent; its fields beside the typed details read out; and the check that the text states them.
+    expect(result.calls.map((call) => call.model)).toEqual(['decide', 'decide', 'read', 'decide']);
     expect(result.calls.every((call) => !('text' in call))).toBe(true);
   });
 

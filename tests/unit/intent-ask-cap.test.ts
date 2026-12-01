@@ -91,7 +91,8 @@ describe('the daily ask cap', () => {
 
   it('answers ask number 5,000 as usual', async () => {
     const counts: AskCounts = new Map([[puls, { day: PINNED_TODAY, asks: 4999 }]]);
-    expect(await ask(counts)).toEqual({ available: true, decides: 1 });
+    // A first pause: step 1 chooses Freeze, step 2 fills its fields (ADR-0011).
+    expect(await ask(counts)).toEqual({ available: true, decides: 2 });
     expect(capErrors(puls)).toHaveLength(0);
   });
 
@@ -123,7 +124,7 @@ describe('the daily ask cap', () => {
     await ask(counts);
 
     const nextDay = new Date('2026-08-27T07:00:00.000Z');
-    expect(await ask(counts, { today: TOMORROW, now: nextDay })).toEqual({ available: true, decides: 1 });
+    expect(await ask(counts, { today: TOMORROW, now: nextDay })).toEqual({ available: true, decides: 2 });
     expect(counts.get(puls)).toEqual({ day: TOMORROW, asks: 1 });
 
     counts.set(puls, { day: TOMORROW, asks: 5000 });

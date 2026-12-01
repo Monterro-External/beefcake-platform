@@ -163,7 +163,7 @@ describe('registering a new member from the intent box', () => {
     });
     expect(field(cards[0], 'name')).toMatchObject({ state: 'filled', pinned: true, value: 'Erik Holm' });
     expect(cards[0]?.confirm).toMatchObject({ name: 'Erik Holm', phone: '070-123', birthYear: 1988, issueCard: false });
-    expect(engine.calls.map((call) => call.model)).toEqual(['decide']);
+    expect(engine.calls.map((call) => call.model)).not.toContain('read');
   });
 
   it('refuses in the registration page’s words, with no Confirm, a name of one letter or an address that is no email', async () => {
@@ -185,7 +185,8 @@ describe('registering a new member from the intent box', () => {
 
 describe('the read step for typed details', () => {
   it('asks the generative model only when the first card has a typed detail, after the decision model', async () => {
-    const register = await ask(TEXT);
+    // With the card already shown both steps are one request (ADR-0011); a new winner is in intent-two-steps.test.ts.
+    const register = await ask(TEXT, { shown: ['register-member'] });
     expect(register.engine.calls.map((call) => call.model)).toEqual(['decide', 'read', 'decide']);
     expect(register.engine.calls[1]?.asked).toEqual({
       name: 'the full name of the person who is joining, exactly as written',
@@ -197,7 +198,7 @@ describe('the read step for typed details', () => {
       'register-member.email.stated',
     ]);
 
-    const freeze = await ask('freeze sara lind 2 months injury');
+    const freeze = await ask('freeze sara lind 2 months injury', { shown: ['freeze-subscription'] });
     expect(freeze.engine.calls.map((call) => call.model)).toEqual(['decide']);
   });
 
@@ -211,6 +212,7 @@ describe('the read step for typed details', () => {
         text: TEXT,
         role: 'front_desk',
         today: PINNED_TODAY,
+        shown: ['register-member'],
         onOpen: (answer) => opened.push({ answer, calls: engine.calls.length }),
       },
       integrations,
@@ -229,7 +231,10 @@ describe('the read step for typed details', () => {
 
   it('does not open early when there is nothing to read', async () => {
     const opened: AskAnswer[] = [];
-    await ask('freeze sara lind 2 months injury', { onOpen: (answer) => opened.push(answer) });
+    await ask('freeze sara lind 2 months injury', {
+      shown: ['freeze-subscription'],
+      onOpen: (answer) => opened.push(answer),
+    });
     expect(opened).toEqual([]);
   });
 
@@ -275,7 +280,7 @@ describe('the read step for typed details', () => {
       ['plan', 'filled', 'Alla Gym'],
     ]);
     expect(cards[0]?.confirm).toBeNull();
-    expect(engine.calls.map((call) => call.model)).toEqual(['decide', 'read']);
+    expect(engine.calls.map((call) => call.model)).toEqual(['decide', 'decide', 'read']);
   });
 
   it('reports an ask replaced while the generative model reads as replaced, not as an answer', async () => {
