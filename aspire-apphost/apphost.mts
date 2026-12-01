@@ -1,9 +1,7 @@
 // Aspire TypeScript AppHost
 // For more information, see: https://aspire.dev
 
-import { connect } from 'node:net';
-
-import { createBuilder, HealthStatus, type ContainerResourcePromise } from './.aspire/modules/aspire.mjs';
+import { createBuilder, type ContainerResourcePromise } from './.aspire/modules/aspire.mjs';
 
 const PROJECT = 'beefcake-platform';
 
@@ -12,7 +10,7 @@ const PROJECT = 'beefcake-platform';
  * `docker compose ls` show every container from this AppHost in one group.
  * Wrap each `addContainer()` (or container integration) in it.
  */
-export const grouped = (container: ContainerResourcePromise): ContainerResourcePromise =>
+export const grouped = <T extends { withContainerRuntimeArgs(args: string[]): T }>(container: T): T =>
     container.withContainerRuntimeArgs(['--label', `com.docker.compose.project=${PROJECT}`]);
 
 const builder = await createBuilder();
@@ -38,56 +36,22 @@ const LANGFUSE_PUBLIC_KEY = 'pk-lf-beefcake-local';
 const LANGFUSE_SECRET_KEY = 'sk-lf-beefcake-local';
 const volume = (store: string): { name: string } => ({ name: `beefcake-langfuse-${store}` });
 
+// The PostgreSQL integration, not a plain container: its health check
+// connects to the database, so `waitFor()` holds Langfuse back until Postgres
+// accepts connections. A plain container only waits until it runs, and on a
+// first start Langfuse would run its migrations too early and exit.
 const langfusePostgres = await grouped(
     builder
-        .addContainer('langfuse-postgres', { image: 'docker.io/postgres', tag: '17.7' })
-        .withEnvironment('POSTGRES_USER', 'postgres')
-        .withEnvironment('POSTGRES_PASSWORD', 'postgres')
+        .addPostgres('langfuse-postgres', {
+            userName: builder.addParameter('langfuse-postgres-user', { value: 'postgres' }),
+            password: builder.addParameter('langfuse-postgres-password', { value: 'postgres', secret: true }),
+        })
+        .withImageTag('17.7')
         .withEnvironment('POSTGRES_DB', 'postgres')
         .withEnvironment('TZ', 'UTC')
         .withEnvironment('PGTZ', 'UTC')
-        .withVolume('/var/lib/postgresql/data', volume('postgres'))
-        .withEndpoint({ name: 'tcp', targetPort: 5432 }),
+        .withDataVolume(volume('postgres')),
 );
-
-/**
- * Postgres answers the protocol only once it accepts connections: during its
- * first start the image runs a temporary server that listens on no TCP port.
- * A bare TCP connect is not enough, because the AppHost's proxy accepts it
- * before Postgres listens. So the check sends an SSLRequest and waits for the
- * one-byte answer ('S' or 'N'), as `pg_isready` does in upstream's compose
- * file. Without it, Langfuse can run its migrations too early and exit.
- */
-const postgresAnswers = (host: string, port: number): Promise<boolean> =>
-    new Promise((resolve) => {
-        const socket = connect({ host, port });
-        const done = (ready: boolean): void => {
-            socket.destroy();
-            resolve(ready);
-        };
-        socket.setTimeout(2000, () => done(false));
-        socket.once('error', () => done(false));
-        socket.once('close', () => done(false));
-        socket.once('connect', () => {
-            const sslRequest = Buffer.alloc(8);
-            sslRequest.writeInt32BE(8, 0);
-            sslRequest.writeInt32BE(80877103, 4);
-            socket.write(sslRequest);
-        });
-        socket.once('data', (answer) => done(answer[0] === 0x53 || answer[0] === 0x4e));
-    });
-
-const langfusePostgresEndpoint = await langfusePostgres.getEndpoint('tcp');
-await builder.addHealthCheck('langfuse-postgres-ready', async () => {
-    if (!(await langfusePostgresEndpoint.isAllocated())) {
-        return { status: HealthStatus.Unhealthy, description: 'Postgres has no port yet.' };
-    }
-    const ready = await postgresAnswers(await langfusePostgresEndpoint.host(), await langfusePostgresEndpoint.port());
-    return ready
-        ? { status: HealthStatus.Healthy }
-        : { status: HealthStatus.Unhealthy, description: 'Postgres does not accept connections yet.' };
-});
-await langfusePostgres.withHealthCheck('langfuse-postgres-ready');
 
 const langfuseClickhouse = await grouped(
     builder
