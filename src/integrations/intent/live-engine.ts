@@ -11,10 +11,12 @@
  *
  * The model versions are pinned here and nowhere else. The thresholds in
  * `src/domain/intents.ts` are tuned against these versions, so changing one is
- * a pull request with a fresh run of the phrase set, never a setting.
+ * a pull request with a fresh run of the phrase set, never a setting. A
+ * candidate version is asked for only by the measurement, through
+ * `createCandidateIntentEngine()`.
  */
 
-import type { Candidate } from '@/domain/intent-candidate';
+import { type Candidate, candidateVersions } from '@/domain/intent-candidate';
 import type { ModelVersions } from '@/domain/intent-evals';
 import type { ModelPrice, ModelPrices } from '@/domain/intent-speed-cost';
 import type { DecisionAnswer, DecisionQuestion } from '@/domain/intents';
@@ -140,6 +142,10 @@ function readValues(reply: string, details: ReadRequest['details']): Record<stri
 }
 
 export function createLiveIntentEngine(options: LiveIntentEngineOptions): IntentEngine {
+  return liveEngine(options, 'live-intent-engine', { decide: JEV_MODEL, read: GRUNDEN_MODEL });
+}
+
+function liveEngine(options: LiveIntentEngineOptions, name: string, versions: ModelVersions): IntentEngine {
   const send: IntentFetch = options.fetch ?? ((url, init) => fetch(url, init));
   const timeoutMs = options.timeoutMs ?? INTENT_MODEL_TIMEOUT_MS;
 
@@ -177,8 +183,8 @@ export function createLiveIntentEngine(options: LiveIntentEngineOptions): Intent
   }
 
   return {
-    name: 'live-intent-engine',
-    versions: { decide: JEV_MODEL, read: GRUNDEN_MODEL },
+    name,
+    versions,
 
     async decide(request: DecideRequest, signal?: AbortSignal): Promise<DecideOutcome> {
       const questions = Object.fromEntries(
@@ -188,7 +194,7 @@ export function createLiveIntentEngine(options: LiveIntentEngineOptions): Intent
         'decide',
         JEV_ENDPOINT,
         options.typesafeKey,
-        { model: JEV_MODEL, state: request.text, questions },
+        { model: versions.decide, state: request.text, questions },
         signal,
       );
       if (!sent.ok) return sent;
@@ -209,7 +215,7 @@ export function createLiveIntentEngine(options: LiveIntentEngineOptions): Intent
         'read',
         GRUNDEN_ENDPOINT,
         options.grundenKey,
-        { model: GRUNDEN_MODEL, messages: readMessages(request), temperature: 0, max_tokens: 300 },
+        { model: versions.read, messages: readMessages(request), temperature: 0, max_tokens: 300 },
         signal,
       );
       if (!sent.ok) return sent;
@@ -232,6 +238,6 @@ export function createLiveIntentEngine(options: LiveIntentEngineOptions): Intent
  * BCPLA-114). Only the measurement builds it: `createIntegrations()`, and so
  * the intent box, never does.
  */
-export function createCandidateIntentEngine(_options: LiveIntentEngineOptions, _candidate: Candidate): IntentEngine {
-  throw new Error('not implemented');
+export function createCandidateIntentEngine(options: LiveIntentEngineOptions, candidate: Candidate): IntentEngine {
+  return liveEngine(options, 'candidate-intent-engine', candidateVersions({ decide: JEV_MODEL, read: GRUNDEN_MODEL }, candidate));
 }
