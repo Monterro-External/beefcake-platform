@@ -16,6 +16,7 @@
  */
 
 import type { PlainDate } from './dates';
+import { SOMETHING_ELSE } from './intent-catalogue';
 import type { SpeedAndCost } from './intent-speed-cost';
 import type { FieldState, IntentCard, IntentRole } from './intents';
 
@@ -71,14 +72,17 @@ export interface Answer {
   readonly firstCard: string | null;
   /** The typed-detail fields of the first card. Empty when it has none. */
   readonly typed: readonly TypedAnswer[];
+  /** The signpost, or `something-else`, that ranked first; null when none did. Left out by older answers. */
+  readonly signpost?: string | null;
 }
 
 /** The answer in an ask's intent cards: the first card and its typed-detail fields. */
-export function answerOf(cards: readonly IntentCard[]): Answer {
+export function answerOf(cards: readonly IntentCard[], signpost: string | null = null): Answer {
   const [first] = cards;
-  if (first === undefined) return { firstCard: null, typed: [] };
+  if (first === undefined) return { firstCard: null, typed: [], signpost };
   return {
     firstCard: first.intentId,
+    signpost,
     typed: first.fields
       .filter((field) => field.kind === 'text')
       // A suggested value waits in the candidates until staff accept it.
@@ -101,6 +105,11 @@ export interface Scores {
   readonly typedReadRight: number | null;
   /** Typed details filled with a value the text does not contain. */
   readonly typedFilledWrong: number;
+  /**
+   * For a no intent phrase only: 1 when its signpost (Something else when it
+   * names none) ranked first. Not part of the bar and not of must-pass.
+   */
+  readonly rightSignpost?: number;
 }
 
 export function scoreAnswer(phrase: Phrase, answer: Answer): Scores {
@@ -131,7 +140,37 @@ export function scoreAnswer(phrase: Phrase, answer: Answer): Scores {
     typedRight,
     typedReadRight: expected.length === 0 ? null : typedRight / expected.length,
     typedFilledWrong,
+    ...(phrase.kind === 'no-intent' ? { rightSignpost: answer.signpost === expectedSignpost(phrase) ? 1 : 0 } : {}),
   };
+}
+
+/** What a no intent phrase should rank first: its signpost, or Something else when it names none. */
+export function expectedSignpost(phrase: Phrase): string {
+  return phrase.signpost ?? SOMETHING_ELSE.id;
+}
+
+/** One language's no intent asks, and how many chose the expected signpost or Something else. */
+export interface LanguageSignposts {
+  readonly lang: string;
+  readonly asks: number;
+  readonly right: number;
+}
+
+/**
+ * Per language, in the order the languages first appear: the no intent asks
+ * and how many ranked their signpost (or Something else) first. An unanswered
+ * ask counts, as not right.
+ */
+export function signpostsByLanguage(asks: readonly ScoredAsk[]): LanguageSignposts[] {
+  const byLang = new Map<string, { asks: number; right: number }>();
+  for (const ask of asks) {
+    if (ask.kind !== 'no-intent') continue;
+    const tally = byLang.get(ask.lang) ?? { asks: 0, right: 0 };
+    tally.asks += 1;
+    if (ask.scores?.rightSignpost === 1) tally.right += 1;
+    byLang.set(ask.lang, tally);
+  }
+  return [...byLang].map(([lang, tally]) => ({ lang, ...tally }));
 }
 
 /** A stable id for a phrase, so its dataset item survives reordering the file. */
@@ -375,11 +414,15 @@ export function mustPassFailures(phrases: readonly Phrase[], asks: readonly Phra
 // Comparing with the latest committed measurement
 // ---------------------------------------------------------------------------
 
-/** Right in a run: the right card decision, every typed detail read right and nothing filled the text lacks. */
+/**
+ * Right in a run: the right card decision, the expected signpost for a no
+ * intent phrase, every typed detail read right and nothing filled the text lacks.
+ */
 function isRight(scores: Scores | null): boolean {
   return (
     scores !== null &&
     scores.rightCardDecision === 1 &&
+    scores.rightSignpost !== 0 &&
     scores.typedRight === scores.typedExpected &&
     scores.typedFilledWrong === 0
   );
@@ -466,7 +509,8 @@ export interface ModelVersions {
   readonly read: string;
 }
 
-function slug(text: string): string {
+/** Text as a part of a result file's name. */
+export function slug(text: string): string {
   return text
     .toLowerCase()
     .replace(/[^a-z0-9.]+/g, '-')

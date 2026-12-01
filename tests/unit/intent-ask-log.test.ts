@@ -80,7 +80,11 @@ describe('logging an ask', () => {
     expect(trace?.metadata.staff_user_id).toBe('usr_frontdesk');
     expect(trace?.metadata.intent).toBe('freeze-subscription');
     expect(trace?.metadata.model_versions).toEqual({ decide: 'fake', read: 'fake' });
-    expect(trace?.calls).toMatchObject([{ model: 'decide', version: 'fake', ok: true }]);
+    // A first pause: step 1 chooses, step 2 fills the new winner's fields (ADR-0011).
+    expect(trace?.calls).toMatchObject([
+      { model: 'decide', version: 'fake', ok: true },
+      { model: 'decide', version: 'fake', ok: true },
+    ]);
   });
 
   it('masks the member the typed words found, their email address and their phone number', async () => {

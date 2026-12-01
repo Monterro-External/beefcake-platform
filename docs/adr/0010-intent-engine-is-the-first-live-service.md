@@ -114,9 +114,17 @@ a pull request or a push, commits nothing and blocks nothing; a must-pass
 phrase wrong or a drop against the last committed result opens or updates one
 issue labelled `intent-measurement`, because a vendor can change a model behind
 a pinned version name. Until the keys are repository secrets it measures the
-fake and opens no issue. Once BCPLA-114 lands, a **candidate version** can
-be measured beside the pinned one without the intent box ever using it. Until
-then no CI job measures a candidate version.
+fake and opens no issue. A **candidate version** is measured beside the
+pinned one by a person with their own keys (built in BCPLA-114):
+`npm run intent:measure -- --candidate decide=<version>` and/or
+`--candidate read=<version>` asks for it in that run only and sets the result
+beside the latest measurement of the pinned versions. Only the measurement can
+build an engine that asks for a candidate (`createCandidateIntentEngine()`);
+`createIntegrations()`, and so the intent box, has no option or setting for
+one. A candidate's result is committed with "candidate" and both versions in
+its file name and is never the result a later measurement compares with.
+Switching stays a pull request that pins the new version with a fresh
+measurement. No CI job measures a candidate version.
 It asks through the intent box's own ask, logs each run to Langfuse as an
 experiment, and the result file is committed under
 `tests/intent-phrases/results/`, named by the day and the model versions.

@@ -20,13 +20,13 @@ Delete this file before the PR is merged.
 | 118 | "AI features" standard | — | merged |
 | 103 | Latency and cost per ask | 102 | merged |
 | 104 | Phrase set to 120 per language | 102 | merged |
-| 109 | Signposts and Something else | 102, 108 | in progress |
-| 110 | Ask in two steps | 108 | in progress |
+| 109 | Signposts and Something else | 102, 108 | merged |
+| 110 | Ask in two steps | 108 | merged |
 | 115 | Weekly scheduled live measurement | 102 | merged |
 | 116 | "Wrong?" | 106 | merged |
 | 111 | Calibration, held-out phrases | 102, 104 | in progress |
-| 112 | View map: one Open link | 109, 110 | todo |
-| 114 | Candidate model version | 103 | in progress |
+| 112 | View map: one Open link | 109, 110 | in progress |
+| 114 | Candidate model version | 103 | merged |
 | 117 | Missed asks on the trace | 106, 112 | todo |
 | 107 | Weekly reading, real use into phrase set | 104, 106 | in progress |
 | 113 | Description template, measured | 109, 111 | todo |
@@ -48,9 +48,16 @@ AS-1..AS-12: not yet written.
 - 103 merged. Test commit 9873ab8 corrected in 9b310d3 before code (the harness asked a scripted engine that reports no tokens). Existing test tests/unit/intents.test.ts now expects the fake's `tokens: 50`, as the ticket requires. Disclose both.
 - 116 merged. Wrong? on unconfirmed intent cards closes all cards of that answer; one `reported` score. View-link Wrong? is 112's (score the trace directly, no event).
 - 104 merged: 600 phrases (120 × sv/no/fi/da/en), 200 held-out, 555 must-pass. Superseded count tests (100 phrases) replaced in its Test: commits, as the ticket requires. Merge conflict was only an import line.
+- 110 merged. Existing unit tests that counted one decision call per pause were updated for the two steps (intent-ask-cap, -ask-log, -ask, -opt-in, -field-states, -measure, -register); its own Test: commit got the new Phrase fields after merging 102 (type only). e2e intent-box 44/44 unchanged. Disclose.
+- 114 merged: `intent:measure -- --candidate decide=<v>|read=<v>`, compared with the last committed pinned measurement.
+- 109 merged: signposts give-notice/book-class/who-has-not-paid + Something else; answer carries `signpost`, no render yet (112). `--without-something-else` for the keep/drop comparison.
 - Fake measurement: `npm run intent:measure -- --fake` (no keys).
 
 ## Open questions
+
+- 114: a candidate is compared with the last committed pinned measurement, not a fresh pinned run in the same command. OK, or run both?
+
+- 110: the daily cap still counts asks, not decision requests (a new winner now makes two). Keep?
 
 - 104: the live measurement to quote in the PR needs Per's keys: `INTENT_ENGINE=live npm run intent:measure`, then commit the result.
 

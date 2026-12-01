@@ -45,8 +45,8 @@ its section of `CODING_STANDARDS.md`. This file is the map.
 | Seed | `src/db/seed/` | `seedDatabase()`, `anchorsFor()`, `SCALES`; `createRng()`, `unitFor()` in `src/lib/rng.ts` |
 | Signal exports and reports | `src/export/` | `exportSignals()`, `tenantHealth()`, `churnWithPaymentLag()`, `intentOutcomesByDay()` (intent box outcome report, `tallyIntentOutcomes()` in `src/domain/intent-outcomes.ts`) |
 | Surfaces | `src/app/(tenant)`, `(member)`, `(admin)` | `/app`, `/me`, `/admin`; server actions in `src/app/actions/` |
-| Intent catalogue and view map | `src/domain/intent-catalogue/` (one file per intent and per view) | `CATALOGUE_INTENTS`, `VIEW_MAP`, `viewById()`, `catalogueGaps()`, `IntentDescription`, `ViewEntry` (ADR-0011) |
-| Intent box | `src/domain/intents.ts`, `src/app/(tenant)/app/_intent/`, `src/integrations/intent/` | `INTENTS`, `buildQuestions()`, `askIntents()`, `INTENT_PREVIEWS`, `INTENT_CONFIRMS`, `createFakeIntentEngine()`; route `/app/intent/ask`; usage events: `src/domain/intent-usage.ts`, `recordUsage()`, route `/app/intent/usage` |
+| Intent catalogue and view map | `src/domain/intent-catalogue/` (one file per intent, signpost and view) | `INTENT_CATALOGUE`, `CATALOGUE_INTENTS`, `SIGNPOSTS`, `SOMETHING_ELSE`, `VIEW_MAP`, `viewById()`, `signpostById()`, `catalogueGaps()`, `chosenSignpost()`, `IntentDescription`, `SignpostEntry`, `ViewEntry` (ADR-0011) |
+| Intent box | `src/domain/intents.ts`, `src/app/(tenant)/app/_intent/`, `src/integrations/intent/` | `INTENTS`, `buildQuestions()` (step 1 `buildChooseQuestions()`, step 2 `buildFillQuestions()`, ADR-0011), `askIntents()`, `INTENT_PREVIEWS`, `INTENT_CONFIRMS`, `createFakeIntentEngine()`; route `/app/intent/ask`; usage events: `src/domain/intent-usage.ts`, `recordUsage()`, route `/app/intent/usage` |
 | Intent box opt-in and first-use notice | `src/domain/intent-opt-in.ts`, `_intent/opt-in.ts`, `src/app/actions/intent-box.ts` | `INTENT_SUB_PROCESSORS`, `offersIntentBoxSwitch()`, `switchIntentBox()`, `askAfterNotice()`, `usersRepo.acknowledgeIntentNotice()` |
 | Live intent engine, breaker, daily cap | `src/integrations/intent/`, `src/domain/intent-limits.ts`, `_intent/ask-cap.ts` | `createLiveIntentEngine()`, `liveIntentKeys()`, `withBreaker()`, `countAsk()`, `JEV_MODEL`, `GRUNDEN_MODEL` |
 | Intent eval | `src/domain/intent-evals.ts`, `src/domain/intent-speed-cost.ts`, `src/intent-measure/`, `tests/intent-phrases/` | `scoreAnswer()`, `barByLanguage()`, `INTENT_BAR`, `speedAndCost()`, `INTENT_MODEL_PRICES`, `runMeasurement()`, `MeasureLog`, `measuredAsk()`; phrase set `phrases.json`, committed results in `results/` |
@@ -68,6 +68,7 @@ npm run aspire:start                       # the site under Aspire on :3000, loc
 INTENT_ENGINE=live npm run aspire:start    # live intent engine; asks for the two keys as secret parameters (ADR-0010)
 INTENT_ENGINE=live npm run intent:measure  # the phrase set against the live models, your own keys; in CI only the weekly scheduled run (`.github/workflows/intent-measurement.yml`, ADR-0010)
 npm run intent:measure -- --fake           # the same runner against the deterministic fake: no keys, nothing sent; writes to data/intent-measure-fake/
+INTENT_ENGINE=live npm run intent:measure -- --candidate decide=jev-1.15.0   # a candidate version (or read=) for this run only, beside the last pinned measurement; the intent box never uses it
 npm run intent:reading -- queue            # the weekly reading of intent box traces (setup, queue, note, drafts, add); needs the LANGFUSE_* settings, see its runbook
 npm run jobs:payment-run -- --now 2026-09-25 --tenant ten_000000b --dry-run
 npm run export:signals -- --since 2026-01-01 --out ../beefcake-product/signals/platform/

@@ -14,7 +14,10 @@
  *    with the question; the on-topic check also when it shares one with the
  *    name of an intent ("find", "show", "freeze");
  *  - "does the text hold personal data" is yes when it holds an email, a phone
- *    number, a card id, or a word of a looked-up member's name (a member option);
+ *    number, a card id, or a word of a looked-up member's name (a member option).
+ *    Step 1 of an ask offers no member (ADR-0011): a request without a member
+ *    option reads two words in a row that nothing in the request uses as a
+ *    name ("sara lind"), the way the live model knows a name when it sees one;
  *  - "does the text give the date" is yes only when a date stands in the text
  *    (`2026-12-15`, `15 december`), as `datesTyped()` reads it;
  *  - typed details are read only where they stand literally in the text: an
@@ -200,19 +203,36 @@ function answerFromWords(
   return { type: 'yes_no', probability: mentioned ? YES : NO };
 }
 
-/** An email, a phone number or a card id typed, or a word of a member the lookup offered. */
+/**
+ * An email, a phone number or a card id typed, or a word of a member the lookup
+ * offered. Without a member option, two unknown words in a row: a name.
+ */
 function holdsPersonalData(questions: DecideRequest['questions'], text: string): boolean {
   const { emails, phones, cardIds } = lookupIdentifiers(text);
   if (emails.length + phones.length + cardIds.length > 0) return true;
   const words = lookupWords(text);
-  return Object.values(questions).some(
-    (question) =>
-      question.type === 'choice' &&
-      Object.entries(question.options).some(
-        // A member option is "Name, Site, joined Year": the name is before the first comma.
-        ([label, criteria]) => criteria === MEMBER_OPTION_CRITERIA && wordsMatching(label.split(',')[0] ?? '', words) > 0,
-      ),
+  const memberOptions = Object.values(questions).flatMap((question) =>
+    question.type === 'choice'
+      ? Object.entries(question.options).filter(([, criteria]) => criteria === MEMBER_OPTION_CRITERIA)
+      : [],
   );
+  if (memberOptions.length === 0) return namesSomeone(questions, text);
+  // A member option is "Name, Site, joined Year": the name is before the first comma.
+  return memberOptions.some(([label]) => wordsMatching(label.split(',')[0] ?? '', words) > 0);
+}
+
+/** Two words in a row, of letters only, that no question, option or criteria of the request uses. */
+function namesSomeone(questions: DecideRequest['questions'], text: string): boolean {
+  const known = new Set(
+    Object.values(questions).flatMap((question) => [
+      ...tokens(question.instructions),
+      ...(question.type === 'choice' ? Object.entries(question.options).flatMap(([l, c]) => tokens(`${l} ${c}`)) : []),
+    ]),
+  );
+  const unknown = (word: string): boolean =>
+    /^\p{L}{2,}$/u.test(word) && !STOPWORDS.has(word) && ![...known].some((k) => k === word || (word.length >= 3 && k.startsWith(word)));
+  const typed = text.toLowerCase().split(/[^\p{L}\p{N}_]+/u).filter((word) => word.length > 0);
+  return typed.some((word, i) => unknown(word) && unknown(typed[i + 1] ?? ''));
 }
 
 /**
