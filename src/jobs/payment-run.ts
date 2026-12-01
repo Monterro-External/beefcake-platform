@@ -15,7 +15,7 @@
  * scheduler retries and support re-runs by hand.
  */
 
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { newId } from '@/db/ids';
 import { charges, paymentRuns, receipts, subscriptions as subscriptionsTable } from '@/db/schema';
 import type { Charge } from '@/db/schema';
@@ -105,11 +105,11 @@ export const paymentRunJob: Job<PaymentRunSummary> = {
         );
         summary.chargesDiscarded += doomed.charges;
       } else {
-        const discarded = discardPartialRun(context, existing.id);
+        const discarded = paymentsRepo.discardPartialRun(context.scope, existing.id);
         context.log(
-          `  ${context.tenant.name}: run ${period} was left running, discarded ${discarded} charge(s) and starting again`,
+          `  ${context.tenant.name}: run ${period} was left running, discarded ${discarded.charges} charge(s) and ${discarded.receipts} receipt(s) and starting again`,
         );
-        summary.chargesDiscarded += discarded;
+        summary.chargesDiscarded += discarded.charges;
       }
       summary.partialRunsDiscarded += 1;
     }
@@ -126,46 +126,6 @@ export const paymentRunJob: Job<PaymentRunSummary> = {
     return summary;
   },
 };
-
-/**
- * Throw away everything a half-finished run wrote, so it can be re-run cleanly.
- * Receipts go first because they reference the charges.
- */
-function discardPartialRun(context: TenantJobContext, runId: string): number {
-  const { scope, tenant } = context;
-  const doomed = scope.db
-    .select({ id: charges.id })
-    .from(charges)
-    .where(and(eq(charges.tenantId, tenant.id), eq(charges.paymentRunId, runId)))
-    .all();
-
-  scope.db.transaction(() => {
-    if (doomed.length > 0) {
-      scope.db
-        .delete(receipts)
-        .where(
-          and(
-            eq(receipts.tenantId, tenant.id),
-            inArray(
-              receipts.chargeId,
-              doomed.map((c) => c.id),
-            ),
-          ),
-        )
-        .run();
-    }
-    scope.db
-      .delete(charges)
-      .where(and(eq(charges.tenantId, tenant.id), eq(charges.paymentRunId, runId)))
-      .run();
-    scope.db
-      .delete(paymentRuns)
-      .where(and(eq(paymentRuns.tenantId, tenant.id), eq(paymentRuns.id, runId)))
-      .run();
-  });
-
-  return doomed.length;
-}
 
 function executeRun(
   context: TenantJobContext,
