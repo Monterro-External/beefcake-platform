@@ -4,6 +4,8 @@ import {
   canWithdrawCancellation,
   hasEnded,
   periodsStillBillable,
+  endsOnAfterBindingMoved,
+  endsOnFor,
   planCancellation,
 } from '@/domain/cancellation';
 
@@ -139,5 +141,43 @@ describe('withdrawing a cancellation', () => {
         withdrawnOn: plainDate(2026, 10, 1),
       }),
     ).toBe(false);
+  });
+});
+
+describe('the last day of membership when the binding period moves after notice', () => {
+  it('follows a binding period that got shorter, down to the end of the notice period', () => {
+    const noticeEndsOn = plainDate(2026, 4, 14);
+    expect(endsOnFor(noticeEndsOn, plainDate(2026, 11, 1), false)).toBe('2026-11-01');
+    expect(endsOnFor(noticeEndsOn, plainDate(2026, 10, 2), false)).toBe('2026-10-02');
+    expect(endsOnFor(noticeEndsOn, plainDate(2026, 3, 1), false)).toBe('2026-04-14');
+    expect(endsOnFor(noticeEndsOn, null, false)).toBe('2026-04-14');
+  });
+
+  it('still rounds up to the month end where the tenant bills to the end of the period', () => {
+    expect(endsOnFor(plainDate(2028, 1, 10), plainDate(2028, 2, 3), true)).toBe('2028-02-29');
+  });
+});
+
+describe('a binding period that moves after notice', () => {
+  const today = plainDate(2026, 3, 20);
+  const noticed = { noticeEndsOn: plainDate(2026, 4, 14), endsOn: plainDate(2026, 10, 1) };
+
+  it('a freeze or a plan change that pushes the binding period out pushes the last day out too', () => {
+    expect(endsOnAfterBindingMoved(noticed, plainDate(2026, 11, 1), today, false)).toBe('2026-11-01');
+  });
+
+  it('a removed freeze brings the last day back with the binding period', () => {
+    expect(endsOnAfterBindingMoved(noticed, plainDate(2026, 9, 21), today, false)).toBe('2026-09-21');
+  });
+
+  it('leaves a membership with no notice given alone', () => {
+    expect(
+      endsOnAfterBindingMoved({ noticeEndsOn: null, endsOn: null }, plainDate(2026, 11, 1), today, false),
+    ).toBeNull();
+  });
+
+  it('leaves a membership that has already ended alone', () => {
+    const ended = { noticeEndsOn: plainDate(2026, 1, 14), endsOn: plainDate(2026, 3, 19) };
+    expect(endsOnAfterBindingMoved(ended, plainDate(2026, 11, 1), today, false)).toBeNull();
   });
 });

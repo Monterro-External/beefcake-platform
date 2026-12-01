@@ -78,9 +78,11 @@ so "the Bas plan" is ambiguous without saying whose.
 the member's own gym) or `all_sites` (any of the tenant's gyms). This is the
 single most common upsell.
 
-**Subscription** is a member on a plan. The `status` column holds the *intent*
-someone expressed: `pending`, `active`, `cancelling`, `cancelled`. Whether a
-subscription is **frozen** is a fact about the `freezes` table, and whether it has
+**Subscription** is a member on a plan. The `status` column holds the **stored
+status**, what someone asked for: `pending`, `active`, `cancelling`, `cancelled`.
+Say stored status, never *intent*: an intent is a task typed in the intent box.
+The type `SubscriptionIntent` keeps the old word until a coming Spec renames it
+`StoredStatus`. Whether a subscription is **frozen** is a fact about the `freezes` table, and whether it has
 **ended** is a fact about `ends_on` and today's date. Both are computed, never
 stored. `effectiveStatus()` in `src/domain/subscriptions.ts` is the function that
 combines them, and it is what the UI shows. A stored `cancelling` records that
@@ -90,7 +92,13 @@ notice was given, and stays after the subscription ends. The effective status is
 **Binding period** (`binding_until`) is the date until which the member committed
 to stay. It blocks a **downgrade** and never blocks an **upgrade**. A freeze
 pushes it out by the length of the freeze, because a frozen month is not a month
-of membership.
+of membership. Removing a freeze gives back the days that will no longer be
+frozen; the day of removal still counts as frozen. A freeze that has started is
+cut short, not deleted: the days already frozen stay unbilled and stay on the
+binding period. If notice has been given, `ends_on` is worked out again from the
+shorter binding period. A plan change that starts a
+new binding period counts it from that day and pushes it out by the frozen days
+still ahead, so removing the freeze afterwards gives back only those.
 
 **Notice period** is the number of days between a member giving notice and their
 subscription ending. A tenant setting, 30 days by default, 60 at some operators.
@@ -262,6 +270,70 @@ the building at 22:00 is a security incident, and owners are unforgiving about i
 controller. **Sync lag** is how long since a site last synced successfully. A
 site that has not synced is running on a stale list, which is both a security and
 a support problem, so lag is an input to the tenant health score.
+
+## Intent box
+
+**Intent** is one task staff can ask for by typing it on the tenant surface:
+freeze a subscription, find a member, change a setting. An intent has a name, a
+sentence saying when it applies, an area, a kind and its fields. The **intent
+catalogue** is the list of them. An intent never does more than staff can already
+do on a page, under the same rules and permissions. Say intent for the task, never
+command or action.
+
+**Intent kind** is *do* (a form that changes something), *know* (an answer;
+nothing changes) or *change* (a tenant setting, old value and new).
+
+**Area** is one of the seven sections of the tenant nav: Overview, Members,
+Classes, Payments, Access, Reports, Settings. Every intent belongs to exactly one,
+and its intent card carries the area's name as its title. Say area, never
+category or module.
+
+**Intent box** is the box in the tenant header where staff type. It sits beside
+the nav and replaces nothing. Say intent box, never search box or command palette.
+
+**Intent card** is what the intent box builds for one intent: the working
+interface for the task, which staff finish in the card. At most three are shown,
+the most probable first. Always write intent card in full: a bare *card* is the
+member's access card.
+
+**Completion** is the greyed rest of the most probable intent, shown in the intent
+box after what staff typed; Tab accepts it. Say completion, never
+auto-intent-complete or autocomplete.
+
+**Intent engine** is what turns typed text into ranked intents and field values.
+It asks a **decision model**, which picks among fixed alternatives and gives each
+a probability, and a **generative model**, which reads typed details such as a
+name or an email out of the text. Members, classes, plans and sites are never
+invented by either: they are looked up in the tenant's own data and offered as
+candidates. Say intent engine, never the AI or the OpenAI model.
+
+**On-topic check** is the intent engine's separate yes or no on whether the typed
+text asks for anything on the tenant surface at all. Ranking alone always yields
+a first intent, even for nonsense, so no intent card is shown without a yes. Never
+call it scope: tenant scope and site scope own that word.
+
+**Field state** is how sure an intent card is of one field:
+
+| State | Means |
+|---|---|
+| skeleton | Not known yet, or the text does not mention the field |
+| candidates | Two or three values compete; staff choose one |
+| suggested | One likely value, waiting for staff to accept it |
+| filled | Settled |
+
+A value staff set by hand is **pinned**: filled, and no later answer from the
+intent engine changes it. Confirm needs every required field filled; it never
+accepts a suggestion on staff's behalf.
+
+**Consequence** is the sentence a do or change intent card shows before confirm,
+saying what will happen in this glossary's words: "Anna Lind's subscription is
+frozen from 1 December to 31 January." Say consequence, never preview or summary.
+
+What staff type is free: any of the five languages, any word, *membership* and
+*avsluta* included. What an intent card shows follows the staff screens column of
+Words on screen, and the intent names follow the same rule: *Freeze a
+subscription*, *Give notice on a subscription*, never membership, operator, cancel
+or door event.
 
 ## Signals
 

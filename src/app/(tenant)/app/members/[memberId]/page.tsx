@@ -295,7 +295,8 @@ export default async function MemberPage({ params }: { params: Promise<{ memberI
             }))}
             activeFreezeId={
               freezeRows.find(
-                (freeze) => (freeze.startsOn as PlainDate) <= today && (freeze.endsOn as PlainDate) >= today,
+                // On its last day there is nothing left to remove.
+                (freeze) => (freeze.startsOn as PlainDate) <= today && (freeze.endsOn as PlainDate) > today,
               )?.id ?? null
             }
           />

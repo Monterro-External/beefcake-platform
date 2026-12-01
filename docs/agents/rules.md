@@ -58,7 +58,7 @@ here. See ADR-0005.
 
 ### Derived state stays derived
 
-`subscriptions.status` is intent. Frozen is a fact about the `freezes` table,
+`subscriptions.status` is the stored status. Frozen is a fact about the `freezes` table,
 ended is a fact about `ends_on` and today. Both are computed in
 `src/domain/subscriptions.ts`. Do not add columns for them: that is how a nightly
 job and a screen end up disagreeing.
@@ -75,7 +75,9 @@ fleet-wide incident. See ADR-0003.
 
 `src/integrations/` holds an interface per external system and a deterministic
 fake next to it. Fakes write everything they would have sent to `outbox`, which
-is what makes "did the job actually notify the member" checkable.
+is what makes "did the job actually notify the member" checkable. The intent
+engine is the one exception: its fake keeps its calls in memory, since typed
+staff text is not a notification (ADR-0010).
 
 The two door adapters exist because the vendors disagree: `access-provider-a`
 sends ISO-8601 with an offset, `access-provider-b` a bare local wall-clock string
