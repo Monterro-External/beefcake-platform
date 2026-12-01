@@ -39,7 +39,7 @@ its section of `CODING_STANDARDS.md`. This file is the map.
 | Tenant settings and flags | `src/domain/tenant-settings.ts` | `readSettings()`, `DEFAULT_SETTINGS`, `FEATURE_FLAGS` |
 | Session, roles, permissions | `src/lib/session.ts` | `getSession()`, `scopeFor()`, `can()`, `PERMISSIONS` |
 | Jobs | `src/jobs/` | `runJob()`, `paymentRunJob`, `accessSyncJob`, `waitlistPromoteJob`; `runAsyncJob()` for `intentLogRetentionJob` and `intentLogEraseTenantJob` (by hand, `--tenant`) |
-| Intent box log | `src/domain/intent-log.ts`, `src/integrations/langfuse/` | `maskPersonalData()`, `askTrace()`, `TraceLog`; `recordAsk()` in `src/app/(tenant)/app/_intent/log.ts` |
+| Intent box log | `src/domain/intent-log.ts`, `src/integrations/langfuse/` | `maskPersonalData()`, `askTrace()`, `TraceLog`, `traceScore()`, `outcomeScore()`; `recordAsk()`, `sendScore()` in `src/app/(tenant)/app/_intent/log.ts` |
 | Integrations and fakes | `src/integrations/` | `createIntegrations()`, `PaymentProvider`, `AccessProvider.normalise` |
 | Door adapters | `src/integrations/access/` | `createAccessProviderA()` (ISO + offset), `createAccessProviderB()` (bare wall clock) |
 | Seed | `src/db/seed/` | `seedDatabase()`, `anchorsFor()`, `SCALES`; `createRng()`, `unitFor()` in `src/lib/rng.ts` |
@@ -65,7 +65,7 @@ npm run lint && npm run typecheck && npm test                 # what CI runs, wi
 npm run test:e2e                           # needs a seeded db; starts the dev server itself
 npm run aspire:start                       # the site under Aspire on :3000, local Langfuse on :3300; /start-site also lists every link
 INTENT_ENGINE=live npm run aspire:start    # live intent engine; asks for the two keys as secret parameters (ADR-0010)
-INTENT_ENGINE=live npm run intent:measure  # the phrase set against the live models, your own keys; never in CI (a weekly scheduled run comes with BCPLA-115, ADR-0010)
+INTENT_ENGINE=live npm run intent:measure  # the phrase set against the live models, your own keys; in CI only the weekly scheduled run (`.github/workflows/intent-measurement.yml`, ADR-0010)
 npm run intent:measure -- --fake           # the same runner against the deterministic fake: no keys, nothing sent; writes to data/intent-measure-fake/
 npm run jobs:payment-run -- --now 2026-09-25 --tenant ten_000000b --dry-run
 npm run export:signals -- --since 2026-01-01 --out ../beefcake-product/signals/platform/
@@ -159,6 +159,7 @@ Implementing a screen from a Figma URL follows `docs/agents/design-system.md`.
 - `docs/runbooks/payment-run-failed.md`: 07:00 and the run has not finished, or a double charge.
 - `docs/runbooks/access-sync-stuck.md`: a door on a stale allow-list, or the sync-lag alert.
 - `docs/runbooks/tenant-onboarding.md`: signed contract to a gym that charges and opens its door.
+- `docs/runbooks/intent-measurement-alert.md`: the weekly intent measurement opened or updated its issue.
 - `docs/agents/domain.md`: how skills consume the glossary and ADRs.
 - `docs/agents/issue-tracker.md`: Linear via MCP; team `BCPLA`, product tickets in `BCPRO` read-only.
 - `docs/agents/triage-labels.md`: the five triage roles mapped to label strings.

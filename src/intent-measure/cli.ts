@@ -4,7 +4,9 @@
  *
  *   INTENT_ENGINE=live TYPESAFE_API_KEY=... GRUNDEN_API_KEY=... npm run intent:measure
  *
- * Run by a person with their own keys, never by CI and never by a test. It
+ * Run by a person with their own keys, and in CI only by the weekly scheduled
+ * workflow (`.github/workflows/intent-measurement.yml`, BCPLA-115); never by a
+ * test. It
  * asks through the intent box's own ask against the seeded database
  * (`npm run db:reset -- --scale small` first), writes the result file and its
  * summary under tests/intent-phrases/results/, and exits non-zero when a
