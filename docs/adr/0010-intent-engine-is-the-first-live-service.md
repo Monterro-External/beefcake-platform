@@ -63,3 +63,9 @@ instance.
 The fake shows that a card is built correctly, not that the models rank well.
 That is measured against the live models on a fixed phrase set whenever a pinned
 version or an intent changes.
+
+The phrase set lives in the repo as plain data, and each measurement's result is
+committed beside it. Langfuse holds copies of both for reading, never the
+original, so leaving Langfuse loses no phrase and no result. A phrase taken from
+real use is written into the repo within the 30 days its trace is kept, with
+looked-up names put back as seed names, because the trace itself will be gone.
