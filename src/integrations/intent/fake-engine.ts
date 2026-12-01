@@ -200,6 +200,7 @@ export function createFakeIntentEngine(options: FakeIntentEngineOptions = {}): F
 
   return {
     name: 'fake-intent-engine',
+    versions: { decide: 'fake', read: 'fake' },
     calls,
 
     async decide(request: DecideRequest, signal?: AbortSignal): Promise<DecideOutcome> {

@@ -47,13 +47,16 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   const jar = await cookies();
+  const now = clock();
   const outcome = await askIntents(
     tenantScopeFor(session),
     {
       text: body.data.text,
       role: session.user.role,
       // The same day the server actions use, so the intent card and Confirm agree.
-      today: clock().today(timezoneForCountry(tenant.country)),
+      today: now.today(timezoneForCountry(tenant.country)),
+      // Counts the ask towards the tenant's daily cap; `today` is the day it counts on.
+      now: now.now,
       pinned: body.data.pinned,
       shown: body.data.shown,
       signal: request.signal,
@@ -63,5 +66,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   // Replaced by a newer ask: the client is no longer listening.
   if ('aborted' in outcome) return new NextResponse(null, { status: 499, headers: NO_STORE });
+  // Logging the ask (BCPLA-98) goes here, in `after()` from `next/server`: after the response, never
+  // before it. `createIntegrations({ onIntentCall })` above collects the model calls to log with it.
   return NextResponse.json(outcome, { headers: NO_STORE });
 }

@@ -7,7 +7,8 @@
  * After a 200 ms pause in typing it asks the route handler once. Only the
  * newest answer is kept: a new keystroke aborts the request it replaces. When
  * the intent engine is unavailable, or a request fails, the box hides itself
- * and says nothing; the nav works as before.
+ * and says nothing; the nav works as before. Hidden, it asks again every 60
+ * seconds with the text it had, and comes back with the first answer it gets.
  *
  * Nothing is saved from here but by Confirm on an intent card. After a confirm
  * the box asks again with the same text, so the other cards reflect the change.
@@ -24,6 +25,8 @@ import { isFocusShortcut } from './keys';
 /** The pause in typing after which the intent engine is asked. */
 const ASK_PAUSE_MS = 200;
 const ASK_PATH = '/app/intent/ask';
+/** Hidden, the box asks again this often: the time the breaker stays open (ADR-0010). There is no health ping. */
+const REASK_MS = 60_000;
 
 type Edits = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
@@ -33,6 +36,8 @@ export function IntentBox() {
   /** Typed or edited, and the answer for it is not in yet. */
   const [busy, setBusy] = useState(false);
   const [hidden, setHidden] = useState(false);
+  /** Bumped every 60 seconds while hidden, to ask again. */
+  const [reask, setReask] = useState(0);
   /** Values staff set by hand, by intent id and field id. Kept while the text grows. */
   const [edits, setEdits] = useState<Edits>({});
   const [results, setResults] = useState<Readonly<Record<string, ActionResult>>>({});
@@ -52,6 +57,12 @@ export function IntentBox() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  useEffect(() => {
+    if (!hidden) return;
+    const timer = setTimeout(() => setReask((current) => current + 1), REASK_MS);
+    return () => clearTimeout(timer);
+  }, [hidden, reask]);
 
   useEffect(() => {
     const typed = text.trim();
@@ -76,6 +87,7 @@ export function IntentBox() {
           shownIds.current = answer.cards.map((card) => card.intentId);
           setCards(answer.cards);
           setBusy(false);
+          setHidden(false);
         } catch {
           // A replaced ask is not a failure. Anything else hides the box, quietly.
           if (!abort.signal.aborted) setHidden(true);
@@ -86,7 +98,7 @@ export function IntentBox() {
       clearTimeout(timer);
       abort.abort();
     };
-  }, [text, edits, round]);
+  }, [text, edits, round, reask]);
 
   function onType(next: string): void {
     setText(next);
