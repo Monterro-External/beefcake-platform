@@ -298,7 +298,7 @@ export function createFakeIntentEngine(options: FakeIntentEngineOptions = {}): F
         const override = scripted[name] === undefined ? undefined : scriptedAnswer(question, scripted[name]);
         answers[name] = override ?? answerFromWords(name, request.questions, typed, request.text);
       }
-      return { ok: true, answers };
+      return { ok: true, answers, tokens: FAKE_DECIDE_TOKENS };
     },
 
     async read(request: ReadRequest, signal?: AbortSignal): Promise<ReadOutcome> {
@@ -315,6 +315,7 @@ export function createFakeIntentEngine(options: FakeIntentEngineOptions = {}): F
             scripted[id] === undefined ? readLiterally(id, request.text) : scripted[id],
           ]),
         ),
+        tokens: FAKE_READ_TOKENS,
       };
     },
   };

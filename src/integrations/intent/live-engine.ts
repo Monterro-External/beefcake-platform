@@ -49,8 +49,8 @@ export const INTENT_MODEL_PRICES: Readonly<Record<string, ModelPrice>> = {
 };
 
 /** The price of each model's version, null for a version with no price here. */
-export function intentModelPrices(_versions: ModelVersions): ModelPrices {
-  throw new Error('not implemented');
+export function intentModelPrices(versions: ModelVersions): ModelPrices {
+  return { decide: INTENT_MODEL_PRICES[versions.decide] ?? null, read: INTENT_MODEL_PRICES[versions.read] ?? null };
 }
 
 /** Past this a model counts as not answering: the intent card has given up by then. */
