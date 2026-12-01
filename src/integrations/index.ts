@@ -9,6 +9,9 @@ import { withBreaker } from './intent/breaker';
 import { type FakeIntentScript, createFakeIntentEngine } from './intent/fake-engine';
 import { createLiveIntentEngine } from './intent/live-engine';
 import { type IntentEnv, liveIntentKeys, observeIntentEngine } from './intent/select';
+import { createFakeTraceLog } from './langfuse/fake-trace-log';
+import { createLiveTraceLog } from './langfuse/live-trace-log';
+import { langfuseKeys } from './langfuse/select';
 import { createFakePsp } from './payment/fake-psp';
 import { accessProviders } from './access/registry';
 import type {
@@ -18,6 +21,7 @@ import type {
   IntentEngine,
   IntentEngineCall,
   PaymentProvider,
+  TraceLog,
 } from './types';
 
 export interface Integrations {
@@ -30,6 +34,11 @@ export interface Integrations {
    * live clients behind the breaker with `INTENT_ENGINE=live` and both keys (ADR-0010).
    */
   readonly intent: IntentEngine;
+  /**
+   * Where asks of the intent box are logged, masked, after the response: the
+   * in-memory fake, or Langfuse with `INTENT_ENGINE=live` and its three settings (ADR-0010).
+   */
+  readonly traceLog: TraceLog;
 }
 
 export interface IntegrationOptions {
@@ -40,7 +49,7 @@ export interface IntegrationOptions {
   readonly intentScript?: FakeIntentScript;
   /** Told about each finished call to either model of the intent engine, live or fake: the logging seam. */
   readonly onIntentCall?: (call: IntentEngineCall) => void;
-  /** Where `INTENT_ENGINE` and the two keys are read from. The process environment unless a test says otherwise. */
+  /** Where `INTENT_ENGINE`, the two keys and the Langfuse settings are read from. The process environment unless a test says otherwise. */
   readonly env?: IntentEnv;
 }
 
@@ -51,6 +60,11 @@ function intentEngine(options: IntegrationOptions): IntentEngine {
   return options.onIntentCall === undefined ? engine : observeIntentEngine(engine, options.onIntentCall);
 }
 
+function traceLog(options: IntegrationOptions): TraceLog {
+  const keys = langfuseKeys(options.env ?? process.env);
+  return keys === null ? createFakeTraceLog() : createLiveTraceLog(keys);
+}
+
 export function createIntegrations(options: IntegrationOptions = {}): Integrations {
   return {
     payments: createFakePsp({ failureRate: options.failureRate, salt: options.salt }),
@@ -58,6 +72,7 @@ export function createIntegrations(options: IntegrationOptions = {}): Integratio
     email: createFakeSender({ channel: 'email', salt: options.salt }),
     sms: createFakeSender({ channel: 'sms', salt: options.salt }),
     intent: intentEngine(options),
+    traceLog: traceLog(options),
   };
 }
 
@@ -82,6 +97,18 @@ export {
   createLiveIntentEngine,
 } from './intent/live-engine';
 export { type IntentEnv, type LiveIntentKeys, liveIntentKeys, observeIntentEngine } from './intent/select';
+export { type FakeTraceLog, type FakeTraceLogOptions, createFakeTraceLog } from './langfuse/fake-trace-log';
+export {
+  type LangfuseAnswer,
+  type LangfuseFetch,
+  type LangfuseRequest,
+  type LiveTraceLogOptions,
+  TRACE_LOG_TIMEOUT_MS,
+  createLangfuseRequest,
+  createLiveTraceLog,
+  ingestionBatch,
+} from './langfuse/live-trace-log';
+export { type LangfuseKeys, langfuseKeys } from './langfuse/select';
 export { accessProviderFor, accessProviders } from './access/registry';
 export { parseWallClock } from './access/provider-b';
 export { offsetOf } from './access/provider-a';

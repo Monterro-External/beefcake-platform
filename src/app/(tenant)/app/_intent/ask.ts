@@ -24,6 +24,7 @@ import type { TenantScope } from '@/db/repositories/scope';
 import * as subscriptionsRepo from '@/db/repositories/subscriptions';
 import * as tenantsRepo from '@/db/repositories/tenants';
 import type { PlainDate } from '@/domain/dates';
+import type { LookedUp } from '@/domain/intent-log';
 import {
   type AskAnswer,
   type FieldChoices,
@@ -74,6 +75,8 @@ export interface AskInput {
    * the answer the ask returns replaces it. Not called when nothing is read.
    */
   readonly onOpen?: (answer: AskAnswer) => void;
+  /** Told who the typed words found, for masking the log of the ask (`_intent/log.ts`). */
+  readonly onLookup?: (lookedUp: LookedUp) => void;
 }
 
 /** `aborted` when a newer ask replaced this one: not an answer, and not a failure. */
@@ -98,6 +101,7 @@ export async function askIntents(
   if (input.now !== undefined && !countsWithinCap(scope, input.today, input.now, counts)) return { available: false };
 
   const lookup = membersRepo.lookUpMembers(scope, text);
+  input.onLookup?.({ names: lookup.candidates.map((candidate) => candidate.name), words: lookup.search.split(' ') });
   const choices = tenantChoices(scope);
   const answer = await integrations.intent.decide(
     // The model chooses among every intent, so a task this role may not do is read as that task

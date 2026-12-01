@@ -16,10 +16,11 @@ import { SCALES } from '@/db/seed/blueprint';
 import { PINNED_TODAY } from '@/db/seed/options';
 import type { PlainDate } from '@/domain/dates';
 import { type Phrase, phraseId } from '@/domain/intent-evals';
-import { createFakeIntentEngine } from '@/integrations';
+import { INTENT_ASK_TRACE } from '@/domain/intent-log';
+import { type LangfuseAnswer, type LangfuseRequest, createFakeIntentEngine } from '@/integrations';
 import { measuredAsk } from '@/intent-measure/ask';
 import { type CliDeps, main } from '@/intent-measure/cli';
-import { measureLog } from '@/intent-measure/log';
+import { EXPERIMENT_TRACE, createMeasureLog, measureLog } from '@/intent-measure/log';
 import {
   type AskResult,
   type ExperimentItem,
@@ -376,8 +377,11 @@ describe('npm run intent:measure', () => {
     expect(run.reached).toEqual([]);
   });
 
-  it('has no Langfuse log of its own until the client from BCPLA-98 is wired in', () => {
-    expect(measureLog({ LANGFUSE_PUBLIC_KEY: 'pk', LANGFUSE_SECRET_KEY: 'sk' })).toBeNull();
+  it('has a Langfuse log only with the live engine and all three Langfuse settings', () => {
+    const langfuse = { LANGFUSE_BASE_URL: 'https://langfuse.test', LANGFUSE_PUBLIC_KEY: 'pk', LANGFUSE_SECRET_KEY: 'sk' };
+    expect(measureLog({ ...LIVE, ...langfuse })).not.toBeNull();
+    expect(measureLog(langfuse)).toBeNull();
+    expect(measureLog({ ...LIVE, LANGFUSE_PUBLIC_KEY: 'pk', LANGFUSE_SECRET_KEY: 'sk' })).toBeNull();
   });
 
   it('writes the result file named by the day and the model versions, and its summary beside it', async () => {
@@ -461,5 +465,116 @@ describe('a phrase through the intent box’s ask', () => {
   it('starts each ask with its own calls', async () => {
     await ask('register new member Tom Reed tom@reed.com');
     expect((await ask('order pizza for the office')).calls).toHaveLength(1);
+  });
+});
+
+describe('the Langfuse log of a measurement, on the client the log of an ask uses', () => {
+  interface Sent {
+    readonly method: string;
+    readonly path: string;
+    readonly body: unknown;
+  }
+
+  /** A Langfuse that takes everything, or answers `fails` to one path. */
+  function langfuse(fails?: { readonly path: string; readonly answer: LangfuseAnswer }) {
+    const sent: Sent[] = [];
+    const request: LangfuseRequest = (method, path, body) => {
+      sent.push({ method, path, body });
+      if (fails !== undefined && path === fails.path) return Promise.resolve(fails.answer);
+      return Promise.resolve({ ok: true, status: 200, body: method === 'GET' ? { id: 'ds-9', name: 'intent-phrases' } : null });
+    };
+    let next = 0;
+    const ids = (bytes: number): string => (next += 1).toString(16).padStart(bytes * 2, '0');
+    return { sent, log: createMeasureLog(request, ids) };
+  }
+
+  const item: ExperimentItem = {
+    experiment: { id: 'exp-1', name: 'intent 2026-12-02 run 1', description: 'Run 1 of 3', datasetId: 'ds-9', metadata: { decide: VERSIONS.decide } },
+    itemId: phraseId(register),
+    input: { text: register.text },
+    expectedOutput: { intent: 'register-member', cardShown: true, typed: { name: 'Sara Ek' } },
+    output: { firstCard: 'register-member' },
+    startedAt: new Date('2026-12-02T09:00:00.000Z'),
+    elapsedMs: 600,
+    calls: [decide(170), { ...read, ok: false, reason: 'unavailable', status: 429 }],
+    tags: ['intent', 'measurement', 'sv', 'full'],
+    metadata: { lang: 'sv', run: '1' },
+  };
+
+  type Span = { name: string; parentSpanId?: string; spanId: string; traceId: string; attributes: { key: string; value: { stringValue?: string } }[] };
+  const spansOf = (body: unknown): Span[] =>
+    (body as { resourceSpans: { scopeSpans: { spans: Span[] }[] }[] }).resourceSpans[0]?.scopeSpans[0]?.spans ?? [];
+  const attribute = (span: Span | undefined, key: string): string | undefined =>
+    span?.attributes.find((a) => a.key === key)?.value.stringValue;
+
+  it('creates the dataset, upserts every item by its id and gives the dataset id back', async () => {
+    const { sent, log } = langfuse();
+    const items = [freeze, pizza].map((phrase) => ({
+      id: phraseId(phrase),
+      input: { text: phrase.text },
+      expectedOutput: { intent: phrase.expect, cardShown: phrase.expect !== null, typed: {} },
+      metadata: { lang: phrase.lang },
+    }));
+    expect(await log.upsertDataset({ name: 'intent-phrases', description: 'The phrase set', items })).toEqual({
+      ok: true,
+      datasetId: 'ds-9',
+    });
+    expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      'POST /api/public/v2/datasets',
+      'POST /api/public/dataset-items',
+      'POST /api/public/dataset-items',
+      'GET /api/public/v2/datasets/intent-phrases',
+    ]);
+    expect(sent[1]?.body).toMatchObject({ datasetName: 'intent-phrases', id: phraseId(freeze), input: { text: freeze.text } });
+  });
+
+  it('sends an ask as one trace of the experiment, a generation per model call, never named as an ask is', async () => {
+    const { sent, log } = langfuse();
+    const logged = await log.logExperimentItem(item);
+    expect(logged).toEqual({ ok: true, traceId: '00000000000000000000000000000001' });
+    expect(sent[0]?.path).toBe('/api/public/otel/v1/traces');
+
+    const [root, ...generations] = spansOf(sent[0]?.body);
+    expect(EXPERIMENT_TRACE).not.toBe(INTENT_ASK_TRACE);
+    expect(attribute(root, 'langfuse.trace.name')).toBe(EXPERIMENT_TRACE);
+    expect(attribute(root, 'langfuse.experiment.item.id')).toBe(phraseId(register));
+    expect(attribute(root, 'langfuse.experiment.item.root_observation_id')).toBe(root?.spanId);
+    expect(attribute(root, 'langfuse.experiment.description')).toBe('Run 1 of 3');
+    expect(attribute(root, 'langfuse.trace.metadata.lang')).toBe('sv');
+    expect(generations.map((span) => span.name)).toEqual(['decide', 'read']);
+    for (const span of [root, ...generations]) {
+      expect(span?.traceId).toBe('00000000000000000000000000000001');
+      expect(attribute(span, 'langfuse.experiment.id')).toBe('exp-1');
+      expect(attribute(span, 'langfuse.experiment.dataset.id')).toBe('ds-9');
+      expect(attribute(span, 'langfuse.experiment.metadata.decide')).toBe(VERSIONS.decide);
+    }
+    expect(attribute(generations[1], 'langfuse.observation.status_message')).toBe('unavailable (429)');
+    expect(attribute(generations[0], 'langfuse.observation.model.name')).toBe(VERSIONS.decide);
+  });
+
+  it('sends a score as a number on the trace', async () => {
+    const { sent, log } = langfuse();
+    expect(await log.score({ traceId: 'trace-1', name: 'right_intent', value: 1 })).toEqual({ ok: true });
+    expect(sent[0]).toMatchObject({
+      method: 'POST',
+      path: '/api/public/scores',
+      body: { traceId: 'trace-1', name: 'right_intent', value: 1, dataType: 'NUMERIC' },
+    });
+  });
+
+  it('answers a failure, and never throws, when Langfuse refuses', async () => {
+    const refused: LangfuseAnswer = { ok: false, message: 'Langfuse answered 401.', status: 401 };
+    expect(await langfuse({ path: '/api/public/v2/datasets', answer: refused }).log.upsertDataset({ name: 'intent-phrases', description: '', items: [] })).toEqual({
+      ok: false,
+      message: 'Langfuse answered 401.',
+    });
+    expect(await langfuse({ path: '/api/public/otel/v1/traces', answer: refused }).log.logExperimentItem(item)).toEqual({
+      ok: false,
+      message: 'Langfuse answered 401.',
+    });
+    expect(await langfuse({ path: '/api/public/scores', answer: refused }).log.score({ traceId: 't', name: 'n', value: 0 })).toEqual({
+      ok: false,
+      message: 'Langfuse answered 401.',
+    });
   });
 });

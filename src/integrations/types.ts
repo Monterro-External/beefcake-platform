@@ -15,6 +15,7 @@
  */
 
 import type { Currency } from '@/domain/money';
+import type { IntentTrace } from '@/domain/intent-log';
 import type { DecisionAnswers, DecisionQuestions } from '@/domain/intents';
 import type { FailureCode } from '@/domain/retry-policy';
 
@@ -218,4 +219,37 @@ export interface IntentEngineCall {
   readonly status?: number;
   readonly tokens?: number | null;
   readonly elapsedMs: number;
+}
+
+// ---------------------------------------------------------------------------
+// Trace log: Langfuse (ADR-0010)
+// ---------------------------------------------------------------------------
+
+/** A trace as the trace log lists it back: enough to decide whether it has been kept long enough. */
+export interface StoredTrace {
+  readonly id: string;
+  readonly name: string;
+  /** The instant the trace is dated, as an ISO string. */
+  readonly at: string;
+}
+
+export type TraceLogOutcome = { readonly ok: true } | { readonly ok: false; readonly message: string };
+
+export type TraceListOutcome =
+  | { readonly ok: true; readonly traces: readonly StoredTrace[] }
+  | { readonly ok: false; readonly message: string };
+
+/**
+ * Where the intent box's asks are logged, and deleted from when they are old:
+ * Langfuse, or the in-memory fake. Asynchronous like the intent engine, and
+ * like it no call throws: a log that fails is an outcome the caller drops.
+ * A trace is already masked when it gets here (`askTrace()`).
+ */
+export interface TraceLog {
+  readonly name: string;
+  send(trace: IntentTrace): Promise<TraceLogOutcome>;
+  /** The traces of one name dated before an instant, oldest first, at most a night's worth. */
+  tracesBefore(query: { readonly name: string; readonly before: Date }): Promise<TraceListOutcome>;
+  /** Delete by id. Deleting a trace that is already gone is not a failure. */
+  deleteTraces(ids: readonly string[]): Promise<TraceLogOutcome>;
 }

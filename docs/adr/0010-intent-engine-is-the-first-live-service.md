@@ -51,6 +51,23 @@ fast typist would wait behind answers to text that is already gone.
   count it towards the breaker. A failure of the generative model alone leaves typed
   details empty.
 
+- Every ask the engine was called for is logged to Langfuse as a trace, after
+  the response (`after()`), never before it. A log that fails or is slow is
+  dropped and never reaches the intent box. Before it leaves, our own mask
+  replaces every looked-up member name with `[member]` and every email address,
+  phone number and card id with `[email]`, `[phone]` and `[card]`; member ids,
+  consequences and know answers are not sent at all. The trace's `userId` is
+  the tenant id, so one tenant's traces can be deleted in one call. The staff
+  user id, the intent, the field states and the model versions are metadata.
+- The trace log is an interface (`TraceLog`) with an in-memory fake as the
+  default. Langfuse is used only with `INTENT_ENGINE=live` and
+  `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`, over its
+  public HTTP API with plain `fetch`, no SDK.
+- Traces are kept 30 days. `npm run jobs:intent-log-retention` deletes older
+  ones nightly through the Langfuse API. It is the one job that awaits an
+  outside service: the runner has `runAsyncJob()` for a fleet-wide `onceAsync`
+  job, and the jobs that only touch the database stay synchronous (ADR-0006).
+
 ## Consequences
 
 "No external services" now means none by default. A test run, CI and
@@ -59,6 +76,10 @@ fast typist would wait behind answers to text that is already gone.
 
 Typed text is not in `outbox`, so "what did the engine get" is answered from the
 fake's call log in tests and from Langfuse in a live run, not from the database.
+Langfuse holds the masked text only, for 30 days; a failed log leaves no trace
+anywhere. The retention job needs the same environment as the site: without
+`INTENT_ENGINE=live` and the Langfuse settings it runs against the fake and
+deletes nothing.
 
 The breaker state is per server process. With more than one instance, each one
 learns about an outage on its own, which costs at most 3 failed requests per

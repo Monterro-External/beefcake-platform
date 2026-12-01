@@ -16,7 +16,7 @@
  */
 
 import { cookies } from 'next/headers';
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { z } from 'zod';
 import { type AskAnswer, isIntentRole } from '@/domain/intents';
 import { createIntegrations } from '@/integrations';
@@ -25,6 +25,7 @@ import { clock } from '@/lib/clock';
 import { getSession, tenantScopeFor } from '@/lib/session';
 import { ANSWER_STREAM_TYPE, answerLine } from '../../_intent/answer-stream';
 import type { AskOutcome } from '../../_intent/ask';
+import { recordAsk } from '../../_intent/log';
 import { type NoticeUnacknowledged, askAfterNotice } from '../../_intent/opt-in';
 import { FAKE_SCRIPT_COOKIE, fakeScriptFrom } from '../../_intent/fake-script';
 
@@ -56,12 +57,20 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   const jar = await cookies();
   const now = clock();
+  const scope = tenantScopeFor(session);
+  // Collects while the ask is answered; sends nothing until `after()` below.
+  const recorder = recordAsk();
+  const integrations = createIntegrations({
+    salt: 'beefcake',
+    intentScript: fakeScriptFrom(jar.get(FAKE_SCRIPT_COOKIE)?.value),
+    onIntentCall: recorder.onIntentCall,
+  });
   let open: (answer: AskAnswer) => void = () => undefined;
   const opened = new Promise<{ readonly opened: AskAnswer }>((resolve) => {
     open = (answer) => resolve({ opened: answer });
   });
   const asking = askAfterNotice(
-    tenantScopeFor(session),
+    scope,
     {
       text: body.data.text,
       role: session.user.role,
@@ -73,9 +82,26 @@ export async function POST(request: Request): Promise<NextResponse> {
       shown: body.data.shown,
       signal: request.signal,
       onOpen: (answer) => open(answer),
+      onLookup: recorder.onLookup,
     },
-    createIntegrations({ salt: 'beefcake', intentScript: fakeScriptFrom(jar.get(FAKE_SCRIPT_COOKIE)?.value) }),
+    integrations,
   );
+
+  // The ask is logged, masked, after the response and never before it: the last answer, with the
+  // typed details read, when the cards opened on an earlier one. A log that fails or is slow is
+  // dropped (`_intent/log.ts`); the notice and a replaced ask are not logged at all.
+  after(async () => {
+    const outcome = await asking.catch(() => null);
+    if (outcome === null) return;
+    await recorder.log({
+      scope,
+      text: body.data.text,
+      at: now.now,
+      outcome,
+      versions: integrations.intent.versions,
+      traceLog: integrations.traceLog,
+    });
+  });
 
   const first = await Promise.race([asking.then((outcome) => ({ outcome })), opened]);
   if ('opened' in first) return answeredTwice(first.opened, asking);
@@ -90,8 +116,6 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
   // Replaced by a newer ask: the client is no longer listening.
   if ('aborted' in outcome) return new NextResponse(null, { status: 499, headers: NO_STORE });
-  // Logging the ask (BCPLA-98) goes here, in `after()` from `next/server`: after the response, never
-  // before it. `createIntegrations({ onIntentCall })` above collects the model calls to log with it.
   return NextResponse.json(outcome, { headers: NO_STORE });
 }
 
