@@ -179,4 +179,9 @@ export interface ViewEntry {
   readonly area: IntentArea;
   /** What the page checks, as the nav does; null when every staff role may open it. */
   readonly permission: ViewPermission | null;
+  /**
+   * The query parameter the page searches members by. A view link to it opens
+   * searched for the words the member lookup matched (BCPLA-112).
+   */
+  readonly memberSearch?: string;
 }

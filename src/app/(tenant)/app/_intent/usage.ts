@@ -16,16 +16,21 @@
  * Wrong? on an intent card is a dismissal marked `reported` (BCPLA-116): it is
  * recorded as `intent.dismissed`, payload unchanged, so it counts as dismissed,
  * and its one score on the trace is the outcome `reported`.
+ *
+ * Wrong? on a view link (BCPLA-112) records no event: a view link is not an
+ * intent card. It is `view-reported`, with the view and the ask's trace id, and
+ * its only effect is the score `reported` on that trace.
  */
 
 import { z } from 'zod';
 import * as observabilityRepo from '@/db/repositories/observability';
 import type { TenantScope } from '@/db/repositories/scope';
 import * as tenantsRepo from '@/db/repositories/tenants';
+import { viewById } from '@/domain/intent-catalogue';
 import { TRACE_ID, type TraceScore, outcomeOf, outcomeScore } from '@/domain/intent-log';
 import { MAX_USAGE_COUNT, MAX_USAGE_MS } from '@/domain/intent-usage';
 import { intentsFor } from '@/domain/intents';
-import type { Role } from '@/lib/session';
+import { PERMISSIONS, type Role } from '@/lib/session';
 
 const ms = z.number().int().min(0).max(MAX_USAGE_MS);
 const count = z.number().int().min(0).max(MAX_USAGE_COUNT);
@@ -47,6 +52,8 @@ const usageSchema = z.discriminatedUnion('event', [
     traceId,
   }),
   z.object({ event: z.literal('dismissed'), intentId, msShown: ms, reported, traceId }),
+  // Wrong? on a view link: no event, only the outcome on the trace, so the trace is required.
+  z.object({ event: z.literal('view-reported'), viewId: z.string().min(1).max(100), traceId: z.string().regex(TRACE_ID) }),
 ]);
 
 export interface UsageInput {
@@ -65,6 +72,16 @@ export function recordUsage(scope: TenantScope, input: UsageInput): UsageOutcome
   const parsed = usageSchema.safeParse(input.body);
   if (!parsed.success) return { ok: false, reason: 'malformed' };
   const usage = parsed.data;
+
+  if (usage.event === 'view-reported') {
+    const view = viewById(usage.viewId);
+    // Only a view this role could have been offered a view link to.
+    if (view === undefined || (view.permission !== null && !(PERMISSIONS[view.permission] as readonly Role[]).includes(input.role))) {
+      return { ok: false, reason: 'not_for_role' };
+    }
+    if (!tenantsRepo.getSettings(scope).flags.intent_box) return { ok: false, reason: 'off' };
+    return { ok: true, score: outcomeScore(usage.traceId, 'reported') };
+  }
 
   if (!intentsFor(input.role).some((intent) => intent.id === usage.intentId)) return { ok: false, reason: 'not_for_role' };
   // Off for this tenant: no box is shown, so nothing was measured.

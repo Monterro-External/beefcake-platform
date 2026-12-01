@@ -5,7 +5,8 @@
  *
  * Deterministic, from the words alone:
  *  - a choice is ranked by word overlap between the text and each option's
- *    label (for the intent question, the when-sentence too). A typed word that
+ *    label (for the intent question and the view question, the description
+ *    too). A typed word that
  *    equals a word of the label counts double one that only starts it, so
  *    "sara lind" picks Sara Lind over Sara Lindqvist, and a label typed in full
  *    gets one point more, so "alla gym" picks Alla Gym over Alla Gym 12;
@@ -37,6 +38,7 @@ import {
   MEMBER_OPTION_CRITERIA,
   ON_TOPIC_QUESTION,
   PERSONAL_DATA_QUESTION,
+  VIEW_QUESTION,
   lookupIdentifiers,
   lookupWords,
   wordsMatching,
@@ -167,7 +169,8 @@ function choiceScores(name: string, question: Extract<DecisionQuestion, { type: 
   return Object.entries(question.options).map(([label, criteria]) => ({
     label,
     score:
-      overlap(typed, name === INTENT_QUESTION ? `${label} ${criteria}` : label) + (typedInFull(typed, label) ? 1 : 0),
+      overlap(typed, name === INTENT_QUESTION || name === VIEW_QUESTION ? `${label} ${criteria}` : label) +
+      (typedInFull(typed, label) ? 1 : 0),
   }));
 }
 

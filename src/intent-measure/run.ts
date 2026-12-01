@@ -32,12 +32,14 @@ import {
   datasetItem,
   expectedOutput,
   expectedSignpost,
+  expectedView,
   mustPassCheck,
   mustPassFailures,
   namedScores,
   phraseId,
   scoreAnswer,
   signpostsByLanguage,
+  viewLinksByLanguage,
 } from '@/domain/intent-evals';
 import { type ModelPrices, type SpeedAndCost, percentile, speedAndCost } from '@/domain/intent-speed-cost';
 import {
@@ -186,11 +188,15 @@ export interface MeasuredResult {
   readonly split: Phrase['split'];
   /** For a no intent phrase: the signpost, or `something-else`, it should rank first. */
   readonly expectSignpost?: string;
+  /** For a view phrase: the view its view link should open. */
+  readonly expectView?: string;
   readonly ok: boolean;
   readonly error: string | null;
   readonly firstCard: string | null;
   /** The signpost, or `something-else`, that ranked first. Left out by older result files. */
   readonly signpost?: string | null;
+  /** The view the view link opened, null for none. Left out by older result files. */
+  readonly view?: string | null;
   readonly cards: readonly MeasuredCard[];
   readonly typed: Answer['typed'];
   /** Null when the intent engine gave no answer. */
@@ -224,6 +230,8 @@ export interface Measurement {
   readonly comparison: Comparison;
   /** Per language, the no intent asks that chose their signpost or Something else. Not part of the bar. */
   readonly signposts: readonly LanguageSignposts[];
+  /** Per language, the view asks whose view link opened the expected view. Not part of the bar. */
+  readonly viewLinks: readonly LanguageSignposts[];
   /** The bar met and every must-pass phrase right. */
   readonly passes: boolean;
   /** The prices the cost was worked out with. */
@@ -309,7 +317,13 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
           input: { text: phrase.text },
           expectedOutput: expectedOutput(phrase),
           output: asked.ok
-            ? { firstCard: asked.answer.firstCard, signpost: asked.answer.signpost ?? null, cards, typed: asked.answer.typed }
+            ? {
+                firstCard: asked.answer.firstCard,
+                signpost: asked.answer.signpost ?? null,
+                view: asked.answer.view ?? null,
+                cards,
+                typed: asked.answer.typed,
+              }
             : { error: asked.message },
           startedAt,
           elapsedMs,
@@ -336,10 +350,12 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
         expect: phrase.expect,
         split: phrase.split,
         ...(phrase.kind === 'no-intent' ? { expectSignpost: expectedSignpost(phrase) } : {}),
+        ...(phrase.kind === 'view' ? { expectView: expectedView(phrase) } : {}),
         ok: asked.ok,
         error: asked.ok ? null : asked.message,
         firstCard: asked.ok ? asked.answer.firstCard : null,
         signpost: asked.ok ? (asked.answer.signpost ?? null) : null,
+        view: asked.ok ? (asked.answer.view ?? null) : null,
         cards,
         typed: asked.ok ? asked.answer.typed : [],
         scores,
@@ -380,6 +396,7 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
     mustPass,
     comparison: compareMeasurements(results, previous),
     signposts: signpostsByLanguage(results),
+    viewLinks: viewLinksByLanguage(results),
     passes: meetsBar && mustPass.failures.length === 0,
     prices,
     speed: speedAndCost(results, versions, prices),
@@ -603,8 +620,19 @@ export function measurementSummary(measurement: Measurement, resultFile: string)
     }
   }
 
+  lines.push('', '## View links', '');
+  if (measurement.viewLinks.length === 0) lines.push('No phrase of the kind view was measured.');
+  else {
+    lines.push('Asks of the view phrases whose view link opened their view. Not part of the bar.', '');
+    for (const language of measurement.viewLinks) lines.push(`- ${language.lang}: ${language.right} of ${language.asks}.`);
+  }
+
   const misses = results.filter(
-    (result) => result.scores === null || result.scores.rightCardDecision === 0 || result.scores.rightSignpost === 0,
+    (result) =>
+      result.scores === null ||
+      result.scores.rightCardDecision === 0 ||
+      result.scores.rightSignpost === 0 ||
+      result.scores.rightView === 0,
   );
   const typedMisses = results.filter(
     (result) => result.scores !== null && (result.scores.typedRight < result.scores.typedExpected || result.scores.typedFilledWrong > 0),
@@ -615,6 +643,12 @@ export function measurementSummary(measurement: Measurement, resultFile: string)
     (result) => isHeldOut(result) && !isRight(result.scores),
   ).length;
   for (const miss of misses) {
+    if (miss.scores?.rightCardDecision === 1 && miss.scores.rightView === 0) {
+      // No card, as it should, but not its view link.
+      const got = miss.view === null || miss.view === undefined ? 'no view link' : `\`${miss.view}\``;
+      lines.push(`- run ${miss.run}, ${miss.lang}, ${miss.kind}: \`${miss.text}\` expected view link \`${miss.expectView ?? 'its view'}\`, got ${got}.`);
+      continue;
+    }
     if (miss.scores?.rightCardDecision === 1) {
       // No card, as it should, but not its signpost.
       const expected = miss.expectSignpost === undefined ? 'its signpost' : `signpost \`${miss.expectSignpost}\``;

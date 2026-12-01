@@ -16,7 +16,7 @@
  */
 
 import type { PlainDate } from './dates';
-import { SOMETHING_ELSE } from './intent-catalogue';
+import { SOMETHING_ELSE, VIEW_MAP, listViewOf } from './intent-catalogue';
 import type { SpeedAndCost } from './intent-speed-cost';
 import type { FieldState, IntentCard, IntentRole } from './intents';
 
@@ -74,15 +74,18 @@ export interface Answer {
   readonly typed: readonly TypedAnswer[];
   /** The signpost, or `something-else`, that ranked first; null when none did. Left out by older answers. */
   readonly signpost?: string | null;
+  /** The view the view link opens; null when none is offered. Left out by older answers. */
+  readonly view?: string | null;
 }
 
 /** The answer in an ask's intent cards: the first card and its typed-detail fields. */
-export function answerOf(cards: readonly IntentCard[], signpost: string | null = null): Answer {
+export function answerOf(cards: readonly IntentCard[], signpost: string | null = null, view: string | null = null): Answer {
   const [first] = cards;
-  if (first === undefined) return { firstCard: null, typed: [], signpost };
+  if (first === undefined) return { firstCard: null, typed: [], signpost, view };
   return {
     firstCard: first.intentId,
     signpost,
+    view,
     typed: first.fields
       .filter((field) => field.kind === 'text')
       // A suggested value waits in the candidates until staff accept it.
@@ -110,6 +113,11 @@ export interface Scores {
    * names none) ranked first. Not part of the bar and not of must-pass.
    */
   readonly rightSignpost?: number;
+  /**
+   * For a view phrase only: 1 when the view link opens its view (the list view
+   * for a view that needs an id). Not part of the bar and not of must-pass.
+   */
+  readonly rightView?: number;
 }
 
 export function scoreAnswer(phrase: Phrase, answer: Answer): Scores {
@@ -141,6 +149,7 @@ export function scoreAnswer(phrase: Phrase, answer: Answer): Scores {
     typedReadRight: expected.length === 0 ? null : typedRight / expected.length,
     typedFilledWrong,
     ...(phrase.kind === 'no-intent' ? { rightSignpost: answer.signpost === expectedSignpost(phrase) ? 1 : 0 } : {}),
+    ...(phrase.kind === 'view' ? { rightView: answer.view === expectedView(phrase) ? 1 : 0 } : {}),
   };
 }
 
@@ -168,6 +177,34 @@ export function signpostsByLanguage(asks: readonly ScoredAsk[]): LanguageSignpos
     const tally = byLang.get(ask.lang) ?? { asks: 0, right: 0 };
     tally.asks += 1;
     if (ask.scores?.rightSignpost === 1) tally.right += 1;
+    byLang.set(ask.lang, tally);
+  }
+  return [...byLang].map(([lang, tally]) => ({ lang, ...tally }));
+}
+
+/**
+ * The view a view phrase's view link should open: its view, or for a view that
+ * needs an id (one member, one class) the list view its page sits under, as
+ * `rankViews()` links it.
+ */
+export function expectedView(phrase: Phrase): string {
+  const view = VIEW_MAP.find((entry) => entry.id === phrase.view);
+  if (view === undefined) return phrase.view ?? '';
+  return (listViewOf(view) ?? view).id;
+}
+
+/**
+ * Per language, in the order the languages first appear: the view asks and how
+ * many offered a view link to the expected view. An unanswered ask counts, as
+ * not right.
+ */
+export function viewLinksByLanguage(asks: readonly ScoredAsk[]): LanguageSignposts[] {
+  const byLang = new Map<string, { asks: number; right: number }>();
+  for (const ask of asks) {
+    if (ask.kind !== 'view') continue;
+    const tally = byLang.get(ask.lang) ?? { asks: 0, right: 0 };
+    tally.asks += 1;
+    if (ask.scores?.rightView === 1) tally.right += 1;
     byLang.set(ask.lang, tally);
   }
   return [...byLang].map(([lang, tally]) => ({ lang, ...tally }));
@@ -416,13 +453,15 @@ export function mustPassFailures(phrases: readonly Phrase[], asks: readonly Phra
 
 /**
  * Right in a run: the right card decision, the expected signpost for a no
- * intent phrase, every typed detail read right and nothing filled the text lacks.
+ * intent phrase, the expected view link for a view phrase, every typed
+ * detail read right and nothing filled the text lacks.
  */
 export function isRight(scores: Scores | null): boolean {
   return (
     scores !== null &&
     scores.rightCardDecision === 1 &&
     scores.rightSignpost !== 0 &&
+    scores.rightView !== 0 &&
     scores.typedRight === scores.typedExpected &&
     scores.typedFilledWrong === 0
   );

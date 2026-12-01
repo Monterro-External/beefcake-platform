@@ -91,6 +91,18 @@ export function viewById(id: string): ViewEntry | undefined {
   return VIEW_MAP.find((view) => view.id === id);
 }
 
+/**
+ * The view a view link opens for `view`: the view itself, or for a view that
+ * needs an id (one member, one class, one payment run) the list view its path
+ * sits under, which is all a link without an id can open.
+ */
+export function listViewOf(view: ViewEntry, views: readonly ViewEntry[] = VIEW_MAP): ViewEntry | undefined {
+  const param = view.path.indexOf('/[');
+  if (param === -1) return view;
+  const list = view.path.slice(0, param);
+  return views.find((entry) => entry.path === list);
+}
+
 /** What the catalogue and the tenant pages disagree on. All three empty is a catalogue in step. */
 export interface CatalogueGaps {
   /** Tenant page routes no view names. */
