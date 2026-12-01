@@ -7,8 +7,8 @@ Researched 1 December 2026 against `origin/feature/bcpla-85-intent-box` (`src/do
 Recommendation:
 
 1. Keep the on-topic check for off-topic and nonsense phrases.
-2. Add **decoy intents**: known on-topic tasks we don't support (give notice, book a class, overdue payments), described like intents but never given an intent card. `buildQuestions` already takes a wider `catalogue`.
-3. Add one **"Something else"** option as a catch-all behind the decoys, not instead of them: models avoid "none of the above" [5][6].
+2. Add **signposts** (the literature's decoy or out-of-scope intents): known on-topic tasks we don't support (give notice, book a class, overdue payments), described like intents but never given an intent card. `buildQuestions` already takes a wider `catalogue`.
+3. Add one **"Something else"** option as a catch-all behind the signposts, not instead of them: models avoid "none of the above" [5][6].
 4. Write each `when` as: the task, the words staff type, and "not this: …" naming the nearest neighbour.
 5. Put tenant views in a **separate** question, used only for an "Open <page>" fallback.
 6. Set cut-offs from risk against coverage per intent and language, after a calibration check. Keep a held-out part of the phrase set.
@@ -19,28 +19,28 @@ Recommendation:
 - **(b) Cut-offs on the top probability.** In CLINC150, a cut-off on the classifier's top probability gave BERT 96.2% in-scope accuracy but only 52.3% out-of-scope recall [1]. Probabilities over a closed set add up to 1, so a confident wrong pick looks like a right one. Rasa adds a margin check, falling back when the top two differ by less than `ambiguity_threshold` [8]. That catches "torn between two", not a confident pick of the nearest intent for a task outside the catalogue, such as "book Erik on spinning". (The 1 December miss "vis mettes medlemskab" → Cancel is a different failure: an in-catalogue ask, Show a subscription, losing to a neighbour. Its remedy is the description, section 2.)
 - **(a) An explicit "none of these" option.** CLINC150's `oos-train` (a 151st class trained on out-of-scope examples) gave 40.3% out-of-scope recall. More out-of-scope examples raised that to 59.2% [1]. For LLMs, a bare "none" option is weak: it harmed accuracy and calibration, and the model was "strongly biased against using this option" [5]; across 28 LLMs, accuracy fell 30–50% when "none of the above" was right [6]; ChatGPT labels many out-of-domain asks as known intents [3].
 - **(c) A separate gate question.** CLINC150's `oos-binary` [1], and today's design. It works for off-topic text, not for on-topic asks outside the catalogue.
-- **(d) Decoy intents.** Rasa recommends an `out_of_scope` intent trained on *known* out-of-scope requests [7]. CLINC150 shows that specific out-of-scope examples raise recall [1]. Arora et al. found that LLMs detect out-of-scope asks better with "fine grained labels and smaller label spaces" [2]. A decoy gives the model a correct, named option instead of an abstract "none".
+- **(d) Signposts (decoy intents).** Rasa recommends an `out_of_scope` intent trained on *known* out-of-scope requests [7]. CLINC150 shows that specific out-of-scope examples raise recall [1]. Arora et al. found that LLMs detect out-of-scope asks better with "fine grained labels and smaller label spaces" [2]. A signpost gives the model a correct, named option instead of an abstract "none".
 
 **Probabilities.** Each new option takes probability mass, so right intents score lower and `appear` 0.40 may hide correct intent cards. The hosted decision model's calibration is unknown; measure it (section 4).
 
-**Risks.** A decoy or "Something else" can swallow real asks ("ta bort frysningen" is End a freeze, not give notice), and more options lower accuracy [2][3]. Keep decoys few, contrast them with their neighbours, and add must-pass phrases next to each decoy.
+**Risks.** A signpost or "Something else" can swallow real asks ("ta bort frysningen" is End a freeze, not give notice), and more options lower accuracy [2][3]. Keep signposts few, contrast them with their neighbours, and add must-pass phrases next to each signpost.
 
 **Recommendation.**
-- Add `DECOY_INTENTS` beside `INTENTS` (`id`, `name`, `when`; no fields, no roles) and pass `[...catalogue, ...DECOY_INTENTS, SOMETHING_ELSE]` to `buildQuestions`.
-- In `rankIntents`, show no intent card when the top option is a decoy or "Something else".
+- Add `SIGNPOSTS` beside `INTENTS` (`id`, `name`, `when`; no fields, no roles) and pass `[...catalogue, ...SIGNPOSTS, SOMETHING_ELSE]` to `buildQuestions`.
+- In `rankIntents`, show no intent card when the top option is a signpost or "Something else".
 - Re-measure `INTENT_THRESHOLDS.appear`. Add a margin cut-off only if the measurement shows torn-between-two errors.
 
 ## 2. Descriptions written like skills
 
 **Sources.** Descriptions are "by far the most important factor": say what, when and when not, in "at least 3–4 sentences" [9]. Avoid overlap; small edits gave large gains [10]. Use the key terms users say, under 1,024 characters [11][12]. For nuanced classes, "say in the prompt what sets each one apart" [4]. Apply the "intern test" [13]. The routing guide accepts at most a 5–10% drop for non-primary languages [4], so measure per language.
 
-**Recommendation.** Write every `when` in `INTENTS` (and in `DECOY_INTENTS`) to one template:
+**Recommendation.** Write every `when` in `INTENTS` (and in `SIGNPOSTS`) to one template:
 
 1. One sentence on the task, in the glossary's words.
 2. "Staff may write: …" followed by the verbs and nouns they actually type in each language, taken from the phrase set (for example *frys, pausa, säga upp, opsig, vis*).
-3. "Not this task: <neighbour> (that is <other intent or decoy>)."
+3. "Not this task: <neighbour> (that is <other intent or signpost>)."
 
-Keep it to 3–5 sentences. Show a subscription and the give-notice decoy name each other; so do Freeze and End a freeze. A unit test in `tests/unit/` can check that listed neighbours are named.
+Keep it to 3–5 sentences. Show a subscription and the give-notice signpost name each other; so do Freeze and End a freeze. A unit test in `tests/unit/` can check that listed neighbours are named.
 
 ## 3. A map of tenant views
 
@@ -52,7 +52,7 @@ The branch has eleven tenant views: Overview, Members, a member, New member, Cla
 - Don't add views to `INTENT_QUESTION`: it would more than double the options and make "Open Members" a neighbour of Find a member.
 - Add a `VIEWS` constant (name, path, area, `when`) and a second `choice` question, `VIEW_QUESTION`, in `buildQuestions`, with the views plus "No page".
 - Add `rankViews()`, used only when `rankIntents` returns nothing after an on-topic yes, offering one "Open <page>" link. Opening a page changes nothing, so its cut-off can be lower than `appear`.
-- Decoys then get a useful answer: "book Erik on spinning" → "Open Classes".
+- Signposts then get a useful answer: "book Erik on spinning" → "Open Classes".
 
 ## 4. Using measurement data later
 
@@ -74,13 +74,13 @@ The branch has eleven tenant views: Overview, Members, a member, New member, Cla
 **Fit.** schema.org maps only name → `name` and `when` → `description`. It has no place for option criteria, field kinds, the mentioned question, roles or kind, and its verbs (`UpdateAction`) don't fit freezing a subscription. JSON-LD serves crawlers; the tenant surface is behind sign-in. WebMCP fits better: JSON Schema inputs, and hints that match know and do. One typed definition *can* be rendered into the page and imported by the route handler, but the server should import the module, never read a page.
 
 **Recommendation.**
-Keep `INTENTS`, `DECOY_INTENTS` and `VIEWS` in `src/domain/intents.ts` as the single source. Borrow WebMCP's shape (name, description, JSON-Schema-like fields, read-only from `kind`) so a `registerTool` export can be generated later. Don't adopt schema.org or emit JSON-LD now.
+Keep `INTENTS`, `SIGNPOSTS` and `VIEWS` in `src/domain/intents.ts` as the single source. Borrow WebMCP's shape (name, description, JSON-Schema-like fields, read-only from `kind`) so a `registerTool` export can be generated later. Don't adopt schema.org or emit JSON-LD now.
 
 ## Open questions
 
 1. Does the vendor's decision model return calibrated probabilities, and does adding options change them the same way in all five languages?
-2. Which out-of-catalogue tasks become decoys first? The 1 December measurement and early dismissed outcomes should decide.
-3. Should "Something else" exist at all if the decoys cover the known gaps? Measure the catalogue with and without it.
+2. Which out-of-catalogue tasks become signposts first? The 1 December measurement and early dismissed outcomes should decide.
+3. Should "Something else" exist at all if the signposts cover the known gaps? Measure the catalogue with and without it.
 4. What is the target rate of wrong intent cards, and is it the same for do and know intents?
 5. How do we capture missed asks in real use, for example a staff user who types, gets no intent card, then opens a page within seconds?
 6. Is the "Open <page>" fallback part of BCPRO-159, or a new product ticket?
