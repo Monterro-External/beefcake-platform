@@ -42,7 +42,6 @@ import {
   typedReadings,
 } from '@/domain/intents';
 import type { Integrations } from '@/integrations';
-import type { Locale } from '@/lib/format';
 import { type AskCounts, countsWithinCap, processAskCounts } from './ask-cap';
 import { INTENT_PREVIEWS } from './previews';
 
@@ -136,7 +135,7 @@ export async function askIntents(
               scope,
               settings,
               today: input.today,
-              locale: tenant.locale as Locale,
+              locale: tenant.locale,
               tenantName: tenant.name,
               search: lookup.search,
             },
