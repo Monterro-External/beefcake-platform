@@ -410,6 +410,29 @@ function removeUsageEventsSince(mark: number): void {
   });
 }
 
+/** The `where` of the errors row an intent engine outage writes, at most once every ten minutes per tenant. */
+const ENGINE_UNAVAILABLE_ERROR = 'intent.engine_unavailable';
+
+/** The tenant's errors rows for an intent engine outage. */
+export function engineOutageErrors(tenantName: string): number {
+  const tenantId = tenantIdOf(tenantName);
+  return withDb(
+    (db) =>
+      (
+        db.prepare('select count(*) as n from errors where tenant_id = ? and "where" = ?').get(tenantId, ENGINE_UNAVAILABLE_ERROR) as {
+          n: number;
+        }
+      ).n,
+  );
+}
+
+/** Only tests make the fake engine unavailable: their outage rows go, so the next run writes its own. */
+function removeEngineOutageErrors(): void {
+  withWritableDb((db) => {
+    db.prepare('delete from errors where "where" = ?').run(ENGINE_UNAVAILABLE_ERROR);
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Namesakes
 // ---------------------------------------------------------------------------
@@ -537,6 +560,7 @@ export const test = base.extend<{ intentBox: IntentBoxArrangements; noticeAcknow
     const unwanted: MemberWanted[] = [];
     // A run that was killed may have left members set aside: put them back first.
     restoreNamesakes();
+    removeEngineOutageErrors();
     try {
       await provide({
         flag(tenantName, on) {
@@ -572,6 +596,7 @@ export const test = base.extend<{ intentBox: IntentBoxArrangements; noticeAcknow
       });
     } finally {
       removeUsageEventsSince(usageMark);
+      removeEngineOutageErrors();
       restoreNamesakes();
       for (const wanted of unwanted) removeMembers(memberIdsOf(wanted));
       removeMembers(members);

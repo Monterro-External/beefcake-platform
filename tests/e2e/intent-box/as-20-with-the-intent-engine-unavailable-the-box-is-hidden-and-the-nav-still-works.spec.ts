@@ -2,7 +2,7 @@
 // seed: tests/e2e/seed.spec.ts
 
 import { expect, recordEvidence } from '../evidence';
-import { intentBox, intentCard, openAs, test } from './intent-box';
+import { engineOutageErrors, intentBox, intentCard, openAs, test } from './intent-box';
 
 test.use(recordEvidence);
 
@@ -100,6 +100,8 @@ test.describe('Intent box on the tenant surface', { tag: ['@intent-box'] }, () =
       expect(await (await answered).json()).toEqual({ available: false });
       await expect(intentBox(page)).toHaveCount(0);
       expect(asks).toHaveLength(2);
+      // Support finds the outage on the tenant's errors: one row, not one per ask.
+      expect(engineOutageErrors('Puls Träning')).toBe(1);
     });
 
     await test.step('60 seconds after that, with the engine back, the box returns with the text and its card', async () => {

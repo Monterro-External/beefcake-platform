@@ -12,7 +12,9 @@
  * the text, and the decision model is asked whether the text states each value
  * read out. The cards are handed to `onOpen` before that step, so the intent
  * card opens on the decision model's answer and does not wait. A failure of the
- * generative model only leaves the typed details empty.
+ * generative model only leaves the typed details empty. A failure of the
+ * decision model hides the box, and is written to the tenant's errors at most
+ * once every ten minutes (`engine-outage.ts`).
  *
  * The route handler next door calls this with the session's scope and role. It
  * is the seam the unit tests use, with a seeded database and the fake engine.
@@ -47,6 +49,7 @@ import {
 import type { Integrations } from '@/integrations';
 import type { Role } from '@/lib/session';
 import { type AskCounts, countsWithinCap, processAskCounts } from './ask-cap';
+import { recordEngineOutage } from './engine-outage';
 import { INTENT_PREVIEWS } from './previews';
 
 /** Longer text than this is cut: nobody types a task this long, and the vendor is paid by length. */
@@ -118,7 +121,12 @@ export async function askIntents(
     { text, questions: buildQuestions(intents, lookup.candidates, INTENTS, choices) },
     input.signal,
   );
-  if (!answer.ok) return answer.reason === 'aborted' ? { aborted: true } : { available: false };
+  if (!answer.ok) {
+    if (answer.reason === 'aborted') return { aborted: true };
+    // The box hides for everyone at the tenant: support gets a row on the Errors card.
+    if (input.now !== undefined) recordEngineOutage(scope, answer, input.now);
+    return { available: false };
+  }
 
   const tenant = tenantsRepo.requireTenant(scope);
   const ranked = rankIntents(intents, answer.answers, input.shown);

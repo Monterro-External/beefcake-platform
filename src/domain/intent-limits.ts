@@ -48,6 +48,19 @@ export function afterDecision(state: BreakerState, outcome: 'answered' | 'failed
   return { failures, openedAt: failures >= BREAKER_FAILURES && from.openedAt === null ? now : from.openedAt };
 }
 
+/**
+ * How often an intent engine outage is written to the tenant's `errors`: once,
+ * and again only after this long. The box asks again every minute while hidden,
+ * so one row per ask would bury every other error.
+ */
+export const ENGINE_OUTAGE_REPEAT_MS = 10 * 60_000;
+
+/** Whether this outage gets an `errors` row, given when the tenant's last one was written. */
+export function recordsEngineOutage(lastRecordedAt: Date | null, now: Date): boolean {
+  if (lastRecordedAt === null) return true;
+  return now.getTime() - lastRecordedAt.getTime() >= ENGINE_OUTAGE_REPEAT_MS;
+}
+
 // ---------------------------------------------------------------------------
 // The daily ask cap
 // ---------------------------------------------------------------------------
