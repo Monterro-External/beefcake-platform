@@ -32,15 +32,23 @@ import {
 import {
   bindingFrom,
   decideFreeze,
+  decideFreezeRemoval,
   extendBinding,
   freezeAfterRemoval,
   freezeRefusalText,
+  freezeRemovalRefusalText,
   releaseBinding,
 } from '@/domain/freezes';
 import { memberStatusChange } from '@/domain/members';
 import { endsOnAfterBindingMoved, planCancellation } from '@/domain/cancellation';
 import { canChangePlan, effectiveStatus } from '@/domain/subscriptions';
-import { prorateFirstPeriod, proratePlanChange } from '@/domain/proration';
+import { proratePlanChange } from '@/domain/proration';
+import {
+  firstCharge,
+  normaliseRegistration,
+  registrationDetailsRefusal,
+  registrationRefusalText,
+} from '@/domain/registration';
 import { createIntegrations } from '@/integrations';
 import { clock } from '@/lib/clock';
 import { timezoneForCountry } from '@/jobs/runner';
@@ -104,11 +112,9 @@ function moveBinding(
   subscription: NonNullable<ReturnType<typeof subscriptionsRepo.getSubscription>>,
   bindingUntil: PlainDate,
 ): PlainDate | null {
+  const { noticeEndsOn, endsOn: endsBefore } = subscriptionsRepo.toRecord(subscription);
   const endsOn = endsOnAfterBindingMoved(
-    {
-      noticeEndsOn: subscription.noticeEndsOn as PlainDate | null,
-      endsOn: subscription.endsOn as PlainDate | null,
-    },
+    { noticeEndsOn, endsOn: endsBefore },
     bindingUntil,
     ctx.today,
     ctx.settings.billToEndOfPeriod,
@@ -128,9 +134,7 @@ export async function freezeSubscription(
   if (subscription === null) return { ok: false, message: 'No such membership.' };
   assertMayChange(ctx, subscription.memberId);
 
-  const existing = subscriptionsRepo
-    .listFreezes(ctx.scope, subscriptionId)
-    .map((freeze) => ({ startsOn: freeze.startsOn as PlainDate, endsOn: freeze.endsOn as PlainDate }));
+  const existing = subscriptionsRepo.freezeRecords(ctx.scope, subscriptionId);
 
   const decision = decideFreeze(
     { startsOn: assertPlainDate(startsOn), months },
@@ -165,7 +169,7 @@ export async function freezeSubscription(
       .run();
 
     // A frozen month is not a month of membership, so the binding period moves.
-    const extended = extendBinding((subscription.bindingUntil as PlainDate | null) ?? null, period);
+    const extended = extendBinding(subscriptionsRepo.toRecord(subscription).bindingUntil, period);
     if (extended !== null) moveBinding(ctx, subscription, extended);
   });
 
@@ -217,24 +221,16 @@ export async function cancelFreeze(freezeId: string): Promise<ActionResult> {
   const frozenSubscription = subscriptionsRepo.getSubscription(ctx.scope, freeze.subscriptionId);
   if (frozenSubscription === null) return { ok: false, message: 'No such membership.' };
   assertMayChange(ctx, frozenSubscription.memberId);
-  if (freeze.endsOn < ctx.today) {
-    return { ok: false, message: 'That freeze has already finished.' };
-  }
-  if (freeze.endsOn === ctx.today) {
-    return { ok: false, message: 'That freeze ends today. The card works again tonight.' };
-  }
+  const booked = subscriptionsRepo.toFreezeRecord(freeze);
+  const removable = decideFreezeRemoval(booked, ctx.today);
+  if (!removable.ok) return { ok: false, message: freezeRemovalRefusalText(removable) };
 
-  const booked = { startsOn: freeze.startsOn as PlainDate, endsOn: freeze.endsOn as PlainDate };
   // Days already frozen stay frozen: they were not billed and they stay on the
   // binding period. Only a freeze that has not started goes entirely.
   const kept = freezeAfterRemoval(booked, ctx.today);
   // The freeze pushed the binding period out by its whole length. Give back the
   // days that will now not be frozen.
-  const released = releaseBinding(
-    (frozenSubscription.bindingUntil as PlainDate | null) ?? null,
-    booked,
-    ctx.today,
-  );
+  const released = releaseBinding(subscriptionsRepo.toRecord(frozenSubscription).bindingUntil, booked, ctx.today);
 
   // Notice given while the binding period was pushed out ends too late now, so
   // the last day of membership moves back with it.
@@ -309,9 +305,7 @@ export async function changePlan(subscriptionId: string, planId: string): Promis
       // A new binding period starts today. Frozen days are not days of
       // membership, so a freeze running now or booked ahead pushes it out, which
       // is also what removing that freeze later gives back.
-      const freezes = subscriptionsRepo
-        .listFreezes(ctx.scope, subscriptionId)
-        .map((f) => ({ startsOn: f.startsOn as PlainDate, endsOn: f.endsOn as PlainDate }));
+      const freezes = subscriptionsRepo.freezeRecords(ctx.scope, subscriptionId);
       moveBinding(ctx, subscription, bindingFrom(ctx.today, target.bindingMonths, freezes));
     }
   });
@@ -352,7 +346,7 @@ export async function cancelSubscription(
 
   const plan = planCancellation({
     requestedOn: ctx.today,
-    bindingUntil: (subscription.bindingUntil as PlainDate | null) ?? null,
+    bindingUntil: subscriptionsRepo.toRecord(subscription).bindingUntil,
     rules: {
       noticePeriodDays: ctx.settings.noticePeriodDays,
       billToEndOfPeriod: ctx.settings.billToEndOfPeriod,
@@ -417,7 +411,8 @@ export async function withdrawCancellation(subscriptionId: string): Promise<Acti
   if (subscription.cancelledOn === null) {
     return { ok: false, message: 'No notice has been given.' };
   }
-  if (subscription.endsOn !== null && (subscription.endsOn as PlainDate) < ctx.today) {
+  const { endsOn } = subscriptionsRepo.toRecord(subscription);
+  if (endsOn !== null && endsOn < ctx.today) {
     return { ok: false, message: 'That membership has already ended. Sign the member up again.' };
   }
 
@@ -492,9 +487,7 @@ export async function statusOf(subscriptionId: string): Promise<string> {
   const ctx = await context();
   const subscription = subscriptionsRepo.getSubscription(ctx.scope, subscriptionId);
   if (subscription === null) return 'unknown';
-  const freezes = subscriptionsRepo
-    .listFreezes(ctx.scope, subscriptionId)
-    .map((freeze) => ({ startsOn: freeze.startsOn as PlainDate, endsOn: freeze.endsOn as PlainDate }));
+  const freezes = subscriptionsRepo.freezeRecords(ctx.scope, subscriptionId);
   return effectiveStatus(subscriptionsRepo.toRecord(subscription), freezes, ctx.today);
 }
 
@@ -524,31 +517,26 @@ export async function createMember(input: NewMemberInput): Promise<CreateMemberR
   const ctx = await context();
   requirePermission(ctx.session, 'members.write');
 
-  const name = input.name.trim();
-  const email = input.email.trim().toLowerCase();
-  if (name.length < 2) return { ok: false, message: 'A name is required.' };
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-    return { ok: false, message: 'That does not look like an email address.' };
-  }
+  const { name, email } = normaliseRegistration(input);
+  const refused = registrationDetailsRefusal({ name, email });
+  if (refused !== null) return { ok: false, message: registrationRefusalText(refused) };
 
   const site = ctx.scope.db
     .select()
     .from(sites)
     .where(and(eq(sites.tenantId, ctx.scope.tenantId), eq(sites.id, input.siteId)))
     .get();
-  if (site === undefined) return { ok: false, message: 'No such site.' };
+  if (site === undefined) return { ok: false, message: registrationRefusalText('no_site') };
 
   const plan = subscriptionsRepo.getPlan(ctx.scope, input.planId);
-  if (plan === null) return { ok: false, message: 'No such plan.' };
+  if (plan === null) return { ok: false, message: registrationRefusalText('no_plan') };
 
   const existing = ctx.scope.db
     .select({ id: members.id })
     .from(members)
     .where(and(eq(members.tenantId, ctx.scope.tenantId), eq(members.email, email)))
     .get();
-  if (existing !== undefined) {
-    return { ok: false, message: 'Somebody at this gym already uses that email address.' };
-  }
+  if (existing !== undefined) return { ok: false, message: registrationRefusalText('email_in_use') };
 
   const memberId = newId('member');
   const subscriptionId = newId('subscription');
@@ -557,11 +545,10 @@ export async function createMember(input: NewMemberInput): Promise<CreateMemberR
   // card is a physical object that can walk into any of our customers' gyms.
   const cardId = input.issueCard ? `card_${memberId.slice(4)}` : null;
 
-  const firstPeriod = prorateFirstPeriod({
-    period: { from: firstDayOfMonth(ctx.today), to: lastDayOfMonth(ctx.today) },
-    startsOn: ctx.today,
-    plan: { id: plan.id, name: plan.name, priceMinor: plan.priceMinor, currency: plan.currency },
-  });
+  const firstPeriod = firstCharge(
+    { id: plan.id, name: plan.name, priceMinor: plan.priceMinor, currency: plan.currency },
+    ctx.today,
+  );
 
   ctx.scope.db.transaction(() => {
     ctx.scope.db

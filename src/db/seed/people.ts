@@ -27,7 +27,7 @@ import {
   subMonths,
 } from '@/domain/dates';
 import { fromMajor } from '@/domain/money';
-import { freezePeriod } from '@/domain/freezes';
+import { FREEZE_REASONS as FREEZE_REASON_OPTIONS, freezePeriod } from '@/domain/freezes';
 import { planCancellation } from '@/domain/cancellation';
 import { readSettings } from '@/domain/tenant-settings';
 import { createFakePsp, defaultMethodFor } from '@/integrations/payment/fake-psp';
@@ -49,7 +49,7 @@ export const BEEFCAKE_STAFF = [
   { name: 'Petter Lund', email: 'petter.lund@beefcake.no' },
 ] as const;
 
-const FREEZE_REASONS = ['travel', 'injury', 'parental_leave', 'work', 'other'] as const;
+const FREEZE_REASONS = FREEZE_REASON_OPTIONS.map((reason) => reason.value);
 const CANCEL_REASONS_VOLUNTARY = ['moving', 'too_expensive', 'not_using', 'other_gym', 'health'] as const;
 
 /** Months where people freeze: January, and June through August. */

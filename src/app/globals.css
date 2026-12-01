@@ -1,6 +1,15 @@
 @import 'tailwindcss';
 
 /*
+ * Not this application's source: the agents' worktrees and what Playwright
+ * writes while it runs. Scanned, every write there recompiled the dev server
+ * and cut off server actions in flight.
+ */
+@source not "../../.claude";
+@source not "../../test-results";
+@source not "../../playwright-report";
+
+/*
  * Beefcake is a tool people use for eight hours a day at a front desk. Plain,
  * dense, high contrast, no decoration. The palette is two greys and one accent.
  */
@@ -44,12 +53,59 @@
   /* 11px. The other four steps in the scale are Tailwind's own xs, sm, xl, 2xl. */
   --text-2xs: 0.6875rem;
 
+  /*
+   * The one elevation: a card that floats over the page (the intent box's
+   * cards and its notice) and would otherwise read as part of the page under it.
+   * Page cards stay flat. The class is shadow-overlay.
+   */
+  --shadow-overlay: 0 1px 3px oklch(0.22 0.01 250 / 0.12), 0 8px 24px oklch(0.22 0.01 250 / 0.16);
+
   /* The shell's max width, was max-w-[92rem] in two places. */
   --container-shell: 92rem;
 
   --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial,
     sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /*
+   * Motion (decision card 9). Two durations and one easing, for the intent box's
+   * five moves only: card enter, skeleton pulse, skeleton to field, rank change,
+   * leave. Nothing else on any surface moves. The classes are duration-motion-fast,
+   * duration-motion-base and ease-out; ease-out is the CSS keyword, which replaces
+   * Tailwind's own steeper curve of the same name.
+   */
+  --transition-duration-motion-fast: 120ms;
+  --transition-duration-motion-base: 200ms;
+  --ease-out: ease-out;
+
+  /*
+   * The skeleton pulse: line-soft to line and back, four motion-base steps each
+   * way. A pulse of one step each way would be a flicker.
+   */
+  --animate-skeleton-pulse: skeleton-pulse calc(var(--transition-duration-motion-base) * 4)
+    var(--ease-out) infinite alternate;
+
+  @keyframes skeleton-pulse {
+    from {
+      background-color: var(--color-line-soft);
+    }
+    to {
+      background-color: var(--color-line);
+    }
+  }
+}
+
+/*
+ * Reduced motion: nothing animates, whichever component asked for it. The
+ * skeleton keeps its own background, so it is a still grey block.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 html,

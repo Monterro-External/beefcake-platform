@@ -21,6 +21,7 @@ import {
 } from '@/components/ui';
 import { SettingsForm } from './settings-form';
 import { FlagToggles } from './flag-toggles';
+import { IntentBoxSwitch } from './intent-box-switch';
 import { NotAllowed } from '@/components/layout/not-allowed';
 import { activeTenant, can, getSession, tenantScopeFor } from '@/lib/session';
 import { clock } from '@/lib/clock';
@@ -30,7 +31,8 @@ import * as subscriptionsRepo from '@/db/repositories/subscriptions';
 import { listOutbox } from '@/db/repositories/observability';
 import { tenantSettings, users } from '@/db/schema';
 import { and, asc, eq } from 'drizzle-orm';
-import { DEFAULT_SETTINGS, FEATURE_FLAGS } from '@/domain/tenant-settings';
+import { INTENT_SUB_PROCESSORS, flagsInGenericList, offersIntentBoxSwitch } from '@/domain/intent-opt-in';
+import { DEFAULT_SETTINGS } from '@/domain/tenant-settings';
 import { retrySchedule } from '@/domain/retry-policy';
 import type { PlainDate } from '@/domain/dates';
 import { timezoneForCountry } from '@/jobs/runner';
@@ -169,7 +171,7 @@ export default async function SettingsPage() {
 
         <Card title="Feature flags">
           <FlagToggles
-            flags={FEATURE_FLAGS.map((flag) => ({
+            flags={flagsInGenericList().map((flag) => ({
               key: flag,
               label: humanise(flag),
               enabled: settings.flags[flag],
@@ -182,6 +184,14 @@ export default async function SettingsPage() {
           </p>
         </Card>
       </div>
+
+      {!session.isBeefcakeStaff && offersIntentBoxSwitch(session.user.role, tenant.segment) && (
+        <div className="mt-4">
+          <Card title="Intent box">
+            <IntentBoxSwitch enabled={settings.flags.intent_box} subProcessors={INTENT_SUB_PROCESSORS} />
+          </Card>
+        </div>
+      )}
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <Card title={`Sites (${sites.length})`}>
