@@ -24,6 +24,7 @@
     "jobs:intent-log-retention": "tsx src/jobs/cli.ts intent-log-retention",
     "jobs:intent-log-erase-tenant": "tsx src/jobs/cli.ts intent-log-erase-tenant",
     "export:signals": "tsx src/export/cli.ts",
+    "report:intent-outcomes": "tsx src/export/intent-outcomes-cli.ts",
     "intent:measure": "tsx src/intent-measure/cli.ts",
     "spec:check": "node .github/scripts/spec-check.cjs",
     "aspire:start": "npm --prefix aspire-apphost run aspire:start",
