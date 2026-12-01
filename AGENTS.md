@@ -49,7 +49,7 @@ its section of `CODING_STANDARDS.md`. This file is the map.
 | Intent box | `src/domain/intents.ts`, `src/app/(tenant)/app/_intent/`, `src/integrations/intent/` | `INTENTS`, `buildQuestions()` (step 1 `buildChooseQuestions()`, step 2 `buildFillQuestions()`, ADR-0011), `askIntents()`, `INTENT_PREVIEWS`, `INTENT_CONFIRMS`, `createFakeIntentEngine()`; route `/app/intent/ask`; usage events: `src/domain/intent-usage.ts`, `recordUsage()`, route `/app/intent/usage` |
 | Intent box opt-in and first-use notice | `src/domain/intent-opt-in.ts`, `_intent/opt-in.ts`, `src/app/actions/intent-box.ts` | `INTENT_SUB_PROCESSORS`, `offersIntentBoxSwitch()`, `switchIntentBox()`, `askAfterNotice()`, `usersRepo.acknowledgeIntentNotice()` |
 | Live intent engine, breaker, daily cap | `src/integrations/intent/`, `src/domain/intent-limits.ts`, `_intent/ask-cap.ts` | `createLiveIntentEngine()`, `liveIntentKeys()`, `withBreaker()`, `countAsk()`, `JEV_MODEL`, `GRUNDEN_MODEL` |
-| Intent eval | `src/domain/intent-evals.ts`, `src/intent-measure/`, `tests/intent-phrases/` | `scoreAnswer()`, `barByLanguage()`, `INTENT_BAR`, `runMeasurement()`, `MeasureLog`, `measuredAsk()`; phrase set `phrases.json`, committed results in `results/` |
+| Intent eval | `src/domain/intent-evals.ts`, `src/domain/intent-speed-cost.ts`, `src/intent-measure/`, `tests/intent-phrases/` | `scoreAnswer()`, `barByLanguage()`, `INTENT_BAR`, `speedAndCost()`, `INTENT_MODEL_PRICES`, `runMeasurement()`, `MeasureLog`, `measuredAsk()`; phrase set `phrases.json`, committed results in `results/` |
 | Timezones | `src/domain/dates.ts` | `TIMEZONES`; `timezoneForCountry()` in `src/jobs/runner.ts` |
 | Acceptance specs and PR evidence | `specs/`, `tests/e2e/<feature>/`, `.github/scripts/` | `recordEvidence`, `@acceptance`, `// spec:` header, `parseGherkin()`, `resolveSpecs()` |
 
@@ -65,7 +65,7 @@ npm run lint && npm run typecheck && npm test                 # what CI runs, wi
 npm run test:e2e                           # needs a seeded db; starts the dev server itself
 npm run aspire:start                       # the site under Aspire on :3000, local Langfuse on :3300; /start-site also lists every link
 INTENT_ENGINE=live npm run aspire:start    # live intent engine; asks for the two keys as secret parameters (ADR-0010)
-INTENT_ENGINE=live npm run intent:measure  # the phrase set against the live models, your own keys; never in CI (a weekly scheduled run comes with BCPLA-115, ADR-0010)
+INTENT_ENGINE=live npm run intent:measure  # the phrase set against the live models, your own keys; in CI only the weekly scheduled run (`.github/workflows/intent-measurement.yml`, ADR-0010)
 npm run intent:measure -- --fake           # the same runner against the deterministic fake: no keys, nothing sent; writes to data/intent-measure-fake/
 npm run jobs:payment-run -- --now 2026-09-25 --tenant ten_000000b --dry-run
 npm run export:signals -- --since 2026-01-01 --out ../beefcake-product/signals/platform/
@@ -159,6 +159,7 @@ Implementing a screen from a Figma URL follows `docs/agents/design-system.md`.
 - `docs/runbooks/payment-run-failed.md`: 07:00 and the run has not finished, or a double charge.
 - `docs/runbooks/access-sync-stuck.md`: a door on a stale allow-list, or the sync-lag alert.
 - `docs/runbooks/tenant-onboarding.md`: signed contract to a gym that charges and opens its door.
+- `docs/runbooks/intent-measurement-alert.md`: the weekly intent measurement opened or updated its issue.
 - `docs/agents/domain.md`: how skills consume the glossary and ADRs.
 - `docs/agents/issue-tracker.md`: Linear via MCP; team `BCPLA`, product tickets in `BCPRO` read-only.
 - `docs/agents/triage-labels.md`: the five triage roles mapped to label strings.

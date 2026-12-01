@@ -84,6 +84,8 @@ export {
   type FakeIntentEngine,
   type FakeIntentScript,
   type ScriptedAnswer,
+  FAKE_DECIDE_TOKENS,
+  FAKE_READ_TOKENS,
   createFakeIntentEngine,
   parseFakeIntentScript,
 } from './intent/fake-engine';
@@ -92,8 +94,10 @@ export {
   type IntentFetch,
   type LiveIntentEngineOptions,
   GRUNDEN_MODEL,
+  INTENT_MODEL_PRICES,
   JEV_MODEL,
   createLiveIntentEngine,
+  intentModelPrices,
 } from './intent/live-engine';
 export { type IntentEnv, type LiveIntentKeys, liveIntentKeys, observeIntentEngine } from './intent/select';
 export { type FakeTraceLog, type FakeTraceLogOptions, createFakeTraceLog } from './langfuse/fake-trace-log';

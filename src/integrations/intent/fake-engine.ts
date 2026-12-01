@@ -113,6 +113,11 @@ const SHARPNESS = 16;
 const YES = 0.95;
 const NO = 0.05;
 
+/** The token use the fake reports for every decision call: fixed, so a measurement of the fake shows a cost. */
+export const FAKE_DECIDE_TOKENS = 200;
+/** The token use the fake reports for every generative call. */
+export const FAKE_READ_TOKENS = 50;
+
 /** Words of letters and digits. An underscore keeps a word whole: "card_00a4" is a card id, not the word "card". */
 function tokens(text: string): string[] {
   return text
@@ -313,7 +318,7 @@ export function createFakeIntentEngine(options: FakeIntentEngineOptions = {}): F
         const override = scripted[name] === undefined ? undefined : scriptedAnswer(question, scripted[name]);
         answers[name] = override ?? answerFromWords(name, request.questions, typed, request.text);
       }
-      return { ok: true, answers };
+      return { ok: true, answers, tokens: FAKE_DECIDE_TOKENS };
     },
 
     async read(request: ReadRequest, signal?: AbortSignal): Promise<ReadOutcome> {
@@ -330,6 +335,7 @@ export function createFakeIntentEngine(options: FakeIntentEngineOptions = {}): F
             scripted[id] === undefined ? readLiterally(id, request.text) : scripted[id],
           ]),
         ),
+        tokens: FAKE_READ_TOKENS,
       };
     },
   };
