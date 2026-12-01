@@ -16,23 +16,16 @@ import {
   DEFAULT_SETTINGS,
   type FeatureFlag,
   FEATURE_FLAGS,
+  NUMERIC_SETTING_RANGES,
   type SettingKey,
   SETTING_KEYS,
   flagKey,
+  isNumericSettingKey,
+  outOfRangeText,
 } from '@/domain/tenant-settings';
 import { clock } from '@/lib/clock';
 import { activeTenant, getSession, requirePermission, tenantScopeFor } from '@/lib/session';
 import type { ActionResult } from './subscriptions';
-
-/** Sensible bounds per key. Support has typed 300 into a days field before. */
-const LIMITS: Partial<Record<SettingKey, { min: number; max: number }>> = {
-  retry_attempts: { min: 0, max: 6 },
-  retry_interval_days: { min: 1, max: 30 },
-  notice_period_days: { min: 0, max: 180 },
-  access_grace_hours: { min: 0, max: 168 },
-  max_freeze_months: { min: 1, max: 12 },
-  max_freeze_months_per_year: { min: 1, max: 12 },
-};
 
 export async function setNumericSetting(key: string, raw: string): Promise<ActionResult> {
   const session = await getSession();
@@ -43,13 +36,14 @@ export async function setNumericSetting(key: string, raw: string): Promise<Actio
   if (!(SETTING_KEYS as readonly string[]).includes(key)) {
     return { ok: false, message: `Unknown setting: ${key}` };
   }
-  const limits = LIMITS[key as SettingKey];
-  if (limits === undefined) return { ok: false, message: `${key} is not a numeric setting.` };
+  // The bounds per key are the domain's, so the intent card's preview refuses the same values.
+  if (!isNumericSettingKey(key)) return { ok: false, message: `${key} is not a numeric setting.` };
+  const limits = NUMERIC_SETTING_RANGES[key];
 
   const value = Number.parseInt(raw, 10);
   if (!Number.isFinite(value)) return { ok: false, message: 'That is not a number.' };
   if (value < limits.min || value > limits.max) {
-    return { ok: false, message: `Must be between ${limits.min} and ${limits.max}.` };
+    return { ok: false, message: outOfRangeText(limits) };
   }
 
   const scope = tenantScopeFor(session);
