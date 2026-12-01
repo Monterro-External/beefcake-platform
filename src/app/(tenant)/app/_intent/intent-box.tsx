@@ -357,7 +357,7 @@ export function IntentBox({
         <div className="absolute inset-x-0 top-full z-10">
           <div className={cn('mx-auto max-w-shell px-6 pt-2', TOUCH_TARGETS)}>
             <div role="note" aria-label="Before your first use" className="lg:w-1/2">
-              <Card title="Before your first use">
+              <Card title="Before your first use" floating>
                 <p>
                   What you type in the intent box goes to {subProcessorsWithCountries()}, which read it to work out
                   the task.
@@ -382,13 +382,13 @@ export function IntentBox({
           <div className={cn('mx-auto max-w-shell px-6 pt-2', TOUCH_TARGETS)}>
             {gaveUp ? (
               <div className="lg:w-1/2">
-                <Card>
+                <Card floating>
                   <p role="status">{GAVE_UP_TEXT}</p>
                 </Card>
               </div>
             ) : shown.length === 0 ? (
               <div className="lg:w-1/2">
-                <Card title={waitingArea}>
+                <Card title={waitingArea} floating>
                   <div className="space-y-2">
                     <Skeleton className="w-1/3" />
                     <Skeleton />
@@ -408,7 +408,7 @@ export function IntentBox({
                           type="button"
                           aria-expanded={false}
                           className={cn(
-                            'flex w-full items-center justify-between gap-3 rounded border border-line bg-surface-raised px-4 text-left lg:hidden',
+                            'flex w-full items-center justify-between gap-3 rounded border border-accent-line bg-surface-raised px-4 text-left shadow-overlay lg:hidden',
                             FOCUS_RING,
                           )}
                           onClick={() => setOpened((current) => [...current, card.intentId])}

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { Chip, Completion, FOCUS_RING, FocusRing, Skeleton } from '@/components/ui';
+import { Card, Chip, Completion, FOCUS_RING, FocusRing, Skeleton } from '@/components/ui';
 
 // The design-system pieces the intent box is drawn with (BCPLA-87). Vitest runs
 // in node, so the components are checked through the markup they render and the
@@ -144,5 +144,42 @@ describe('focus ring', () => {
   it('never animates', () => {
     const html = renderToStaticMarkup(createElement(FocusRing, null, 'box'));
     expect(`${html} ${FOCUS_RING}`).not.toMatch(/transition|animate|duration/);
+  });
+});
+
+describe('a card floating over the page', () => {
+  it('the stylesheet and tokens.json declare one overlay shadow', () => {
+    expect(block('@theme')).toMatch(/--shadow-overlay:/);
+    const shadow = (JSON.parse(readFileSync(new URL('../../tokens/tokens.json', import.meta.url), 'utf8')) as {
+      shadow?: Record<string, { $type: string }>;
+    }).shadow;
+    expect(shadow?.overlay?.$type).toBe('shadow');
+  });
+
+  it('is lifted off the page with the overlay shadow and an accent border, where a page card is flat', () => {
+    const floating = renderToStaticMarkup(Card({ floating: true, children: 'x' }));
+    expect(floating).toContain('shadow-overlay');
+    expect(floating).toContain('border-accent-line');
+    expect(floating).not.toMatch(/\bborder-line\b(?!-)/);
+    const flat = renderToStaticMarkup(Card({ children: 'x' }));
+    expect(flat).not.toContain('shadow-overlay');
+  });
+});
+
+describe('the intent box', () => {
+  const source = (file: string) =>
+    readFileSync(new URL(`../../src/app/(tenant)/app/_intent/${file}`, import.meta.url), 'utf8');
+
+  it('floats every card it lays over the page: intent cards, the notice, waiting and gave-up', () => {
+    const cards = ['intent-card.tsx', 'intent-box.tsx'].flatMap((file) => source(file).match(/<Card\b[^>]*>/g) ?? []);
+    expect(cards.length).toBeGreaterThanOrEqual(4);
+    expect(cards.filter((tag) => !/\bfloating\b/.test(tag))).toEqual([]);
+  });
+
+  it('lifts the stacked title rows of closed intent cards the same way', () => {
+    // The classes of the button that carries aria-expanded={false}, in any order.
+    const row = /aria-expanded=\{false\}[\s\S]*?className=\{([\s\S]*?)\}\s*onClick/.exec(source('intent-box.tsx'))?.[1] ?? '';
+    expect(row).toContain('border-accent-line');
+    expect(row).toContain('shadow-overlay');
   });
 });

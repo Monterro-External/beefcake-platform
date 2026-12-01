@@ -274,10 +274,30 @@ a support problem, so lag is an input to the tenant health score.
 
 **Intent** is one task staff can ask for by typing it on the tenant surface:
 freeze a subscription, find a member, change a setting. An intent has a name, a
-sentence saying when it applies, an area, a kind and its fields. The **intent
-catalogue** is the list of them. An intent never does more than staff can already
-do on a page, under the same rules and permissions. Say intent for the task, never
-command or action.
+description saying when it applies, an area, a kind, its fields and the **view**
+where staff do it today. An intent never does more than staff can already do on a
+page, under the same rules and permissions. Say intent for the task, never command
+or action.
+
+**Intent catalogue** is everything the **decision model** chooses among: the
+intents, the **signposts** and *Something else*. Each entry has a name and a
+description, and that is all the decision model sees when it chooses; an intent's
+fields are asked only once its intent card is shown. Say description, never prompt
+or when-sentence.
+
+**Signpost** is a task staff do on the tenant surface that the intent box knows of
+but builds no intent card for, such as giving notice or booking a class. It has a
+name, a description and its view. When a signpost wins, no intent card opens;
+staff get a **view link** to where the task is done. Say signpost, never decoy.
+
+**Something else** is the catalogue's catch-all entry for an on-topic text that
+fits neither an intent nor a signpost. When it wins, no intent card opens. Say
+Something else, never none of the above or fallback intent.
+
+**View** is one page of the tenant surface, with a name, a description, its area
+and the permission it needs. The **view map** is every view. When no intent card
+opens for an on-topic text, the intent box may offer one **view link**, "Open
+Members", to a view the staff user may open.
 
 **Intent kind** is *do* (a form that changes something), *know* (an answer;
 nothing changes) or *change* (a tenant setting, old value and new).
@@ -346,7 +366,8 @@ acknowledge for the staff user and accept for the owner, never consent for eithe
 
 **Phrase** is one text staff might type, with what the **intent engine** should
 make of it: the expected intent or no intent card, and the typed details it should
-read. Its **phrase kind** is one of:
+read, or the signpost or view it should point to, or nothing. Its **phrase kind** is
+one of:
 
 | Phrase kind | Means |
 |---|---|
@@ -354,7 +375,8 @@ read. Its **phrase kind** is one of:
 | unusual | A whole ask with typos, abbreviations, two languages or two asks in one |
 | half-typed | The start of an ask, as it looks mid-typing |
 | not allowed | An ask for an intent the staff user typing it is not permitted to do; no intent card |
-| no intent | On the tenant surface but outside the **intent catalogue**; no intent card |
+| no intent | An ask for a task with no intent card: a **signpost**, or *Something else*; no intent card |
+| view | An ask to go to a page, such as "show payments"; a **view link**, no intent card |
 | off-topic | About anything but the tenant surface; no intent card |
 | nonsense | Not words; no intent card |
 
@@ -369,15 +391,29 @@ pinned version, an intent, the catalogue or a cut-off changes: how sure the
 detail is filled rather than suggested. Say measurement, never eval or benchmark.
 
 **Must-pass phrase** is a phrase that has to come out right in all three runs of
-a measurement, or the change waits. Every not allowed, no intent, off-topic and
-nonsense phrase is one, and so is any phrase taken from a costly mistake in real
-use.
+a measurement, or the change waits. Every not allowed, no intent, view, off-topic
+and nonsense phrase is one, and passes by opening no intent card. A phrase taken
+from a costly mistake in real use is one too, and passes on its own expected
+answer: the right intent card and fields, signpost, view link or nothing.
 
 **Unstable phrase** is a phrase that came out right in some runs of a
 measurement and wrong in others.
 
 **Outcome** is what staff did with an intent card: *confirmed* untouched,
-*corrected* (confirmed after changing a field by hand) or *dismissed*.
+*corrected* (confirmed after changing a field by hand), *dismissed*, or
+*reported* (staff pressed Wrong? on it).
+
+**Missed ask** is an on-topic ask that opened no intent card and no view link,
+after which the same staff user opened a tenant page by hand within 10 seconds.
+It is the one sign in real use of an intent card that should have opened.
+
+**Candidate version** is a model version measured beside the pinned one, to see
+whether switching would be better, faster or cheaper. The intent box never uses
+a candidate version; switching is a pull request that pins it.
+
+**Held-out phrases** are the part of the phrase set, about a third of each
+language and phrase kind, that no description or cut-off is tuned on. Their score
+is read only to accept a change.
 
 ## Signals
 

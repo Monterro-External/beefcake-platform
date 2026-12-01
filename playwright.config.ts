@@ -44,6 +44,8 @@ export default defineConfig({
       LANGFUSE_BASE_URL: '',
       LANGFUSE_PUBLIC_KEY: '',
       LANGFUSE_SECRET_KEY: '',
+      // Its own build folder, so a run never rebuilds the .next under a dev server or Aspire.
+      NEXT_DIST_DIR: '.next-e2e',
     },
     timeout: 120_000,
   },
