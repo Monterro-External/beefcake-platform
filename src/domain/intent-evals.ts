@@ -16,6 +16,7 @@
  */
 
 import type { PlainDate } from './dates';
+import { SOMETHING_ELSE } from './intent-catalogue';
 import type { FieldState, IntentCard, IntentRole } from './intents';
 
 /** The phrase kinds of the glossary ("Measuring the intent engine"). */
@@ -75,11 +76,12 @@ export interface Answer {
 }
 
 /** The answer in an ask's intent cards: the first card and its typed-detail fields. */
-export function answerOf(cards: readonly IntentCard[], _signpost: string | null = null): Answer {
+export function answerOf(cards: readonly IntentCard[], signpost: string | null = null): Answer {
   const [first] = cards;
-  if (first === undefined) return { firstCard: null, typed: [] };
+  if (first === undefined) return { firstCard: null, typed: [], signpost };
   return {
     firstCard: first.intentId,
+    signpost,
     typed: first.fields
       .filter((field) => field.kind === 'text')
       // A suggested value waits in the candidates until staff accept it.
@@ -137,7 +139,13 @@ export function scoreAnswer(phrase: Phrase, answer: Answer): Scores {
     typedRight,
     typedReadRight: expected.length === 0 ? null : typedRight / expected.length,
     typedFilledWrong,
+    ...(phrase.kind === 'no-intent' ? { rightSignpost: answer.signpost === expectedSignpost(phrase) ? 1 : 0 } : {}),
   };
+}
+
+/** What a no intent phrase should rank first: its signpost, or Something else when it names none. */
+export function expectedSignpost(phrase: Phrase): string {
+  return phrase.signpost ?? SOMETHING_ELSE.id;
 }
 
 /** One language's no intent asks, and how many chose the expected signpost or Something else. */
@@ -147,8 +155,21 @@ export interface LanguageSignposts {
   readonly right: number;
 }
 
-export function signpostsByLanguage(_asks: readonly ScoredAsk[]): LanguageSignposts[] {
-  throw new Error('not implemented');
+/**
+ * Per language, in the order the languages first appear: the no intent asks
+ * and how many ranked their signpost (or Something else) first. An unanswered
+ * ask counts, as not right.
+ */
+export function signpostsByLanguage(asks: readonly ScoredAsk[]): LanguageSignposts[] {
+  const byLang = new Map<string, { asks: number; right: number }>();
+  for (const ask of asks) {
+    if (ask.kind !== 'no-intent') continue;
+    const tally = byLang.get(ask.lang) ?? { asks: 0, right: 0 };
+    tally.asks += 1;
+    if (ask.scores?.rightSignpost === 1) tally.right += 1;
+    byLang.set(ask.lang, tally);
+  }
+  return [...byLang].map(([lang, tally]) => ({ lang, ...tally }));
 }
 
 /** A stable id for a phrase, so its dataset item survives reordering the file. */
@@ -392,11 +413,15 @@ export function mustPassFailures(phrases: readonly Phrase[], asks: readonly Phra
 // Comparing with the latest committed measurement
 // ---------------------------------------------------------------------------
 
-/** Right in a run: the right card decision, every typed detail read right and nothing filled the text lacks. */
+/**
+ * Right in a run: the right card decision, the expected signpost for a no
+ * intent phrase, every typed detail read right and nothing filled the text lacks.
+ */
 function isRight(scores: Scores | null): boolean {
   return (
     scores !== null &&
     scores.rightCardDecision === 1 &&
+    scores.rightSignpost !== 0 &&
     scores.typedRight === scores.typedExpected &&
     scores.typedFilledWrong === 0
   );

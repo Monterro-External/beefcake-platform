@@ -34,7 +34,12 @@ export function measuredAsk(options: MeasuredAskOptions): MeasuredAsk {
     calls = [];
     const outcome = await askIntents(
       options.scope,
-      { text, role: role ?? options.role ?? 'owner', today: options.today },
+      {
+        text,
+        role: role ?? options.role ?? 'owner',
+        today: options.today,
+        ...(options.catalogue === undefined ? {} : { catalogue: options.catalogue }),
+      },
       { intent: engine },
     );
     const made = calls;
@@ -49,7 +54,7 @@ export function measuredAsk(options: MeasuredAskOptions): MeasuredAsk {
     }
     return {
       ok: true,
-      answer: answerOf(outcome.cards),
+      answer: answerOf(outcome.cards, outcome.signpost ?? null),
       cards: outcome.cards.map((card) => ({
         intentId: card.intentId,
         probability: card.probability,

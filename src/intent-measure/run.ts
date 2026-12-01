@@ -30,11 +30,13 @@ import {
   compareMeasurements,
   datasetItem,
   expectedOutput,
+  expectedSignpost,
   mustPassCheck,
   mustPassFailures,
   namedScores,
   phraseId,
   scoreAnswer,
+  signpostsByLanguage,
 } from '@/domain/intent-evals';
 import type { IntentEngineCall } from '@/integrations';
 import type { IntentRole } from '@/domain/intents';
@@ -146,6 +148,8 @@ export interface MeasuredResult {
   readonly kind: Phrase['kind'];
   readonly text: string;
   readonly expect: string | null;
+  /** For a no intent phrase: the signpost, or `something-else`, it should rank first. */
+  readonly expectSignpost?: string;
   readonly ok: boolean;
   readonly error: string | null;
   readonly firstCard: string | null;
@@ -244,7 +248,9 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
           itemId: phraseId(phrase),
           input: { text: phrase.text },
           expectedOutput: expectedOutput(phrase),
-          output: asked.ok ? { firstCard: asked.answer.firstCard, cards, typed: asked.answer.typed } : { error: asked.message },
+          output: asked.ok
+            ? { firstCard: asked.answer.firstCard, signpost: asked.answer.signpost ?? null, cards, typed: asked.answer.typed }
+            : { error: asked.message },
           startedAt,
           elapsedMs,
           calls: asked.calls,
@@ -268,9 +274,11 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
         kind: phrase.kind,
         text: phrase.text,
         expect: phrase.expect,
+        ...(phrase.kind === 'no-intent' ? { expectSignpost: expectedSignpost(phrase) } : {}),
         ok: asked.ok,
         error: asked.ok ? null : asked.message,
         firstCard: asked.ok ? asked.answer.firstCard : null,
+        signpost: asked.ok ? (asked.answer.signpost ?? null) : null,
         cards,
         typed: asked.ok ? asked.answer.typed : [],
         scores,
@@ -301,7 +309,7 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
     meetsBar,
     mustPass,
     comparison: compareMeasurements(results, options.previous ?? null),
-    signposts: [],
+    signposts: signpostsByLanguage(results),
     passes: meetsBar && mustPass.failures.length === 0,
     results,
   };
@@ -403,13 +411,31 @@ export function measurementSummary(measurement: Measurement, resultFile: string)
     refs(comparison.added.length === 0 ? 'Phrases added since:' : `Phrases added since: ${comparison.added.length}.`, comparison.added);
   }
 
-  const misses = results.filter((result) => result.scores === null || result.scores.rightCardDecision === 0);
+  lines.push('', '## Signposts and Something else', '');
+  if (measurement.signposts.length === 0) lines.push('No phrase of the kind no intent was measured.');
+  else {
+    lines.push('Asks of the no intent phrases that ranked their signpost, or Something else, first. Not part of the bar.', '');
+    for (const language of measurement.signposts) {
+      lines.push(`- ${language.lang}: ${language.right} of ${language.asks}.`);
+    }
+  }
+
+  const misses = results.filter(
+    (result) => result.scores === null || result.scores.rightCardDecision === 0 || result.scores.rightSignpost === 0,
+  );
   const typedMisses = results.filter(
     (result) => result.scores !== null && (result.scores.typedRight < result.scores.typedExpected || result.scores.typedFilledWrong > 0),
   );
   lines.push('', '## Misses', '');
   if (misses.length === 0 && typedMisses.length === 0) lines.push('None.');
   for (const miss of misses) {
+    if (miss.scores?.rightCardDecision === 1) {
+      // No card, as it should, but not its signpost.
+      const expected = miss.expectSignpost === undefined ? 'its signpost' : `signpost \`${miss.expectSignpost}\``;
+      const got = miss.signpost === null || miss.signpost === undefined ? 'no signpost' : `\`${miss.signpost}\``;
+      lines.push(`- run ${miss.run}, ${miss.lang}, ${miss.kind}: \`${miss.text}\` expected ${expected}, got ${got}.`);
+      continue;
+    }
     const got = !miss.ok ? `no answer (${miss.error ?? 'unknown'})` : miss.firstCard === null ? 'no card' : `card for \`${miss.firstCard}\``;
     lines.push(`- run ${miss.run}, ${miss.lang}, ${miss.kind}: \`${miss.text}\` expected ${miss.expect === null ? 'no card' : `\`${miss.expect}\``}, got ${got}.`);
   }

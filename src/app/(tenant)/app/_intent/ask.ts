@@ -26,6 +26,7 @@ import type { TenantScope } from '@/db/repositories/scope';
 import * as subscriptionsRepo from '@/db/repositories/subscriptions';
 import * as tenantsRepo from '@/db/repositories/tenants';
 import type { PlainDate, Timezone } from '@/domain/dates';
+import { INTENT_CATALOGUE } from '@/domain/intent-catalogue';
 import { msUntilNextLocalDay } from '@/domain/intent-limits';
 import type { LookedUp } from '@/domain/intent-log';
 import { PERSONAL_DATA_NOTICE } from '@/domain/intent-opt-in';
@@ -33,13 +34,13 @@ import {
   type AskAnswer,
   type CatalogueEntry,
   type FieldChoices,
-  INTENTS,
   type IntentCard,
   type MemberCandidate,
   type TypedReadings,
   buildFields,
   buildQuestions,
   buildStatedQuestions,
+  chosenSignpost,
   filledValues,
   holdsPersonalData,
   intentsFor,
@@ -122,9 +123,10 @@ export async function askIntents(
   input.onLookup?.({ names: lookup.candidates.map((candidate) => candidate.name), words: lookup.search.split(' ') });
   const choices = tenantChoices(scope);
   const answer = await integrations.intent.decide(
-    // The model chooses among every intent, so a task this role may not do is read as that task
-    // and gets no intent card, instead of the nearest task the role may do.
-    { text, questions: buildQuestions(intents, lookup.candidates, INTENTS, choices) },
+    // The model chooses among the whole catalogue: every intent, so a task this role may not do is
+    // read as that task and gets no intent card, and the signposts and Something else, so a task
+    // the box has no intent card for is not read as the nearest intent (ADR-0011).
+    { text, questions: buildQuestions(intents, lookup.candidates, input.catalogue ?? INTENT_CATALOGUE, choices) },
     input.signal,
   );
   if (!answer.ok) {
@@ -136,6 +138,9 @@ export async function askIntents(
 
   const tenant = tenantsRepo.requireTenant(scope);
   const ranked = rankIntents(intents, answer.answers, input.shown);
+  // A signpost or Something else ranked first: no intent card opens (BCPLA-112 offers its view link).
+  const signpost = chosenSignpost(answer.answers);
+  if (signpost !== null) return { available: true, cards: [], signpost };
   const personalDataNotice = holdsPersonalData(answer.answers) ? PERSONAL_DATA_NOTICE : null;
   type Ranked = (typeof ranked)[number];
   /** One intent card. The typed details, as far as they are read, belong to the first card. */

@@ -14,7 +14,7 @@
  * passed in.
  */
 
-import { CATALOGUE_INTENTS } from './intent-catalogue';
+import { CATALOGUE_INTENTS, NO_CARD_ENTRIES } from './intent-catalogue';
 import type {
   CatalogueEntry,
   ChoiceField,
@@ -318,10 +318,13 @@ function choiceOptions(field: ChoiceField, choices: FieldChoices): readonly Fiel
  * separate on-topic check, the personal-data question, and per field of each
  * intent one choice and one "did the text mention it".
  *
- * `catalogue` is every intent the model chooses among, which may be more than
+ * `catalogue` is every entry the model chooses among, which may be more than
  * the `intents` an intent card can be built for: a task the role may not do
  * must be recognised as that task, or the model is left to pick the nearest
- * one the role may do and staff get a wrong intent card instead of none.
+ * one the role may do and staff get a wrong intent card instead of none. The
+ * ask passes the whole intent catalogue (`INTENT_CATALOGUE`): the intents, the
+ * signposts and Something else, by name and description. Only intents have
+ * field questions.
  */
 export function buildQuestions(
   intents: readonly IntentDescription[],
@@ -386,10 +389,37 @@ export interface RankedIntent<I extends IntentDescription = IntentDescription> {
 }
 
 /**
+ * The signpost or Something else that ranks first among every entry the
+ * decision model was offered, after an on-topic yes: its id, or null when an
+ * intent ranks first or the text is off-topic. A tie with an intent goes to the
+ * signpost: a wrong intent card costs more than none.
+ */
+export function chosenSignpost(answers: DecisionAnswers): string | null {
+  if (yesProbability(answers, ON_TOPIC_QUESTION) < INTENT_THRESHOLDS.onTopic) return null;
+  const probabilities = choiceProbabilities(answers, INTENT_QUESTION);
+  let best: { readonly id: string; readonly probability: number } | null = null;
+  for (const entry of NO_CARD_ENTRIES) {
+    const probability = probabilities[entry.name];
+    if (probability !== undefined && (best === null || probability > best.probability)) best = { id: entry.id, probability };
+  }
+  if (best === null) return null;
+  const noCardNames = new Set(NO_CARD_ENTRIES.map((entry) => entry.name));
+  const topIntent = Math.max(
+    0,
+    ...Object.entries(probabilities)
+      .filter(([name]) => !noCardNames.has(name))
+      .map(([, probability]) => probability),
+  );
+  return best.probability >= topIntent ? best.id : null;
+}
+
+/**
  * The intents to show an intent card for, most probable first, at most three.
  * None without a yes from the on-topic check: ranking alone always yields a
- * first intent, even for nonsense. An intent appears at `appear`; one whose
- * intent card is already shown stays down to `stay`.
+ * first intent, even for nonsense. None either when a signpost or Something
+ * else ranks first (`chosenSignpost`), not even an intent below it. An intent
+ * appears at `appear`; one whose intent card is already shown stays down to
+ * `stay`.
  */
 export function rankIntents<I extends IntentDescription>(
   intents: readonly I[],
@@ -397,6 +427,7 @@ export function rankIntents<I extends IntentDescription>(
   shown: readonly string[] = [],
 ): RankedIntent<I>[] {
   if (yesProbability(answers, ON_TOPIC_QUESTION) < INTENT_THRESHOLDS.onTopic) return [];
+  if (chosenSignpost(answers) !== null) return [];
   const probabilities = choiceProbabilities(answers, INTENT_QUESTION);
   return intents
     .map((intent) => ({ intent, probability: probabilities[intent.name] ?? 0 }))
@@ -406,10 +437,6 @@ export function rankIntents<I extends IntentDescription>(
     )
     .sort((a, b) => b.probability - a.probability)
     .slice(0, MAX_INTENT_CARDS);
-}
-
-export function chosenSignpost(_answers: DecisionAnswers): string | null {
-  throw new Error('not implemented');
 }
 
 export type FieldReading =

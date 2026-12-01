@@ -9,6 +9,6 @@ export const GIVE_NOTICE = {
   id: 'give-notice',
   name: 'Give notice on a subscription',
   description:
-    'Staff want to give notice on a member’s subscription so that it ends: cancel or terminate the membership, for example because the member is moving or quitting. Ending a membership for good is this task, not freezing it or ending a freeze.',
+    'Staff want to give notice on a member’s subscription so that it ends: cancel or terminate the membership when the member moves or quits.',
   view: 'members',
 } as const satisfies SignpostEntry;

@@ -67,8 +67,8 @@ export const INTENT_CATALOGUE = [
 /** The entries that open no intent card when they rank first: the signposts and Something else. */
 export const NO_CARD_ENTRIES: readonly CatalogueEntry[] = [...SIGNPOSTS, SOMETHING_ELSE];
 
-export function signpostById(_id: string): SignpostEntry | undefined {
-  throw new Error('not implemented');
+export function signpostById(id: string): SignpostEntry | undefined {
+  return SIGNPOSTS.find((signpost) => signpost.id === id);
 }
 
 /** The view map: every page of the tenant surface, in the nav's order. */
@@ -105,14 +105,14 @@ export interface CatalogueGaps {
 
 /**
  * The gaps between the tenant pages (routes such as `/app/members/[memberId]`),
- * the view map and the intents. The pages come in from the caller, so this
+ * the view map, the intents and the signposts. The pages come in from the caller, so this
  * stays pure; the unit test reads them from disk.
  */
 export function catalogueGaps(
   pages: readonly string[],
   views: readonly ViewEntry[] = VIEW_MAP,
   intents: readonly IntentDescription[] = CATALOGUE_INTENTS,
-  _signposts: readonly SignpostEntry[] = SIGNPOSTS,
+  signposts: readonly SignpostEntry[] = SIGNPOSTS,
 ): CatalogueGaps {
   const paths = new Set(views.map((view) => view.path));
   const ids = new Set(views.map((view) => view.id));
@@ -120,7 +120,10 @@ export function catalogueGaps(
     pagesWithoutView: pages.filter((page) => !paths.has(page)),
     viewsWithoutPage: views.filter((view) => !pages.includes(view.path)).map((view) => view.id),
     intentsWithoutView: intents.filter((intent) => !ids.has(intent.view)).map((intent) => intent.id),
-    signpostsWithoutListView: [],
+    // A signpost has no fields, so nothing could fill in the id of a view such as one member.
+    signpostsWithoutListView: signposts
+      .filter((signpost) => views.find((view) => view.id === signpost.view)?.path.includes('[') !== false)
+      .map((signpost) => signpost.id),
   };
 }
 
