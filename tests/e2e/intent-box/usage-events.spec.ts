@@ -122,6 +122,13 @@ test.describe('Usage events of the intent box', { tag: ['@intent-box'] }, () => 
       headers: { origin: 'https://evil.example' },
     });
     expect(forged.status()).toBe(403);
+    // The same forgery against the ask would spend the tenant's daily cap.
+    const forgedAsk = await page.request.post('/app/intent/ask', {
+      data: { text: 'freeze sara' },
+      headers: { origin: 'https://evil.example' },
+    });
+    expect(forgedAsk.status()).toBe(403);
+    expect(await forgedAsk.json()).toEqual({ error: 'Cross-site request refused' });
     expect(eventsSince(mark, 'Puls Träning', 'intent.')).toEqual([]);
 
     // The same request within bounds is taken, which shows the refusals above were about the body.

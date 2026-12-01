@@ -982,8 +982,7 @@ function readableOptions(field: IntentField, context: FieldContext): Map<string,
 }
 
 /** A value set by hand, if it is one the field allows. Anything else is dropped. */
-function pinnedOption(field: IntentField, raw: string | undefined, context: FieldContext): CardOption | null {
-  if (raw === undefined) return null;
+function pinnedOption(field: IntentField, raw: string, context: FieldContext): CardOption | null {
   switch (field.kind) {
     case 'member': {
       const member = [...context.pinnedMembers, ...context.candidates].find((m) => m.memberId === raw);
