@@ -11,7 +11,9 @@ import { expectAnswered, intentBox, intentCard, openAs, test, typeInIntentBox } 
 const ASK = '**/app/intent/ask';
 const GAVE_UP = /No answer after 10 seconds/;
 
-test.describe('Typing in the intent box', { tag: ['@intent-box', '@BCPLA-85'] }, () => {
+// No Spec tag: these are not scenarios of the Spec, and the PR evidence job
+// expects a video and a timeline from every test it finds under a Spec's tag.
+test.describe('Typing in the intent box', { tag: ['@intent-box'] }, () => {
   test.setTimeout(90_000);
 
   test('deleting text runs the stages backwards, at once and without asking again', { tag: '@edge' }, async ({

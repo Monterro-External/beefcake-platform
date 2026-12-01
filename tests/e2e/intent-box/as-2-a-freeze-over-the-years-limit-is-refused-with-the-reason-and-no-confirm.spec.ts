@@ -51,18 +51,23 @@ test.describe('Intent box on the tenant surface', { tag: ['@acceptance', '@inten
       await expect(card.getByLabel('Member')).toHaveValue('Sara Lind');
       await expect(card.getByText(ANNUAL_LIMIT, { exact: true })).toBeVisible();
 
-      // The member page, asked for the same freeze in another tab, answers in the same words.
-      const memberPage = await context.newPage();
-      await memberPage.goto(`/app/members/${sara.memberId}`);
-      await expect(memberPage.getByRole('heading', { name: 'Sara Lind', exact: true })).toBeVisible();
-      const freezeButton = memberPage.getByRole('button', { name: 'Freeze membership', exact: true });
+      // The member page, asked for the same freeze, answers in the same words. Same tab: the
+      // PR evidence takes one video per scenario, and a second page records a second one.
+      await page.goto(`/app/members/${sara.memberId}`);
+      await expect(page.getByRole('heading', { name: 'Sara Lind', exact: true })).toBeVisible();
+      const freezeButton = page.getByRole('button', { name: 'Freeze membership', exact: true });
       // The innermost section around the button: the freeze form, not the whole actions panel.
-      const freezeForm = memberPage.locator('section').filter({ has: freezeButton }).last();
+      const freezeForm = page.locator('section').filter({ has: freezeButton }).last();
       await freezeForm.getByLabel(/^Months/).selectOption('1');
       await freezeForm.getByLabel(/^Reason/).selectOption({ label: 'Injury' });
       await freezeButton.click();
-      await expect(memberPage.getByText(ANNUAL_LIMIT, { exact: true })).toBeVisible();
-      await memberPage.close();
+      const onMemberPage = page.getByRole('main').getByText(ANNUAL_LIMIT, { exact: true });
+      await expect(onMemberPage).toBeVisible();
+
+      // The box is on this page too: the card and the member page now say it side by side.
+      await typeInIntentBox(page, 'freeze sara lind 1 month injury');
+      await expect(card.getByText(ANNUAL_LIMIT, { exact: true })).toBeVisible();
+      await expect(onMemberPage).toBeVisible();
     });
 
     await test.step('And the card offers no Confirm', async () => {
