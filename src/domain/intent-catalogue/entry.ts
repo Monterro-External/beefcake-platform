@@ -121,13 +121,30 @@ export interface OnOffField extends FieldBase {
 
 export type IntentField = MemberField | ChoiceField | NumberField | DateField | TextField | OnOffField;
 
-/** An intent: a catalogue entry with a body, which builds an intent card. */
-export interface IntentDescription {
+/**
+ * What every entry of the intent catalogue has: all the decision model sees
+ * when it chooses among the intents, the signposts and Something else.
+ */
+export interface CatalogueEntry {
   readonly id: string;
   /** The task, in the staff screens' words. */
   readonly name: string;
   /** What the decision model chooses on, with the name. It reads it literally. */
   readonly description: string;
+}
+
+/**
+ * A signpost: a task staff do on the tenant surface that the intent box knows
+ * of but builds no intent card for. It has no body (no fields, no roles), so
+ * its view is a list view: never one member or one class.
+ */
+export interface SignpostEntry extends CatalogueEntry {
+  /** The id of the list view where staff do this task (`VIEW_MAP`). */
+  readonly view: string;
+}
+
+/** An intent: a catalogue entry with a body, which builds an intent card. */
+export interface IntentDescription extends CatalogueEntry {
   /** The id of the view where staff do this task today (`VIEW_MAP`). */
   readonly view: string;
   readonly area: IntentArea;

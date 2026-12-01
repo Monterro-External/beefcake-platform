@@ -20,12 +20,12 @@ Delete this file before the PR is merged.
 | 118 | "AI features" standard | — | merged |
 | 103 | Latency and cost per ask | 102 | merged |
 | 104 | Phrase set to 120 per language | 102 | merged |
-| 109 | Signposts and Something else | 102, 108 | in progress |
+| 109 | Signposts and Something else | 102, 108 | merged |
 | 110 | Ask in two steps | 108 | merged |
 | 115 | Weekly scheduled live measurement | 102 | merged |
 | 116 | "Wrong?" | 106 | merged |
 | 111 | Calibration, held-out phrases | 102, 104 | in progress |
-| 112 | View map: one Open link | 109, 110 | todo |
+| 112 | View map: one Open link | 109, 110 | in progress |
 | 114 | Candidate model version | 103 | merged |
 | 117 | Missed asks on the trace | 106, 112 | todo |
 | 107 | Weekly reading, real use into phrase set | 104, 106 | in progress |
@@ -50,6 +50,7 @@ AS-1..AS-12: not yet written.
 - 104 merged: 600 phrases (120 × sv/no/fi/da/en), 200 held-out, 555 must-pass. Superseded count tests (100 phrases) replaced in its Test: commits, as the ticket requires. Merge conflict was only an import line.
 - 110 merged. Existing unit tests that counted one decision call per pause were updated for the two steps (intent-ask-cap, -ask-log, -ask, -opt-in, -field-states, -measure, -register); its own Test: commit got the new Phrase fields after merging 102 (type only). e2e intent-box 44/44 unchanged. Disclose.
 - 114 merged: `intent:measure -- --candidate decide=<v>|read=<v>`, compared with the last committed pinned measurement.
+- 109 merged: signposts give-notice/book-class/who-has-not-paid + Something else; answer carries `signpost`, no render yet (112). `--without-something-else` for the keep/drop comparison.
 - Fake measurement: `npm run intent:measure -- --fake` (no keys).
 
 ## Open questions

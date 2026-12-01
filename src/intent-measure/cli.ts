@@ -25,6 +25,12 @@
  * the pinned one, for that run only, and sets the result beside the latest
  * measurement of the pinned versions (BCPLA-114). Only this command builds an
  * engine that asks for a candidate; the intent box never does.
+ *
+ *   npm run intent:measure -- --without-something-else
+ *
+ * measures the intent catalogue without Something else (BCPLA-109, ADR-0011),
+ * labelled so: Something else stays only if it lowers wrong intent cards
+ * without lowering right ones.
  */
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -35,6 +41,7 @@ import { adminScope, tenantScope } from '@/db/repositories/scope';
 import * as tenantsRepo from '@/db/repositories/tenants';
 import { type PlainDate, assertPlainDate } from '@/domain/dates';
 import { type Candidate, candidateFileName, candidateVersions, isCandidateFileName, parseCandidate } from '@/domain/intent-candidate';
+import { type CatalogueEntry, INTENT_CATALOGUE, SOMETHING_ELSE } from '@/domain/intent-catalogue';
 import { type ModelVersions, type Phrase, type PreviousMeasurement, INTENT_BAR, resultFileName } from '@/domain/intent-evals';
 import {
   type IntentEngine,
@@ -52,6 +59,7 @@ import { type MeasureLog, type MeasuredAsk, type PinnedMeasurement, measurementS
 
 export const PHRASES_FILE = 'tests/intent-phrases/phrases.json';
 export const RESULTS_DIR = 'tests/intent-phrases/results';
+export const WITHOUT_SOMETHING_ELSE_LABEL = 'without Something else';
 /** Where a measurement of the fake goes by default: never beside the committed results it would be compared with. */
 export const FAKE_RESULTS_DIR = 'data/intent-measure-fake';
 
@@ -67,6 +75,10 @@ Measure the intent engine on the phrase set, against the live models.
   --out DIR        Where the result file and its summary go. Default: ${RESULTS_DIR}
   --no-langfuse    Measure without logging to Langfuse. Not a measurement for a
                    pull request: the experiments are how runs are compared.
+  --without-something-else
+                   Let the decision model choose without the catalogue's
+                   Something else, to compare with a measurement with it.
+                   Labelled "${WITHOUT_SOMETHING_ELSE_LABEL}" unless --label says otherwise.
   --fake           Measure the deterministic fake engine instead: no keys, no
                    Langfuse, nothing sent. Tests the runner, not the models.
                    Writes to ${FAKE_RESULTS_DIR} unless --out says otherwise.
@@ -106,6 +118,8 @@ export interface CliArgs {
   readonly fake: boolean;
   /** The candidate version per model, for this run only. Empty measures the pinned versions. */
   readonly candidate: Candidate;
+  /** Measure the catalogue without Something else, to compare with a measurement with it (BCPLA-109). */
+  readonly withoutSomethingElse: boolean;
   readonly help: boolean;
 }
 
@@ -116,6 +130,7 @@ export function parseArgs(argv: readonly string[]): CliArgs | { readonly error: 
   let out: string | undefined;
   let langfuse = true;
   let fake = false;
+  let withoutSomethingElse = false;
   let help = false;
   const candidates: string[] = [];
   for (let i = 0; i < argv.length; i += 1) {
@@ -130,6 +145,7 @@ export function parseArgs(argv: readonly string[]): CliArgs | { readonly error: 
       fake = true;
       langfuse = false;
     }
+    else if (arg === '--without-something-else') withoutSomethingElse = true;
     else if (arg === '--runs') {
       runs = Number(value());
       if (!Number.isInteger(runs) || runs < 1) return { error: '--runs takes a whole number, 1 or more.' };
@@ -142,7 +158,18 @@ export function parseArgs(argv: readonly string[]): CliArgs | { readonly error: 
   if (tenant === '' || out === '') return { error: '--tenant and --out take a value.' };
   const candidate = candidates.length === 0 ? {} : parseCandidate(candidates);
   if ('error' in candidate) return { error: candidate.error };
-  return { runs, label, tenant, out: out ?? (fake ? FAKE_RESULTS_DIR : RESULTS_DIR), langfuse, fake, candidate, help };
+  return {
+    runs,
+    // A measurement without Something else is told apart by its name, file and experiments included.
+    label: label === '' && withoutSomethingElse ? WITHOUT_SOMETHING_ELSE_LABEL : label,
+    tenant,
+    out: out ?? (fake ? FAKE_RESULTS_DIR : RESULTS_DIR),
+    langfuse,
+    fake,
+    candidate,
+    withoutSomethingElse,
+    help,
+  };
 }
 
 /** What `main` reaches outside the process through. Tests pass their own; the defaults are the real ones. */
@@ -155,7 +182,11 @@ export interface CliDeps {
   /** The Langfuse log for the environment, or null when it has none. */
   readonly log: (env: IntentEnv) => MeasureLog | null;
   /** The ask against the seeded database, or why there is none. */
-  readonly ask: (engine: IntentEngine, tenant: string) => { readonly ask: MeasuredAsk } | { readonly error: string };
+  readonly ask: (
+    engine: IntentEngine,
+    tenant: string,
+    catalogue?: readonly CatalogueEntry[],
+  ) => { readonly ask: MeasuredAsk } | { readonly error: string };
   readonly today: () => PlainDate;
   readonly pause: () => Promise<void>;
   /** The deterministic fake engine, for --fake. */
@@ -167,7 +198,11 @@ export interface CliDeps {
 /** The generative model allows 60 requests a minute per key by default. */
 const READ_PAUSE_MS = 1100;
 
-function seededAsk(engine: IntentEngine, tenantName: string): { readonly ask: MeasuredAsk } | { readonly error: string } {
+function seededAsk(
+  engine: IntentEngine,
+  tenantName: string,
+  catalogue?: readonly CatalogueEntry[],
+): { readonly ask: MeasuredAsk } | { readonly error: string } {
   const { db } = connection();
   const tenant = tenantsRepo.listTenants(adminScope({ db })).find((each) => each.name === tenantName);
   if (tenant === undefined) {
@@ -177,7 +212,7 @@ function seededAsk(engine: IntentEngine, tenantName: string): { readonly ask: Me
   if (!tenantsRepo.getSettings(scope).flags.intent_box) {
     return { error: `The intent box is off for ${tenantName}, so nothing would be asked. Pick a tenant that has it on.` };
   }
-  return { ask: measuredAsk({ scope, engine, today: seededToday(db) }) };
+  return { ask: measuredAsk({ scope, engine, today: seededToday(db), ...(catalogue === undefined ? {} : { catalogue }) }) };
 }
 
 export const DEFAULT_DEPS: CliDeps = {
@@ -325,7 +360,9 @@ export async function main(argv: readonly string[], deps: CliDeps = DEFAULT_DEPS
     return 1;
   }
 
-  const asking = deps.ask(engine, args.tenant);
+  const asking = args.withoutSomethingElse
+    ? deps.ask(engine, args.tenant, INTENT_CATALOGUE.filter((entry) => entry.id !== SOMETHING_ELSE.id))
+    : deps.ask(engine, args.tenant);
   if ('error' in asking) {
     deps.stderr(`${asking.error}\n`);
     return 1;

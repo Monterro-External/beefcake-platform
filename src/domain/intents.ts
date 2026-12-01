@@ -14,8 +14,9 @@
  * passed in.
  */
 
-import { CATALOGUE_INTENTS } from './intent-catalogue';
+import { CATALOGUE_INTENTS, NO_CARD_ENTRIES } from './intent-catalogue';
 import type {
+  CatalogueEntry,
   ChoiceField,
   FieldChoices,
   FieldKind,
@@ -39,6 +40,7 @@ export {
   TYPED_DETAILS,
 } from './intent-catalogue/entry';
 export type {
+  CatalogueEntry,
   ChoiceField,
   ChoiceSource,
   DateField,
@@ -316,20 +318,22 @@ function choiceOptions(field: ChoiceField, choices: FieldChoices): readonly Fiel
  * on-topic check and the personal-data question. The intents are offered by
  * name and description only; no field of any intent is asked here.
  *
- * `catalogue` is every intent the model chooses among, which may be more than
+ * `catalogue` is every entry the model chooses among, which may be more than
  * the intents an intent card can be built for: a task the role may not do
  * must be recognised as that task, or the model is left to pick the nearest
- * one the role may do and staff get a wrong intent card instead of none.
+ * one the role may do and staff get a wrong intent card instead of none. The
+ * ask passes the whole intent catalogue (`INTENT_CATALOGUE`): the intents, the
+ * signposts and Something else last, by name and description (BCPLA-109).
  *
  * The view question (the view map, BCPLA-112) belongs here too, as a question
  * of its own beside the intent question, never as more options in it.
  */
-export function buildChooseQuestions(catalogue: readonly IntentDescription[]): DecisionQuestions {
+export function buildChooseQuestions(catalogue: readonly CatalogueEntry[]): DecisionQuestions {
   return {
     [INTENT_QUESTION]: {
       type: 'choice',
       instructions: 'Which task is the text asking for?',
-      options: Object.fromEntries(catalogue.map((intent) => [intent.name, intent.description])),
+      options: Object.fromEntries(catalogue.map((entry) => [entry.name, entry.description])),
     },
     [ON_TOPIC_QUESTION]: { type: 'yes_no', instructions: ON_TOPIC_INSTRUCTIONS },
     [PERSONAL_DATA_QUESTION]: { type: 'yes_no', instructions: PERSONAL_DATA_INSTRUCTIONS },
@@ -378,7 +382,7 @@ export function buildFillQuestions(
 export function buildQuestions(
   intents: readonly IntentDescription[],
   candidates: readonly MemberCandidate[],
-  catalogue: readonly IntentDescription[] = intents,
+  catalogue: readonly CatalogueEntry[] = intents,
   choices: FieldChoices = {},
 ): DecisionQuestions {
   return { ...buildChooseQuestions(catalogue), ...buildFillQuestions(intents, candidates, choices) };
@@ -418,10 +422,37 @@ export interface RankedIntent<I extends IntentDescription = IntentDescription> {
 }
 
 /**
+ * The signpost or Something else that ranks first among every entry the
+ * decision model was offered, after an on-topic yes: its id, or null when an
+ * intent ranks first or the text is off-topic. A tie with an intent goes to the
+ * signpost: a wrong intent card costs more than none.
+ */
+export function chosenSignpost(answers: DecisionAnswers): string | null {
+  if (yesProbability(answers, ON_TOPIC_QUESTION) < INTENT_THRESHOLDS.onTopic) return null;
+  const probabilities = choiceProbabilities(answers, INTENT_QUESTION);
+  let best: { readonly id: string; readonly probability: number } | null = null;
+  for (const entry of NO_CARD_ENTRIES) {
+    const probability = probabilities[entry.name];
+    if (probability !== undefined && (best === null || probability > best.probability)) best = { id: entry.id, probability };
+  }
+  if (best === null) return null;
+  const noCardNames = new Set(NO_CARD_ENTRIES.map((entry) => entry.name));
+  const topIntent = Math.max(
+    0,
+    ...Object.entries(probabilities)
+      .filter(([name]) => !noCardNames.has(name))
+      .map(([, probability]) => probability),
+  );
+  return best.probability >= topIntent ? best.id : null;
+}
+
+/**
  * The intents to show an intent card for, most probable first, at most three.
  * None without a yes from the on-topic check: ranking alone always yields a
- * first intent, even for nonsense. An intent appears at `appear`; one whose
- * intent card is already shown stays down to `stay`.
+ * first intent, even for nonsense. None either when a signpost or Something
+ * else ranks first (`chosenSignpost`), not even an intent below it. An intent
+ * appears at `appear`; one whose intent card is already shown stays down to
+ * `stay`.
  */
 export function rankIntents<I extends IntentDescription>(
   intents: readonly I[],
@@ -429,6 +460,7 @@ export function rankIntents<I extends IntentDescription>(
   shown: readonly string[] = [],
 ): RankedIntent<I>[] {
   if (yesProbability(answers, ON_TOPIC_QUESTION) < INTENT_THRESHOLDS.onTopic) return [];
+  if (chosenSignpost(answers) !== null) return [];
   const probabilities = choiceProbabilities(answers, INTENT_QUESTION);
   return intents
     .map((intent) => ({ intent, probability: probabilities[intent.name] ?? 0 }))
@@ -672,7 +704,16 @@ export type AskAnswer =
       /** Hidden until then rather than for the usual 60 seconds: the tenant reached its daily cap (AC19). */
       readonly reaskInMs?: number;
     }
-  | { readonly available: true; readonly cards: readonly IntentCard[] };
+  | {
+      readonly available: true;
+      readonly cards: readonly IntentCard[];
+      /**
+       * The id of the signpost, or `something-else`, that ranked first: no
+       * intent card opens. Left out when an intent ranked first or the text is
+       * off-topic. BCPLA-112 turns a signpost into its view link.
+       */
+      readonly signpost?: string;
+    };
 
 export interface FieldContext {
   readonly today: PlainDate;

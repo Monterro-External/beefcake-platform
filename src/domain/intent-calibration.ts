@@ -27,7 +27,14 @@ import {
   mustPassCheck,
   wilsonInterval,
 } from './intent-evals';
-import { type DecisionAnswers, type IntentDescription, INTENT_QUESTION, INTENT_THRESHOLDS, ON_TOPIC_QUESTION } from './intents';
+import {
+  type DecisionAnswers,
+  type IntentDescription,
+  INTENT_QUESTION,
+  INTENT_THRESHOLDS,
+  ON_TOPIC_QUESTION,
+  chosenSignpost,
+} from './intents';
 
 /** The intent the decision model ranks first for the asking role, and its probability, whatever the cut-off. */
 export interface IntentPick {
@@ -39,11 +46,13 @@ export interface IntentPick {
 /**
  * The first intent of the intent question among `intents` (the role's), with
  * its probability, as `rankIntents` would rank it with no cut-off. None when
- * the on-topic check says no. Ties go to the earlier intent.
+ * the on-topic check says no or a signpost (or Something else) ranks first. Ties go to the earlier intent.
  */
 export function topIntent(intents: readonly IntentDescription[], answers: DecisionAnswers): IntentPick {
   const onTopic = answers[ON_TOPIC_QUESTION];
   if (onTopic?.type !== 'yes_no' || onTopic.probability < INTENT_THRESHOLDS.onTopic) return { intentId: null, probability: 0 };
+  // A signpost or Something else ranked first opens no intent card at any cut-off (BCPLA-109).
+  if (chosenSignpost(answers) !== null) return { intentId: null, probability: 0 };
   const choice = answers[INTENT_QUESTION];
   const probabilities = choice?.type === 'choice' ? choice.probabilities : {};
   let best: IntentPick = { intentId: null, probability: 0 };

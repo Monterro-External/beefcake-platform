@@ -33,14 +33,15 @@ import type { TenantScope } from '@/db/repositories/scope';
 import * as subscriptionsRepo from '@/db/repositories/subscriptions';
 import * as tenantsRepo from '@/db/repositories/tenants';
 import type { PlainDate, Timezone } from '@/domain/dates';
+import { INTENT_CATALOGUE } from '@/domain/intent-catalogue';
 import { msUntilNextLocalDay } from '@/domain/intent-limits';
 import type { LookedUp } from '@/domain/intent-log';
 import { PERSONAL_DATA_NOTICE } from '@/domain/intent-opt-in';
 import {
   type AskAnswer,
+  type CatalogueEntry,
   type DecisionAnswers,
   type FieldChoices,
-  INTENTS,
   type IntentCard,
   type MemberCandidate,
   type TypedReadings,
@@ -48,6 +49,7 @@ import {
   buildFields,
   buildFillQuestions,
   buildStatedQuestions,
+  chosenSignpost,
   filledValues,
   holdsPersonalData,
   intentsFor,
@@ -85,6 +87,11 @@ export interface AskInput {
   readonly pinned?: PinnedValues;
   /** Intent ids whose intent cards are on screen now: those stay down to the stay threshold. */
   readonly shown?: readonly string[];
+  /**
+   * What the decision model chooses among. The whole intent catalogue when
+   * left out; a measurement passes it without Something else to compare.
+   */
+  readonly catalogue?: readonly CatalogueEntry[];
   /** The request's abort signal, passed on to the vendor. */
   readonly signal?: AbortSignal;
   /**
@@ -127,14 +134,18 @@ export async function askIntents(
   const lookup = membersRepo.lookUpMembers(scope, text);
   input.onLookup?.({ names: lookup.candidates.map((candidate) => candidate.name), words: lookup.search.split(' ') });
   const choices = tenantChoices(scope);
-  // Step 1, with step 2 for the intent cards already shown. The model chooses among every intent,
-  // so a task this role may not do is read as that task and gets no intent card, instead of the
-  // nearest task the role may do.
+  // Step 1, with step 2 for the intent cards already shown. The model chooses among the whole
+  // catalogue: every intent, so a task this role may not do is read as that task and gets no intent
+  // card, and the signposts and Something else, so a task the box has no intent card for is not read
+  // as the nearest intent (ADR-0011).
   const fillWithChoice = shownIntents(intents, input.shown ?? []);
   const chosen = await integrations.intent.decide(
     {
       text,
-      questions: { ...buildChooseQuestions(INTENTS), ...buildFillQuestions(fillWithChoice, lookup.candidates, choices) },
+      questions: {
+        ...buildChooseQuestions(input.catalogue ?? INTENT_CATALOGUE),
+        ...buildFillQuestions(fillWithChoice, lookup.candidates, choices),
+      },
     },
     input.signal,
   );
@@ -142,6 +153,9 @@ export async function askIntents(
 
   const tenant = tenantsRepo.requireTenant(scope);
   const ranked = rankIntents(intents, chosen.answers, input.shown);
+  // A signpost or Something else ranked first: no intent card opens (BCPLA-112 offers its view link).
+  const signpost = chosenSignpost(chosen.answers);
+  if (signpost !== null) return { available: true, cards: [], signpost };
   const personalDataNotice = holdsPersonalData(chosen.answers) ? PERSONAL_DATA_NOTICE : null;
   type Ranked = (typeof ranked)[number];
   /** One intent card. The typed details, as far as they are read, belong to the first card. */

@@ -14,6 +14,7 @@ import {
   type Comparison,
   type DatasetItem,
   type Interval,
+  type LanguageSignposts,
   type ExpectedOutput,
   type LanguageBar,
   type ModelVersions,
@@ -30,11 +31,13 @@ import {
   isRight,
   datasetItem,
   expectedOutput,
+  expectedSignpost,
   mustPassCheck,
   mustPassFailures,
   namedScores,
   phraseId,
   scoreAnswer,
+  signpostsByLanguage,
 } from '@/domain/intent-evals';
 import { type ModelPrices, type SpeedAndCost, percentile, speedAndCost } from '@/domain/intent-speed-cost';
 import {
@@ -181,9 +184,13 @@ export interface MeasuredResult {
   readonly text: string;
   readonly expect: string | null;
   readonly split: Phrase['split'];
+  /** For a no intent phrase: the signpost, or `something-else`, it should rank first. */
+  readonly expectSignpost?: string;
   readonly ok: boolean;
   readonly error: string | null;
   readonly firstCard: string | null;
+  /** The signpost, or `something-else`, that ranked first. Left out by older result files. */
+  readonly signpost?: string | null;
   readonly cards: readonly MeasuredCard[];
   readonly typed: Answer['typed'];
   /** Null when the intent engine gave no answer. */
@@ -215,6 +222,8 @@ export interface Measurement {
   readonly meetsBar: boolean;
   readonly mustPass: { readonly phrases: number; readonly failures: readonly MustPassFailure[] };
   readonly comparison: Comparison;
+  /** Per language, the no intent asks that chose their signpost or Something else. Not part of the bar. */
+  readonly signposts: readonly LanguageSignposts[];
   /** The bar met and every must-pass phrase right. */
   readonly passes: boolean;
   /** The prices the cost was worked out with. */
@@ -299,7 +308,9 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
           itemId: phraseId(phrase),
           input: { text: phrase.text },
           expectedOutput: expectedOutput(phrase),
-          output: asked.ok ? { firstCard: asked.answer.firstCard, cards, typed: asked.answer.typed } : { error: asked.message },
+          output: asked.ok
+            ? { firstCard: asked.answer.firstCard, signpost: asked.answer.signpost ?? null, cards, typed: asked.answer.typed }
+            : { error: asked.message },
           startedAt,
           elapsedMs,
           calls: asked.calls,
@@ -324,9 +335,11 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
         text: phrase.text,
         expect: phrase.expect,
         split: phrase.split,
+        ...(phrase.kind === 'no-intent' ? { expectSignpost: expectedSignpost(phrase) } : {}),
         ok: asked.ok,
         error: asked.ok ? null : asked.message,
         firstCard: asked.ok ? asked.answer.firstCard : null,
+        signpost: asked.ok ? (asked.answer.signpost ?? null) : null,
         cards,
         typed: asked.ok ? asked.answer.typed : [],
         scores,
@@ -366,6 +379,7 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
     meetsBar,
     mustPass,
     comparison: compareMeasurements(results, previous),
+    signposts: signpostsByLanguage(results),
     passes: meetsBar && mustPass.failures.length === 0,
     prices,
     speed: speedAndCost(results, versions, prices),
@@ -580,7 +594,18 @@ export function measurementSummary(measurement: Measurement, resultFile: string)
     ...heldOutLines(measurement.heldOut),
   );
 
-  const misses = results.filter((result) => result.scores === null || result.scores.rightCardDecision === 0);
+  lines.push('', '## Signposts and Something else', '');
+  if (measurement.signposts.length === 0) lines.push('No phrase of the kind no intent was measured.');
+  else {
+    lines.push('Asks of the no intent phrases that ranked their signpost, or Something else, first. Not part of the bar.', '');
+    for (const language of measurement.signposts) {
+      lines.push(`- ${language.lang}: ${language.right} of ${language.asks}.`);
+    }
+  }
+
+  const misses = results.filter(
+    (result) => result.scores === null || result.scores.rightCardDecision === 0 || result.scores.rightSignpost === 0,
+  );
   const typedMisses = results.filter(
     (result) => result.scores !== null && (result.scores.typedRight < result.scores.typedExpected || result.scores.typedFilledWrong > 0),
   );
@@ -590,6 +615,13 @@ export function measurementSummary(measurement: Measurement, resultFile: string)
     (result) => isHeldOut(result) && !isRight(result.scores),
   ).length;
   for (const miss of misses) {
+    if (miss.scores?.rightCardDecision === 1) {
+      // No card, as it should, but not its signpost.
+      const expected = miss.expectSignpost === undefined ? 'its signpost' : `signpost \`${miss.expectSignpost}\``;
+      const got = miss.signpost === null || miss.signpost === undefined ? 'no signpost' : `\`${miss.signpost}\``;
+      lines.push(`- run ${miss.run}, ${miss.lang}, ${miss.kind}: \`${miss.text}\` expected ${expected}, got ${got}.`);
+      continue;
+    }
     const got = !miss.ok ? `no answer (${miss.error ?? 'unknown'})` : miss.firstCard === null ? 'no card' : `card for \`${miss.firstCard}\``;
     lines.push(`- run ${miss.run}, ${miss.lang}, ${miss.kind}: \`${miss.text}\` expected ${miss.expect === null ? 'no card' : `\`${miss.expect}\``}, got ${got}.`);
   }
