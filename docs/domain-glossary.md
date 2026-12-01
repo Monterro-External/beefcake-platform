@@ -392,8 +392,9 @@ detail is filled rather than suggested. Say measurement, never eval or benchmark
 
 **Must-pass phrase** is a phrase that has to come out right in all three runs of
 a measurement, or the change waits. Every not allowed, no intent, view, off-topic
-and nonsense phrase must pass on opening no intent card, and so must any phrase
-taken from a costly mistake in real use.
+and nonsense phrase is one, and passes by opening no intent card. A phrase taken
+from a costly mistake in real use is one too, and passes on its own expected
+answer: the right intent card and fields, signpost, view link or nothing.
 
 **Unstable phrase** is a phrase that came out right in some runs of a
 measurement and wrong in others.

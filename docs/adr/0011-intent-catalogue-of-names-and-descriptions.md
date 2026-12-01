@@ -9,10 +9,13 @@
 The decision model chooses among the six intents only. Probabilities over a
 closed set add up to 1, so an on-topic text outside the six (give notice, book a
 class, who has not paid) passes the on-topic check and lands on the nearest
-intent. On 1 December "vis mettes medlemskab" went to the wrong intent at 0.61
-to 0.73, well above the 0.40 at which an intent card appears. A cut-off on the
-top probability caught only 52% of such texts in CLINC150, and a bare "none of
-these" option is one models avoid (`docs/research/intent-no-match.md`).
+intent. The decision model is often sure of a wrong pick: on 1 December
+"vis mettes medlemskab", an ask to show a subscription, went to Cancel at 0.61
+to 0.73, well above the 0.40 at which an intent card appears. That one was an
+in-catalogue ask losing to a neighbour, which a description fixes. For texts
+outside the catalogue, a cut-off on the top probability caught only 52% in
+CLINC150, and a bare "none of these" option is one models avoid
+(`docs/research/intent-no-match.md`).
 
 Each pause in typing also asks every field question of every intent in one
 request, so every intent added makes every ask larger, whether or not its
