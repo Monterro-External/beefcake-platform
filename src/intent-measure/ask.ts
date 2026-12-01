@@ -17,7 +17,7 @@ export interface MeasuredAskOptions {
   readonly engine: IntentEngine;
   /** Today where the tenant is. */
   readonly today: PlainDate;
-  /** The role that asks. The owner gets a card for every intent. */
+  /** The role that asks when the ask names none. The owner gets a card for every intent. */
   readonly role?: Role;
 }
 
@@ -27,11 +27,11 @@ export function measuredAsk(options: MeasuredAskOptions): MeasuredAsk {
     calls.push(call);
   });
 
-  return async (text) => {
+  return async (text, role) => {
     calls = [];
     const outcome = await askIntents(
       options.scope,
-      { text, role: options.role ?? 'owner', today: options.today },
+      { text, role: role ?? options.role ?? 'owner', today: options.today },
       { intent: engine },
     );
     const made = calls;

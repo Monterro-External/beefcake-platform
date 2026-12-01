@@ -11,23 +11,32 @@
 import type { PlainDate } from '@/domain/dates';
 import {
   type Answer,
+  type Comparison,
   type DatasetItem,
+  type Interval,
   type ExpectedOutput,
   type LanguageBar,
   type ModelVersions,
+  type MustPassFailure,
   type NamedScore,
   type Phrase,
+  type PhraseRef,
+  type PreviousMeasurement,
   type Scores,
   INTENT_BAR,
   INTENT_DATASET,
   barByLanguage,
+  compareMeasurements,
   datasetItem,
   expectedOutput,
+  mustPassCheck,
+  mustPassFailures,
   namedScores,
   phraseId,
   scoreAnswer,
 } from '@/domain/intent-evals';
 import type { IntentEngineCall } from '@/integrations';
+import type { IntentRole } from '@/domain/intents';
 
 // ---------------------------------------------------------------------------
 // What the runner needs from Langfuse. The client is BCPLA-98's; the runner
@@ -99,7 +108,8 @@ export type AskResult =
     }
   | { readonly ok: false; readonly message: string; readonly calls: readonly MeasuredCall[] };
 
-export type MeasuredAsk = (text: string) => Promise<AskResult>;
+/** One phrase through the intent box, typed by `role`. The owner when left out. */
+export type MeasuredAsk = (text: string, role?: IntentRole) => Promise<AskResult>;
 
 // ---------------------------------------------------------------------------
 // The run
@@ -122,6 +132,8 @@ export interface MeasureOptions {
   /** Called after an ask that read typed details: the generative model allows 60 requests a minute. */
   readonly pause?: () => Promise<void>;
   readonly onProgress?: (done: number, total: number) => void;
+  /** The latest committed measurement to compare with. Null or left out for a first measurement. */
+  readonly previous?: PreviousMeasurement | null;
 }
 
 /** One ask of the measurement, as the result file keeps it. */
@@ -158,6 +170,10 @@ export interface Measurement {
   readonly warnings: readonly string[];
   readonly bar: readonly LanguageBar[];
   readonly meetsBar: boolean;
+  readonly mustPass: { readonly phrases: number; readonly failures: readonly MustPassFailure[] };
+  readonly comparison: Comparison;
+  /** The bar met and every must-pass phrase right. */
+  readonly passes: boolean;
   readonly results: readonly MeasuredResult[];
 }
 
@@ -210,7 +226,7 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
 
     for (const [index, phrase] of phrases.entries()) {
       const startedAt = now();
-      const asked = await ask(phrase.text);
+      const asked = await ask(phrase.text, phrase.role ?? 'owner');
       const elapsedMs = now().getTime() - startedAt.getTime();
       const scores = asked.ok ? scoreAnswer(phrase, asked.answer) : null;
       const decideMs = firstDecideMs(asked.calls);
@@ -263,6 +279,11 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
   }
 
   const bar = barByLanguage(results, runs);
+  const meetsBar = bar.length > 0 && bar.every((language) => language.meets);
+  const mustPass = {
+    phrases: phrases.filter((phrase) => mustPassCheck(phrase) !== null).length,
+    failures: mustPassFailures(phrases, results),
+  };
   return {
     day,
     versions,
@@ -272,7 +293,10 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
     langfuse: experiments.length === 0 ? null : { dataset: INTENT_DATASET, experiments },
     warnings,
     bar,
-    meetsBar: bar.length > 0 && bar.every((language) => language.meets),
+    meetsBar,
+    mustPass,
+    comparison: compareMeasurements(results, options.previous ?? null),
+    passes: meetsBar && mustPass.failures.length === 0,
     results,
   };
 }
@@ -283,6 +307,31 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
 
 function share(value: number | null): string {
   return value === null ? 'n/a' : `${Math.round(value * 1000) / 10}%`;
+}
+
+function rate(value: number | null, interval: Interval | null): string {
+  return value === null || interval === null ? share(value) : `${share(value)} (${share(interval.low)} to ${share(interval.high)})`;
+}
+
+const MUST = { 'no-card': 'must open no intent card', 'no-fill': 'must fill no value the text lacks', expected: 'must give its expected answer' } as const;
+
+/** A must-pass phrase that was wrong, in one line: which phrase, what it must do, and the runs it did not. */
+export function mustPassLine(failure: MustPassFailure): string {
+  return `${failure.lang}, ${failure.kind}: \`${failure.text}\` ${MUST[failure.check]}; wrong in runs ${failure.wrongRuns.join(', ')}.`;
+}
+
+export function mustPassCount(count: number): string {
+  return `${count} must-pass ${count === 1 ? 'phrase' : 'phrases'}`;
+}
+
+function verdict(measurement: Measurement): string {
+  const wrong = measurement.mustPass.failures.length;
+  if (measurement.passes) return 'The measurement passes: every language meets the bar and every must-pass phrase is right.';
+  const reasons = [
+    ...(measurement.meetsBar ? [] : ['the bar is not met']),
+    ...(wrong === 0 ? [] : [`${mustPassCount(wrong)} ${wrong === 1 ? 'is' : 'are'} wrong`]),
+  ];
+  return `The measurement fails: ${reasons.join(', and ')}.`;
 }
 
 function percentile(sorted: readonly number[], p: number): number | null {
@@ -303,9 +352,11 @@ export function measurementSummary(measurement: Measurement, resultFile: string)
       : `Langfuse: dataset \`${measurement.langfuse.dataset}\`, experiments ${measurement.langfuse.experiments.map((name) => `"${name}"`).join(', ')}.`,
     ...measurement.warnings.map((warning) => `Langfuse warning: ${warning}`),
     '',
-    `**${measurement.meetsBar ? 'Every language meets the bar.' : 'The bar is not met.'}**`,
+    `**${verdict(measurement)}**`,
     '',
-    '| Language | Right intent first (full phrases) | Off-topic or nonsense cards | Wrong cards | Typed details read right | Filled that the text lacks | Unanswered | Decision model p50 / p95 ms | Bar |',
+    'Each rate with its 95% margin of error (Wilson interval). A language whose interval reaches past the bar is not proven: it needs more phrases, but it is not failed.',
+    '',
+    '| Language | Right intent first (full phrases) | Cards for text that should open none | Wrong cards | Typed details read right | Filled that the text lacks | Unanswered | Decision model p50 / p95 ms | Bar |',
     '|---|---|---|---|---|---|---|---|---|',
   ];
   for (const language of measurement.bar) {
@@ -314,8 +365,36 @@ export function measurementSummary(measurement: Measurement, resultFile: string)
       .flatMap((result) => (result.decideMs === null ? [] : [result.decideMs]))
       .sort((a, b) => a - b);
     lines.push(
-      `| ${language.lang} | ${share(language.rightIntent)} | ${language.offTopicCards} | ${share(language.wrongCards)} | ${share(language.typedReadRight)} | ${language.typedFilledWrong} | ${language.failed} | ${percentile(times, 0.5) ?? 'n/a'} / ${percentile(times, 0.95) ?? 'n/a'} | ${language.meets ? 'met' : `not met: ${language.misses.join('; ')}`} |`,
+      `| ${language.lang} | ${rate(language.rightIntent, language.intervals.rightIntent)} | ${language.offTopicCards} | ${rate(language.wrongCards, language.intervals.wrongCards)} | ${rate(language.typedReadRight, language.intervals.typedReadRight)} | ${language.typedFilledWrong} | ${language.failed} | ${percentile(times, 0.5) ?? 'n/a'} / ${percentile(times, 0.95) ?? 'n/a'} | ${language.meets ? `met${language.proven ? '' : ', not proven'}` : `not met: ${language.misses.join('; ')}`} |`,
     );
+  }
+
+  const unproven = measurement.bar.filter((language) => !language.proven);
+  if (unproven.length > 0) {
+    lines.push('', '## Not proven', '');
+    for (const language of unproven) lines.push(`- ${language.lang}: ${language.notProven.join('; ')}.`);
+  }
+
+  lines.push('', '## Must-pass phrases', '');
+  const { failures } = measurement.mustPass;
+  if (failures.length === 0) lines.push(`All ${measurement.mustPass.phrases} must-pass phrases were right in every run.`);
+  else {
+    lines.push(`${mustPassCount(failures.length)} wrong, of ${measurement.mustPass.phrases}:`, '');
+    for (const failure of failures) lines.push(`- ${mustPassLine(failure)}`);
+  }
+
+  lines.push('', '## Compared with the last measurement', '');
+  const { comparison } = measurement;
+  if (comparison.previous === null) lines.push('First measurement: nothing to compare with.');
+  else lines.push(`Compared with \`${comparison.previous}\`.`);
+  const refs = (title: string, list: readonly PhraseRef[]): void => {
+    lines.push('', list.length === 0 ? `${title} none.` : `${title}`);
+    for (const ref of list) lines.push(`- ${ref.lang}, ${ref.kind}: \`${ref.text}\`, right in ${ref.right} of ${ref.runs} runs.`);
+  };
+  if (comparison.previous !== null) refs('Regressions (right in all runs before, not now):', comparison.regressions);
+  refs(comparison.previous === null ? 'Unstable phrases:' : 'New unstable phrases:', comparison.unstable);
+  if (comparison.previous !== null) {
+    refs(comparison.added.length === 0 ? 'Phrases added since:' : `Phrases added since: ${comparison.added.length}.`, comparison.added);
   }
 
   const misses = results.filter((result) => result.scores === null || result.scores.rightCardDecision === 0);
