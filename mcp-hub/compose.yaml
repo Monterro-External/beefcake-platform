@@ -1,0 +1,19 @@
+# The hub and the mock add-on in containers, without the AppHost:
+#   docker compose -p beefcake-mcp-hub up --build
+# The hub's page is then at http://localhost:3400/ and its endpoint at /mcp.
+services:
+  mock-sats:
+    build: .
+    command: ["src/mock-sats.mts"]
+    environment:
+      PORT: "3401"
+      # The hub calls it by its service name.
+      MCP_ALLOWED_HOSTS: mock-sats
+  hub:
+    build: .
+    environment:
+      HUB_UPSTREAM_SATS_URL: http://mock-sats:3401/mcp
+    ports:
+      - "127.0.0.1:${HUB_PORT:-3400}:3400"
+    depends_on:
+      - mock-sats

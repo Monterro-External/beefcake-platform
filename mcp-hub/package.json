@@ -1,0 +1,28 @@
+{
+  "name": "beefcake-mcp-hub",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Spike for BCPRO-160: one MCP endpoint in front of Beefcake and its add-ons.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "hub": "tsx src/hub.mts",
+    "mock:sats": "tsx src/mock-sats.mts",
+    "check": "tsx src/check.mts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/ext-apps": "2.0.4",
+    "@modelcontextprotocol/node": "2.1.2",
+    "@modelcontextprotocol/server": "2.4.0",
+    "tsx": "4.23.15",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "typescript": "5.9.3"
+  }
+}

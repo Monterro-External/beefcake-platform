@@ -193,4 +193,29 @@ if (process.env.INTENT_ENGINE === 'live') {
     await web.withEnvironment('INTENT_ENGINE', 'fake');
 }
 
+// The MCP hub spike (BCPRO-160), only with `MCP_HUB=on npm run aspire:start`:
+// one MCP endpoint in front of Beefcake's add-ons, and Sats as a mock add-on
+// behind it. Both run from the one image in ../mcp-hub; the mock overrides the
+// argument. The hub's page is http://localhost:3400/ and its endpoint /mcp;
+// it calls the mock by resource name, which the mock has to be told to answer to.
+if (process.env.MCP_HUB === 'on') {
+    const mockSats = await grouped(
+        builder
+            .addDockerfile('mock-sats', '../mcp-hub')
+            .withArgs(['src/mock-sats.mts'])
+            .withEnvironment('PORT', '3401')
+            .withEnvironment('MCP_ALLOWED_HOSTS', 'mock-sats')
+            .withHttpEndpoint({ targetPort: 3401 })
+            .withHttpHealthCheck({ path: '/healthz' }),
+    );
+    await grouped(
+        builder
+            .addDockerfile('mcp-hub', '../mcp-hub')
+            .withEnvironment('HUB_UPSTREAM_SATS_URL', 'http://mock-sats:3401/mcp')
+            .withHttpEndpoint({ port: 3400, targetPort: 3400, isProxied: false })
+            .withHttpHealthCheck({ path: '/healthz' })
+            .waitFor(mockSats),
+    );
+}
+
 await builder.build().run();

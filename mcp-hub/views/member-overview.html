@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Member overview</title>
+<style>
+  :root { color-scheme: light dark; font: 14px/1.45 system-ui, sans-serif; }
+  body { margin: 0; padding: 12px 16px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  h1 { font-size: 16px; margin: 0; }
+  h2 { font-size: 14px; margin: 16px 0 4px; }
+  .from { font-weight: 400; opacity: 0.7; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 4px 12px 4px 0; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+  th { font-weight: 600; }
+  .note { opacity: 0.7; margin: 4px 0; }
+  button { font: inherit; padding: 4px 10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Member overview</h1>
+  <button id="refresh" type="button" hidden>Refresh</button>
+</header>
+<main id="main"><p class="note">Waiting for the member…</p></main>
+<script type="module">
+/*__SDK__*/
+
+const main = document.getElementById('main');
+const title = document.getElementById('title');
+const refresh = document.getElementById('refresh');
+let memberId;
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className !== undefined) node.className = className;
+  return node;
+}
+
+function table(rows) {
+  const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
+  const node = element('table');
+  const head = node.createTHead().insertRow();
+  for (const column of columns) head.append(element('th', column));
+  const body = node.createTBody();
+  for (const row of rows) {
+    const line = body.insertRow();
+    for (const column of columns) line.append(element('td', row[column] === undefined ? '' : String(row[column])));
+  }
+  return node;
+}
+
+// Everything is written with textContent: nothing a system sends is parsed as HTML.
+function render(overview) {
+  if (overview === undefined || overview === null) return;
+  memberId = overview.memberId;
+  title.textContent = `Member ${overview.memberId}`;
+  refresh.hidden = false;
+  main.replaceChildren();
+  for (const source of overview.sources ?? []) {
+    const heading = element('h2', source.what);
+    heading.append(element('span', ` · from ${source.system}`, 'from'));
+    main.append(heading);
+    if (source.linked === false) {
+      main.append(element('p', `Not linked to ${source.system}.`, 'note'));
+      continue;
+    }
+    const lists = Object.entries(source.data ?? {}).filter(([, value]) => Array.isArray(value));
+    if (lists.length === 0) main.append(element('p', JSON.stringify(source.data), 'note'));
+    for (const [name, rows] of lists) {
+      main.append(rows.length === 0 ? element('p', `No ${name}.`, 'note') : table(rows));
+    }
+  }
+  for (const system of overview.unavailable ?? []) {
+    main.append(element('p', `${system} is not answering, so its part is missing.`, 'note'));
+  }
+}
+
+const app = new __App({ name: 'beefcake-member-overview', version: '0.0.0' });
+app.ontoolresult = (result) => render(result.structuredContent);
+refresh.addEventListener('click', async () => {
+  refresh.disabled = true;
+  try {
+    const result = await app.callServerTool({ name: 'member_overview', arguments: { memberId } });
+    render(result.structuredContent);
+  } finally {
+    refresh.disabled = false;
+  }
+});
+await app.connect();
+</script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "upstreams": [
+    {
+      "name": "sats",
+      "title": "Sats",
+      "url": "http://127.0.0.1:3401/mcp",
+      "identity": { "param": "customerNo" }
+    }
+  ]
+}

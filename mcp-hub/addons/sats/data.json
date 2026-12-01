@@ -1,0 +1,18 @@
+{
+  "customers": {
+    "S-20417": {
+      "cards": [
+        { "cardNo": "PT-8831", "size": 10, "left": 6, "validTo": "2027-03-31", "trainer": "Jonas Lind" }
+      ],
+      "bookings": [
+        { "at": "2026-12-03T17:00:00+01:00", "trainer": "Jonas Lind", "site": "Puls Träning City", "cardNo": "PT-8831" }
+      ]
+    },
+    "S-20933": {
+      "cards": [
+        { "cardNo": "PT-9012", "size": 5, "left": 0, "validTo": "2026-10-31", "trainer": "Sara Ek" }
+      ],
+      "bookings": []
+    }
+  }
+}
