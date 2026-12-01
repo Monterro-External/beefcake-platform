@@ -329,7 +329,7 @@ Feature: Intent box on the tenant surface
     And the front desk at Puls Träning is on Sara Lind's member page
     When the front desk freezes Sara Lind's subscription for 2 months from the actions panel
     Then Sara Lind's member page shows the freeze
-    And the nav shows the same seven items as before
+    And the nav shows Overview, Members, Classes and Access, as it does for front desk today
 
   # Covers: AC1, AC21
   @regression
@@ -338,7 +338,7 @@ Feature: Intent box on the tenant surface
     And the front desk at Puls Träning is signed in
     When the front desk opens the overview
     Then no intent box is shown
-    And the nav shows Overview, Members, Classes, Payments, Access, Reports and Settings
+    And the nav shows Overview, Members, Classes and Access, as it does for front desk today
 ```
 
 ## 5. Coverage
