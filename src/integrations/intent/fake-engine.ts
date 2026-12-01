@@ -7,12 +7,15 @@
  *  - a choice is ranked by word overlap between the text and each option's
  *    label (for the intent question, the when-sentence too). A typed word that
  *    equals a word of the label counts double one that only starts it, so
- *    "sara lind" picks Sara Lind over Sara Lindqvist;
+ *    "sara lind" picks Sara Lind over Sara Lindqvist, and a label typed in full
+ *    gets one point more, so "alla gym" picks Alla Gym over Alla Gym 12;
  *  - "did the text mention it" is yes when its choice found any overlap;
  *  - any other yes/no (the on-topic check) is yes when the text shares a word
  *    with the question; the on-topic check also when it shares one with the
  *    name of an intent ("find", "show", "freeze");
- *  - typed details are read only where a script gives them.
+ *  - typed details are read only where they stand literally in the text: an
+ *    email address, a phone number, and as a name the first two capitalised
+ *    words in a row ("Erik Holm"). A name typed in lower case is not read.
  *
  * A script overrides any of that for one exact text, and can make either model
  * unavailable or slow. Unlike the other fakes it writes nothing to `outbox`:
@@ -41,7 +44,7 @@ const scriptedAnswerSchema = z.object({
    * what is left. Questions left out are answered from the words as usual.
    */
   decide: z.record(z.string(), z.union([z.number(), z.record(z.string(), z.number())])).optional(),
-  /** Detail id to the value the generative model reads out of the text. */
+  /** Detail to the value the generative model reads out, instead of what the text holds. Null reads nothing. */
   read: z.record(z.string(), z.string().nullable()).optional(),
 });
 
@@ -115,10 +118,33 @@ function overlap(typed: readonly string[], target: string): number {
   return score;
 }
 
+/** Every word of `target` was typed: one point more than a label that was only typed in part. */
+function typedInFull(typed: readonly string[], target: string): boolean {
+  const words = tokens(target);
+  return words.length > 0 && words.every((word) => typed.includes(word));
+}
+
+const NAME_WORD = '\\p{Lu}\\p{L}+(?:-\\p{Lu}\\p{L}+)*';
+const NOT_INSIDE_BEFORE = '(?<![\\p{L}\\p{N}@.+-])';
+const NOT_INSIDE_AFTER = '(?![\\p{L}\\p{N}@])';
+
+/** What each typed detail looks like where it stands in a text. The match is the value, untouched. */
+const LITERAL_DETAILS: Readonly<Record<string, RegExp>> = {
+  email: /[^\s@,;:<>()]+@[^\s@,;:<>()]+\.\p{L}{2,}/u,
+  phone: new RegExp(`${NOT_INSIDE_BEFORE}\\+?\\d[\\d -]{5,}\\d${NOT_INSIDE_AFTER}`, 'u'),
+  name: new RegExp(`${NOT_INSIDE_BEFORE}${NAME_WORD} ${NAME_WORD}${NOT_INSIDE_AFTER}`, 'u'),
+};
+
+/** A typed detail copied out of the text, or null when the text does not hold one. */
+function readLiterally(detail: string, text: string): string | null {
+  return LITERAL_DETAILS[detail]?.exec(text)?.[0] ?? null;
+}
+
 function choiceScores(name: string, question: Extract<DecisionQuestion, { type: 'choice' }>, typed: readonly string[]) {
   return Object.entries(question.options).map(([label, criteria]) => ({
     label,
-    score: overlap(typed, name === INTENT_QUESTION ? `${label} ${criteria}` : label),
+    score:
+      overlap(typed, name === INTENT_QUESTION ? `${label} ${criteria}` : label) + (typedInFull(typed, label) ? 1 : 0),
   }));
 }
 
@@ -240,7 +266,12 @@ export function createFakeIntentEngine(options: FakeIntentEngineOptions = {}): F
       const scripted = scriptFor(request.text)?.read ?? {};
       return {
         ok: true,
-        values: Object.fromEntries(Object.keys(request.details).map((id) => [id, scripted[id] ?? null])),
+        values: Object.fromEntries(
+          Object.keys(request.details).map((id) => [
+            id,
+            scripted[id] === undefined ? readLiterally(id, request.text) : scripted[id],
+          ]),
+        ),
       };
     },
   };

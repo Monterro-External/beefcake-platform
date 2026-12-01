@@ -34,7 +34,7 @@ export type IntentKind = (typeof INTENT_KINDS)[number];
 export const INTENT_ROLES = ['owner', 'site_manager', 'front_desk'] as const;
 export type IntentRole = (typeof INTENT_ROLES)[number];
 
-export const FIELD_KINDS = ['member', 'choice', 'number', 'date'] as const;
+export const FIELD_KINDS = ['member', 'choice', 'number', 'date', 'text', 'on_off'] as const;
 export type FieldKind = (typeof FIELD_KINDS)[number];
 
 export const FIELD_STATES = ['skeleton', 'candidates', 'suggested', 'filled'] as const;
@@ -76,7 +76,19 @@ interface FieldBase {
   readonly id: string;
   readonly label: string;
   readonly required: boolean;
+  /** Behind the intent card's More: there to change, seldom needed. */
+  readonly more?: boolean;
 }
+
+/** What a tenant has that a choice field can offer as its values on every ask. */
+export const CHOICE_SOURCES = ['sites', 'plans'] as const;
+export type ChoiceSource = (typeof CHOICE_SOURCES)[number];
+/** The tenant's own values per source, looked up for the ask. */
+export type FieldChoices = Readonly<Partial<Record<ChoiceSource, readonly FieldOption[]>>>;
+
+/** The typed details the generative model copies out of the text. */
+export const TYPED_DETAILS = ['name', 'email', 'phone'] as const;
+export type TypedDetail = (typeof TYPED_DETAILS)[number];
 
 /** A member of the tenant, looked up from the typed words and offered as candidates. */
 export interface MemberField extends FieldBase {
@@ -89,6 +101,8 @@ export interface ChoiceField extends FieldBase {
   readonly kind: 'choice';
   readonly mentioned: string;
   readonly options: readonly FieldOption[];
+  /** The values are the tenant's own (its sites, its active plans) instead of `options`. */
+  readonly optionsFrom?: ChoiceSource;
 }
 
 /** A whole number in a range, such as a length in months. */
@@ -105,6 +119,11 @@ export interface NumberField extends FieldBase {
    * another field. The model is only asked whether the text gives the number.
    */
   readonly asTyped?: boolean;
+  /**
+   * Not asked of the model: it starts at this many years before today's year,
+   * as the registration form prefills a birth year, and staff change it.
+   */
+  readonly defaultsTo?: { readonly yearsBeforeToday: number };
 }
 
 /** A calendar day. Not asked of the model: it starts at its default and staff change it. */
@@ -113,7 +132,25 @@ export interface DateField extends FieldBase {
   readonly defaultsTo: 'today';
 }
 
-export type IntentField = MemberField | ChoiceField | NumberField | DateField;
+/**
+ * A typed detail: text no list holds, such as a name or an email address. The
+ * generative model copies it out of the typed text and the decision model then
+ * checks that the text states it. Never picked from options.
+ */
+export interface TextField extends FieldBase {
+  readonly kind: 'text';
+  readonly detail: TypedDetail;
+  /** What the generative model is asked to copy out of the text. */
+  readonly reads: string;
+}
+
+/** Yes or no. Not asked of the model: it starts at its default and staff change it. */
+export interface OnOffField extends FieldBase {
+  readonly kind: 'on_off';
+  readonly defaultsTo: boolean;
+}
+
+export type IntentField = MemberField | ChoiceField | NumberField | DateField | TextField | OnOffField;
 
 export interface IntentDescription {
   readonly id: string;
@@ -208,6 +245,58 @@ const CHANGE_SETTING = {
   ],
 } as const satisfies IntentDescription;
 
+const REGISTER_MEMBER = {
+  id: 'register-member',
+  name: 'Register a new member',
+  area: 'Members',
+  kind: 'do',
+  when: 'Staff want to register a new member: sign up somebody who is joining the gym today, with their name, email address, home site and plan.',
+  roles: INTENT_ROLES,
+  fields: [
+    {
+      id: 'name',
+      label: 'Name',
+      kind: 'text',
+      required: true,
+      detail: 'name',
+      reads: 'the full name of the person who is joining, exactly as written',
+    },
+    { id: 'email', label: 'Email', kind: 'text', required: true, detail: 'email', reads: 'an email address' },
+    {
+      id: 'site',
+      label: 'Home site',
+      kind: 'choice',
+      required: true,
+      mentioned: 'Does the text name the site the new member will train at?',
+      options: [],
+      optionsFrom: 'sites',
+    },
+    {
+      id: 'plan',
+      label: 'Plan',
+      kind: 'choice',
+      required: true,
+      mentioned: 'Does the text name the plan the new member is joining on?',
+      options: [],
+      optionsFrom: 'plans',
+    },
+    { id: 'phone', label: 'Phone', kind: 'text', required: false, more: true, detail: 'phone', reads: 'a phone number' },
+    {
+      id: 'birthYear',
+      label: 'Birth year',
+      kind: 'number',
+      required: false,
+      more: true,
+      mentioned: 'Does the text give the year the new member was born?',
+      min: 1900,
+      max: 2100,
+      // The registration form's own prefill.
+      defaultsTo: { yearsBeforeToday: 32 },
+    },
+    { id: 'issueCard', label: 'Issue an access card', kind: 'on_off', required: false, more: true, defaultsTo: true },
+  ],
+} as const satisfies IntentDescription;
+
 /**
  * Find a member has no field: what it searches for is the part of the typed
  * text that points at members (`MemberLookup.search`), and its answer is the
@@ -251,6 +340,7 @@ const SHOW_SUBSCRIPTION = {
 export const INTENTS = [
   FREEZE_SUBSCRIPTION,
   CHANGE_SETTING,
+  REGISTER_MEMBER,
   FIND_MEMBER,
   SHOW_SUBSCRIPTION,
 ] as const satisfies readonly IntentDescription[];
@@ -376,6 +466,11 @@ export function mentionedQuestion(intentId: string, fieldId: string): string {
   return `${fieldQuestion(intentId, fieldId)}.mentioned`;
 }
 
+/** The check on a typed detail the generative model read out: does the text state this value? */
+export function statedQuestion(intentId: string, fieldId: string): string {
+  return `${fieldQuestion(intentId, fieldId)}.stated`;
+}
+
 /**
  * The on-topic check. It names the settings, because "notice period 60 days"
  * read as off-topic without them (measured 1 December).
@@ -439,25 +534,36 @@ export function numbersTyped(text: string): number[] {
 }
 
 /** The options a field is asked with: label to criteria. Empty when there is nothing to pick from. */
-function questionOptions(field: IntentField, candidates: readonly MemberCandidate[]): Record<string, string> {
+function questionOptions(
+  field: IntentField,
+  candidates: readonly MemberCandidate[],
+  choices: FieldChoices,
+): Record<string, string> {
   switch (field.kind) {
     case 'member':
       return Object.fromEntries(
         [...memberOptionLabels(candidates).keys()].map((label) => [label, 'The text names this member.']),
       );
     case 'choice':
-      return Object.fromEntries(field.options.map((option) => [option.label, option.criteria]));
+      return Object.fromEntries(choiceOptions(field, choices).map((option) => [option.label, option.criteria]));
     case 'number': {
       const options: Record<string, string> = {};
-      if (field.asTyped === true) return options;
+      if (field.asTyped === true || field.defaultsTo !== undefined) return options;
       for (let value = field.min; value <= field.max; value += 1) {
         options[numberLabel(field, value)] = `The text says ${numberLabel(field, value)}.`;
       }
       return options;
     }
     case 'date':
+    case 'text':
+    case 'on_off':
       return {};
   }
+}
+
+/** The values a choice field allows: its own, or the tenant's when it says where they come from. */
+function choiceOptions(field: ChoiceField, choices: FieldChoices): readonly FieldOption[] {
+  return field.optionsFrom === undefined ? field.options : (choices[field.optionsFrom] ?? []);
 }
 
 /**
@@ -474,6 +580,7 @@ export function buildQuestions(
   intents: readonly IntentDescription[],
   candidates: readonly MemberCandidate[],
   catalogue: readonly IntentDescription[] = intents,
+  choices: FieldChoices = {},
 ): DecisionQuestions {
   const questions: Record<string, DecisionQuestion> = {
     [INTENT_QUESTION]: {
@@ -485,12 +592,13 @@ export function buildQuestions(
   };
   for (const intent of intents) {
     for (const field of intent.fields) {
-      if (field.kind === 'date') continue;
+      // Asked of nobody (a default) or of the generative model (a typed detail), not here.
+      if (field.kind === 'date' || field.kind === 'text' || field.kind === 'on_off') continue;
       if (field.kind === 'number' && field.asTyped === true) {
         questions[mentionedQuestion(intent.id, field.id)] = { type: 'yes_no', instructions: field.mentioned };
         continue;
       }
-      const options = questionOptions(field, candidates);
+      const options = questionOptions(field, candidates, choices);
       if (Object.keys(options).length === 0) continue;
       questions[fieldQuestion(intent.id, field.id)] = {
         type: 'choice',
@@ -569,6 +677,105 @@ export function fieldState(mentioned: number, probabilities: Readonly<Record<str
 }
 
 // ---------------------------------------------------------------------------
+// Typed details
+// ---------------------------------------------------------------------------
+
+/** A typed detail as the generative model read it, with the decision model's check on it. */
+export interface TypedReading {
+  readonly value: string;
+  /** How sure the decision model is that the text states this value. */
+  readonly stated: number;
+}
+
+export type TypedReadings = Readonly<Record<string, TypedReading>>;
+
+function textFields(intent: IntentDescription): TextField[] {
+  return intent.fields.filter((field) => field.kind === 'text');
+}
+
+/**
+ * What the generative model is asked to copy out of the text for this intent:
+ * detail to what to read. Empty when the intent has no typed-detail field, and
+ * a detail staff already set by hand is not asked for.
+ */
+export function typedDetailsToRead(
+  intent: IntentDescription,
+  pinned: Readonly<Record<string, string>> = {},
+): Record<string, string> {
+  return Object.fromEntries(
+    textFields(intent)
+      .filter((field) => (pinned[field.id] ?? '').trim() === '')
+      .map((field) => [field.detail, field.reads]),
+  );
+}
+
+/**
+ * The second question to the decision model: one yes/no per value the
+ * generative model read out, asking whether the text states it.
+ */
+export function buildStatedQuestions(
+  intent: IntentDescription,
+  values: Readonly<Record<string, string | null | undefined>>,
+): DecisionQuestions {
+  const questions: Record<string, DecisionQuestion> = {};
+  for (const field of textFields(intent)) {
+    const value = values[field.detail]?.trim() ?? '';
+    if (value === '') continue;
+    questions[statedQuestion(intent.id, field.id)] = {
+      type: 'yes_no',
+      instructions: `Does the text state this ${field.label.toLowerCase()}: "${value}"?`,
+    };
+  }
+  return questions;
+}
+
+/** The values read out and the check on each, by field id. A value that was not checked is left out. */
+export function typedReadings(
+  intent: IntentDescription,
+  values: Readonly<Record<string, string | null | undefined>>,
+  answers: DecisionAnswers,
+): TypedReadings {
+  const readings: Record<string, TypedReading> = {};
+  for (const field of textFields(intent)) {
+    const value = values[field.detail]?.trim() ?? '';
+    const answer = answers[statedQuestion(intent.id, field.id)];
+    if (value === '' || answer?.type !== 'yes_no') continue;
+    readings[field.id] = { value, stated: answer.probability };
+  }
+  return readings;
+}
+
+/**
+ * Whether the value stands in the text exactly as typed: the same characters,
+ * the same case, and not as part of a longer word or address. No model is
+ * asked; this is what keeps a model from correcting an email into a wrong one.
+ */
+export function appearsAsTyped(text: string, value: string): boolean {
+  if (value === '') return false;
+  // A full stop or a comma may end the value; before it they would make it the tail of an address.
+  const joinsBefore = /[\p{L}\p{N}@._+-]/u;
+  const joinsAfter = /[\p{L}\p{N}@]/u;
+  for (let at = text.indexOf(value); at !== -1; at = text.indexOf(value, at + 1)) {
+    const before = text[at - 1];
+    const after = text[at + value.length];
+    if ((before === undefined || !joinsBefore.test(before)) && (after === undefined || !joinsAfter.test(after))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * How sure a typed detail is. Filled only when the decision model's check
+ * reaches 0.85 and the value appears in the text as typed; with a check of 0.50
+ * it is a suggestion, whatever the text holds; below that it is not offered.
+ */
+export function typedDetailState(stated: number, asTyped: boolean): 'skeleton' | 'suggested' | 'filled' {
+  if (stated >= INTENT_THRESHOLDS.filled && asTyped) return 'filled';
+  return stated >= INTENT_THRESHOLDS.suggested ? 'suggested' : 'skeleton';
+}
+
+// ---------------------------------------------------------------------------
 // The intent card
 // ---------------------------------------------------------------------------
 
@@ -594,6 +801,8 @@ export interface CardField {
   readonly min: number | null;
   readonly max: number | null;
   readonly unit: string | null;
+  /** Behind the intent card's More. */
+  readonly more?: boolean;
 }
 
 /** The most rows an answer lists. More than that is a link to the page that has them all. */
@@ -682,6 +891,10 @@ export interface FieldContext {
   readonly pinned: Readonly<Record<string, string>>;
   /** The members behind pinned member values, looked up in the tenant's own data. */
   readonly pinnedMembers: readonly MemberCandidate[];
+  /** The tenant's own values for choice fields that offer them: its sites, its active plans. */
+  readonly choices?: FieldChoices;
+  /** The typed details read out of the text and checked, by field id. None until they are read. */
+  readonly typed?: TypedReadings;
 }
 
 function memberOption(candidate: MemberCandidate): CardOption {
@@ -697,7 +910,10 @@ function readableOptions(field: IntentField, context: FieldContext): Map<string,
       );
     case 'choice':
       return new Map(
-        field.options.map((option) => [option.label, { value: option.value, label: option.label, detail: null }]),
+        choiceOptions(field, context.choices ?? {}).map((option) => [
+          option.label,
+          { value: option.value, label: option.label, detail: null },
+        ]),
       );
     case 'number': {
       const options = new Map<string, CardOption>();
@@ -708,6 +924,8 @@ function readableOptions(field: IntentField, context: FieldContext): Map<string,
       return options;
     }
     case 'date':
+    case 'text':
+    case 'on_off':
       return new Map();
   }
 }
@@ -721,7 +939,7 @@ function pinnedOption(field: IntentField, raw: string | undefined, context: Fiel
       return member === undefined ? null : memberOption(member);
     }
     case 'choice': {
-      const option = field.options.find((o) => o.value === raw);
+      const option = choiceOptions(field, context.choices ?? {}).find((o) => o.value === raw);
       return option === undefined ? null : { value: option.value, label: option.label, detail: null };
     }
     case 'number': {
@@ -731,7 +949,24 @@ function pinnedOption(field: IntentField, raw: string | undefined, context: Fiel
     }
     case 'date':
       return isPlainDate(raw) ? { value: raw, label: raw, detail: null } : null;
+    case 'text': {
+      // As typed by hand. What the task's own rules make of it is the preview's to say.
+      const typed = raw.trim();
+      return typed === '' ? null : { value: typed, label: typed, detail: null };
+    }
+    case 'on_off':
+      return ON_OFF_OPTIONS.find((option) => option.value === raw) ?? null;
   }
+}
+
+const ON_OFF_OPTIONS: readonly CardOption[] = [
+  { value: 'yes', label: 'Yes', detail: null },
+  { value: 'no', label: 'No', detail: null },
+];
+
+/** Whether an on/off field's value, as an intent card carries it, is on. */
+export function isOn(value: string | undefined): boolean {
+  return value === 'yes';
 }
 
 function fieldUnit(field: IntentField, value: string | null): string | null {
@@ -746,10 +981,16 @@ export function buildField(
   answers: DecisionAnswers,
   context: FieldContext,
 ): CardField {
-  const options: CardOption[] =
+  const options: readonly CardOption[] =
     field.kind === 'choice'
-      ? field.options.map((option) => ({ value: option.value, label: option.label, detail: null }))
-      : [];
+      ? choiceOptions(field, context.choices ?? {}).map((option) => ({
+          value: option.value,
+          label: option.label,
+          detail: null,
+        }))
+      : field.kind === 'on_off'
+        ? ON_OFF_OPTIONS
+        : [];
   const base = {
     id: field.id,
     label: field.label,
@@ -758,6 +999,7 @@ export function buildField(
     options,
     min: field.kind === 'number' ? field.min : null,
     max: field.kind === 'number' ? field.max : null,
+    ...(field.more === true ? { more: true } : {}),
   };
   const settled = (option: CardOption, pinned: boolean): CardField => ({
     ...base,
@@ -786,6 +1028,24 @@ export function buildField(
   if (pinned !== null) return settled(pinned, true);
 
   if (field.kind === 'date') return settled({ value: context.today, label: context.today, detail: null }, false);
+
+  if (field.kind === 'on_off') {
+    return settled(ON_OFF_OPTIONS[field.defaultsTo ? 0 : 1] as CardOption, false);
+  }
+
+  if (field.kind === 'number' && field.defaultsTo !== undefined) {
+    const year = String(Number(context.today.slice(0, 4)) - field.defaultsTo.yearsBeforeToday);
+    return settled({ value: year, label: year, detail: null }, false);
+  }
+
+  if (field.kind === 'text') {
+    const reading = context.typed?.[field.id];
+    if (reading === undefined) return open('skeleton', [], null);
+    const option: CardOption = { value: reading.value, label: reading.value, detail: null };
+    const state = typedDetailState(reading.stated, appearsAsTyped(context.text ?? '', reading.value));
+    if (state === 'skeleton') return open('skeleton', [], null);
+    return state === 'filled' ? settled(option, false) : open('suggested', [option], null);
+  }
 
   if (field.kind === 'member' && context.tooManyMembers !== null) {
     return open('skeleton', [], `${context.tooManyMembers} members match, type more of the name`);

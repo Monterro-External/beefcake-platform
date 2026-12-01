@@ -8,14 +8,32 @@
  */
 
 import { setNumericSetting } from '@/app/actions/settings';
-import { type ActionResult, freezeSubscription } from '@/app/actions/subscriptions';
+import { type ActionResult, createMember, freezeSubscription } from '@/app/actions/subscriptions';
 import type { ConfirmArguments, ConfirmedIntentId } from '@/domain/intents';
 
-export type ConfirmFunction = (args: ConfirmArguments) => Promise<ActionResult>;
+/** What the action answered, and where what it made can be opened, when it made something. */
+export interface ConfirmResult extends ActionResult {
+  readonly link?: { readonly href: string; readonly label: string };
+}
+
+export type ConfirmFunction = (args: ConfirmArguments) => Promise<ConfirmResult>;
 
 /** One entry per do and change intent. A know intent has no Confirm, so none here. */
 export const INTENT_CONFIRMS: Readonly<Record<ConfirmedIntentId, ConfirmFunction>> = {
   'freeze-subscription': (args) =>
     freezeSubscription(String(args.subscriptionId), String(args.startsOn), Number(args.months), String(args.reason)),
   'change-setting': (args) => setNumericSetting(String(args.key), String(args.value)),
+  'register-member': async (args) => {
+    const result = await createMember({
+      name: String(args.name),
+      email: String(args.email),
+      phone: String(args.phone),
+      birthYear: Number(args.birthYear),
+      siteId: String(args.siteId),
+      planId: String(args.planId),
+      issueCard: args.issueCard === true,
+    });
+    if (result.memberId === undefined) return result;
+    return { ...result, link: { href: `/app/members/${result.memberId}`, label: 'Open member' } };
+  },
 };

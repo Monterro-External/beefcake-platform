@@ -5,21 +5,21 @@
  * title, the intent's name, a control per field, the consequence, and Confirm.
  *
  * Nothing here is drawn per intent. A field's kind picks its control (member:
- * the looked-up member; choice: a select; number and date: inputs) and its
- * state says how sure the intent engine is. A value staff set by hand is
+ * the looked-up member; choice: a select; number, date and typed text: inputs;
+ * on/off: a select with Yes and No) and its state says how sure the intent
+ * engine is. Fields the description puts behind More show when staff ask. A value staff set by hand is
  * pinned: the box keeps it and sends it with every later ask.
  *
  * Confirm calls the intent's own server action (`confirm.ts`) and shows what it
- * answered, as the page does.
+ * answered, as the page does, with a link to what it made when it made something.
  */
 
-import { type ReactNode, useTransition } from 'react';
-import type { ActionResult } from '@/app/actions/subscriptions';
-import { Button, Callout, Card, Field, Input, Select, Skeleton } from '@/components/ui';
+import { type ReactNode, useState, useTransition } from 'react';
+import { Button, Callout, Card, Field, Input, LinkButton, Select, Skeleton } from '@/components/ui';
 import type { CardField, IntentCard, IntentId } from '@/domain/intents';
 import { cn } from '@/lib/cn';
 import { AnswerView } from './answer';
-import { type ConfirmFunction, INTENT_CONFIRMS } from './confirm';
+import { type ConfirmFunction, type ConfirmResult, INTENT_CONFIRMS } from './confirm';
 import { FieldCaption, FieldStateFrame } from './field-states';
 
 export function IntentCardView({
@@ -35,16 +35,31 @@ export function IntentCardView({
   /** Values staff set by hand on this intent card, as typed, by field id. */
   edits: Readonly<Record<string, string>>;
   /** What the server action answered, once Confirm has run. */
-  result: ActionResult | null;
+  result: ConfirmResult | null;
   /** Confirmed and done: the intent card shows its result and takes no more input. */
   settled: boolean;
   onEdit: (fieldId: string, value: string) => void;
-  onResult: (result: ActionResult) => void;
+  onResult: (result: ConfirmResult) => void;
   /** Staff followed a link in the intent card's answer to another page. */
   onLeave: () => void;
 }) {
   const [pending, startTransition] = useTransition();
+  const [moreAsked, setMoreAsked] = useState(false);
   const headingId = `intent-${card.intentId}`;
+  const moreId = `${headingId}-more`;
+  const behindMore = card.fields.filter((field) => field.more === true);
+  // A typed detail read into a field behind More is never used unseen.
+  const moreNeeded = behindMore.some((field) => field.kind === 'text' && field.state !== 'skeleton');
+  const moreOpen = moreAsked || moreNeeded;
+  const row = (field: CardField) => (
+    <FieldRow
+      key={field.id}
+      field={field}
+      edit={edits[field.id]}
+      disabled={settled || pending}
+      onEdit={(value) => onEdit(field.id, value)}
+    />
+  );
 
   function confirm(): void {
     const args = card.confirm;
@@ -64,16 +79,28 @@ export function IntentCardView({
         </h3>
 
         <div className="space-y-2">
-          {card.fields.map((field) => (
-            <FieldRow
-              key={field.id}
-              field={field}
-              edit={edits[field.id]}
-              disabled={settled || pending}
-              onEdit={(value) => onEdit(field.id, value)}
-            />
-          ))}
+          {card.fields.filter((field) => field.more !== true).map(row)}
         </div>
+
+        {behindMore.length > 0 && (
+          <div className="mt-2">
+            {!moreNeeded && (
+              <Button
+                variant="ghost"
+                aria-expanded={moreOpen}
+                aria-controls={moreId}
+                onClick={() => setMoreAsked(!moreAsked)}
+              >
+                {moreOpen ? 'Less' : 'More'}
+              </Button>
+            )}
+            {moreOpen && (
+              <div id={moreId} className="mt-2 space-y-2">
+                {behindMore.map(row)}
+              </div>
+            )}
+          </div>
+        )}
 
         {card.answer !== null && <AnswerView answer={card.answer} onLeave={onLeave} />}
 
@@ -98,6 +125,11 @@ export function IntentCardView({
         {result !== null && (
           <div className="mt-3">
             <Callout tone={result.ok ? 'good' : 'bad'}>{result.message}</Callout>
+            {result.link !== undefined && (
+              <LinkButton href={result.link.href} className="mt-2">
+                {result.link.label}
+              </LinkButton>
+            )}
           </div>
         )}
 
@@ -216,6 +248,39 @@ function FieldRow({
       return (
         <Field label={field.label}>
           <Input type="date" value={value} disabled={disabled} onChange={(event) => onEdit(event.target.value)} />
+        </Field>
+      );
+
+    case 'text':
+      // A typed detail the intent engine is not sure of is offered with Accept, never filled in for staff.
+      return frame(
+        <Field label={field.label}>
+          <Input
+            type="text"
+            autoComplete="off"
+            spellCheck={false}
+            value={value}
+            disabled={disabled}
+            onChange={(event) => onEdit(event.target.value)}
+          />
+        </Field>,
+      );
+
+    case 'on_off':
+      return (
+        <Field label={field.label}>
+          <Select
+            className="w-full"
+            value={value}
+            disabled={disabled}
+            onChange={(event) => onEdit(event.target.value)}
+          >
+            {field.options.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </Select>
         </Field>
       );
   }

@@ -32,6 +32,10 @@ fast typist would wait behind answers to text that is already gone.
   answer but the newest and aborts the request it replaces. The server passes
   the request's abort signal on to the vendor. Confirming a task is a server
   action in `src/app/actions/`, like any other write.
+- An ask whose first intent card has a typed detail answers twice on the one
+  request, one JSON line each: the intent cards from the decision model at
+  once, then the same cards with the typed details read and checked. Every
+  other ask is one JSON body. The client shows each line and keeps the last.
 - `src/domain/intents.ts` stays pure: it builds the questions and reads the
   answers. Repository lookups stay synchronous. Only the vendor call is async.
 - Keys are secret parameters in the AppHost, held in the deployment's secret
