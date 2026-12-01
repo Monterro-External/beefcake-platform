@@ -18,6 +18,7 @@ test.describe('Intent box on the tenant surface', { tag: ['@acceptance', '@inten
   }) => {
     const pageErrors: string[] = [];
     page.on('pageerror', (error) => pageErrors.push(error.message));
+    let overview = '';
 
     await test.step('Given the intent box is on for Puls Träning', async () => {
       arrange.flag('Puls Träning', true);
@@ -30,6 +31,7 @@ test.describe('Intent box on the tenant surface', { tag: ['@acceptance', '@inten
     await test.step('And the front desk at Puls Träning is on the overview', async () => {
       await openAs(page, context, 'front_desk', 'Puls Träning');
       await expect(intentBox(page)).toBeVisible();
+      overview = await page.getByRole('main').innerText();
     });
 
     await test.step('When the front desk types "freeze sara lind 2 months injury" in the intent box', async () => {
@@ -45,7 +47,9 @@ test.describe('Intent box on the tenant surface', { tag: ['@acceptance', '@inten
       await expect(intentBox(page)).toHaveCount(0);
       await expect(page.getByRole('region', { name: 'Intent cards' })).toHaveCount(0);
       await expect(page.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0);
-      await expect(page.getByText(/unavailable|went wrong|try again|error/i)).toHaveCount(0);
+      // Nothing was added to the page in the box's place: the overview reads exactly as before.
+      expect(await page.getByRole('main').innerText()).toBe(overview);
+      await expect(page.getByRole('banner').getByText(/unavailable|went wrong|try again|error/i)).toHaveCount(0);
       expect(pageErrors).toEqual([]);
     });
 
