@@ -1,7 +1,8 @@
-# Beefcake platform
+# Engineering rules
 
-The rules below have each caused an incident. Everything else, the stack, the
-commands, the code map, the workflows and the docs index, is in `AGENTS.md`.
+These rules apply to every contributor and coding assistant. Each rule below
+has caused an incident. The stack, commands, code map, workflows and docs index
+are in `AGENTS.md`. Read this file before the first change.
 Use the words in `docs/domain-glossary.md` in code, commits and support threads.
 
 Weigh an edge case by which layer pays for it: a bug hurts a member, the site
@@ -18,6 +19,9 @@ one gym's members to another. That is the one bug we cannot ship. See ADR-0001.
 - `tenant_id` is on every tenant-scoped table, even where a join could derive it.
 - Every read and write goes through a repository in `src/db/repositories/`.
   Never a raw `db.select()` against a tenant-scoped table outside that directory.
+  The one exception is a read-only, cross-entity report query in
+  `src/export/reports.ts`, which filters every joined table on the tenant
+  (ADR-0009).
 - Every repository function takes a `TenantScope` first and filters on it.
 - Reads pass their rows through `guard()`, which throws if anything from another
   tenant came back. Keep it. It has caught real mistakes during refactors.
@@ -54,7 +58,7 @@ here. See ADR-0005.
 
 ### Derived state stays derived
 
-`subscriptions.status` is intent. Frozen is a fact about the `freezes` table,
+`subscriptions.status` is the stored status. Frozen is a fact about the `freezes` table,
 ended is a fact about `ends_on` and today. Both are computed in
 `src/domain/subscriptions.ts`. Do not add columns for them: that is how a nightly
 job and a screen end up disagreeing.
@@ -71,7 +75,9 @@ fleet-wide incident. See ADR-0003.
 
 `src/integrations/` holds an interface per external system and a deterministic
 fake next to it. Fakes write everything they would have sent to `outbox`, which
-is what makes "did the job actually notify the member" checkable.
+is what makes "did the job actually notify the member" checkable. The intent
+engine is the one exception: its fake keeps its calls in memory, since typed
+staff text is not a notification (ADR-0010).
 
 The two door adapters exist because the vendors disagree: `access-provider-a`
 sends ISO-8601 with an offset, `access-provider-b` a bare local wall-clock string

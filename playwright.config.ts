@@ -1,4 +1,11 @@
+import { resolve } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
+
+// The tests start their own server on a port of their own, never a dev server
+// that is already running: that one may be another checkout with another
+// database, and the tests read the database directly through `withDb`.
+const port = Number(process.env.E2E_PORT ?? 3100);
+const baseURL = `http://127.0.0.1:${port}`;
 
 /**
  * End-to-end flows run against a real dev server and a seeded database. There
@@ -8,20 +15,27 @@ import { defineConfig, devices } from '@playwright/test';
  */
 export default defineConfig({
   testDir: './tests/e2e',
+  // One SQLite file and one dev server: tests share the database, so they run
+  // serially. Playwright also recommends one worker on CI for reproducibility.
   fullyParallel: false,
   workers: 1,
-  retries: process.env.CI === undefined ? 0 : 1,
+  forbidOnly: process.env.CI !== undefined,
+  retries: process.env.CI === undefined ? 0 : 2,
   reporter: process.env.CI === undefined ? 'list' : [['list'], ['html', { open: 'never' }]],
   timeout: 30_000,
   use: {
-    baseURL: 'http://127.0.0.1:3000',
-    trace: 'retain-on-failure',
+    baseURL,
+    // Acceptance scenarios record every run through `recordEvidence` instead.
+    trace: 'on-first-retry',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
-    command: 'npm run dev',
-    url: 'http://127.0.0.1:3000',
-    reuseExistingServer: process.env.CI === undefined,
+    command: `npm run dev -- --port ${port}`,
+    url: baseURL,
+    reuseExistingServer: false,
+    // The same file `tests/e2e/helpers.ts` opens. Its own log, so a dev server
+    // or Aspire running alongside keeps data/dev.log.
+    env: { BEEFCAKE_DB: resolve(process.env.BEEFCAKE_DB ?? 'data/beefcake.db'), DEV_LOG: 'data/e2e-dev.log' },
     timeout: 120_000,
   },
 });

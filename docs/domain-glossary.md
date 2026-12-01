@@ -4,7 +4,7 @@ The words we use for things, and what they mean precisely. Support, product and
 engineering all use this list, so if a term here does not match what a customer
 calls it, fix the term rather than translating in your head.
 
-CLAUDE.md has the short version. This is the one with the edge cases.
+`docs/agents/rules.md` has the short version. This is the one with the edge cases.
 
 ## The three layers
 
@@ -28,6 +28,11 @@ vocabulary check.
 
 **Member** is the operator's customer, the person who trains. A member belongs to
 exactly one tenant and has one home site. Members never see the word tenant.
+A member who has left is **former**, shown as *Archived*; their history stays.
+
+A member signs in to the member app as a **user** with role `member`, linked to
+exactly one member. The user is the sign-in; the member is the customer record.
+Say member for the person, user only for the sign-in.
 
 The distinction matters when something goes wrong, because the pain travels
 upwards: a bug hurts a member, the site manager hears about it at the desk, the
@@ -40,6 +45,12 @@ owner calls our support, and repeated pain churns the tenant.
 | `long_tail` | ~250 | One site, 300 to 900 members | Low ARR each, quick to raise a ticket, quick to leave |
 | `mid` | ~80 | 2 to 5 sites, 1,000 to 3,500 members | Cares about multi-site reporting |
 | `key_account` | 10 | 6 to 15 sites, up to 22,000 members | ~35% of ARR, has a finance team that checks our numbers |
+
+**Plan tier** (`starter`, `growth`, `enterprise`) is what a tenant pays Beefcake.
+It is ours, not something the tenant sells: say plan tier, never just plan, which
+is the tenant's product.
+
+A tenant that has left us is **churned**.
 
 ## Sites and hardware
 
@@ -63,20 +74,31 @@ access sync job pushes that list.
 months, site scope. Plans belong to a tenant and are never shared between them,
 so "the Bas plan" is ambiguous without saying whose.
 
-**Site scope** is either `home_site` (this plan only opens the member's own gym)
-or `all_sites` (any of the tenant's gyms). This is the single most common upsell.
+**Site scope** (column `sites_scope`) is either `home_site` (this plan only opens
+the member's own gym) or `all_sites` (any of the tenant's gyms). This is the
+single most common upsell.
 
-**Subscription** is a member on a plan. The `status` column holds the *intent*
-someone expressed: `pending`, `active`, `cancelling`, `cancelled`. Whether a
-subscription is **frozen** is a fact about the `freezes` table, and whether it has
+**Subscription** is a member on a plan. The `status` column holds the **stored
+status**, what someone asked for: `pending`, `active`, `cancelling`, `cancelled`.
+Say stored status, never *intent*: an intent is a task typed in the intent box.
+The type `SubscriptionIntent` keeps the old word until a coming Spec renames it
+`StoredStatus`. Whether a subscription is **frozen** is a fact about the `freezes` table, and whether it has
 **ended** is a fact about `ends_on` and today's date. Both are computed, never
 stored. `effectiveStatus()` in `src/domain/subscriptions.ts` is the function that
-combines them, and it is what the UI shows.
+combines them, and it is what the UI shows. A stored `cancelling` records that
+notice was given, and stays after the subscription ends. The effective status is
+*Notice given* up to and including `ends_on`, and ended from the day after.
 
 **Binding period** (`binding_until`) is the date until which the member committed
 to stay. It blocks a **downgrade** and never blocks an **upgrade**. A freeze
 pushes it out by the length of the freeze, because a frozen month is not a month
-of membership.
+of membership. Removing a freeze gives back the days that will no longer be
+frozen; the day of removal still counts as frozen. A freeze that has started is
+cut short, not deleted: the days already frozen stay unbilled and stay on the
+binding period. If notice has been given, `ends_on` is worked out again from the
+shorter binding period. A plan change that starts a
+new binding period counts it from that day and pushes it out by the frozen days
+still ahead, so removing the freeze afterwards gives back only those.
 
 **Notice period** is the number of days between a member giving notice and their
 subscription ending. A tenant setting, 30 days by default, 60 at some operators.
@@ -174,8 +196,14 @@ currency is the tenant's currency, always, regardless of who is reading it.
 
 ## Classes
 
-**Class** is one instance of a session at a site: name, instructor, start, end,
-capacity. Not a template; the weekly timetable produces class rows.
+**Class** is one scheduled occurrence at a site: name, instructor, start, end,
+capacity. Not a template; the weekly timetable produces class rows. Say class;
+*session* in code means the signed-in user's session.
+
+**Cancelled class** is a class the tenant has called off. It stays on the
+timetable, and its bookings no longer give a place in a class that runs. Not to
+be confused with a booking's `cancelled` status, which is one member's place
+ending: the member cancelled it, or promotion released it.
 
 **Booking** is a member on a class. Statuses: `booked`, `waitlisted`,
 `cancelled`, `attended`, `no_show`. A member has at most one booking per class.
@@ -190,9 +218,26 @@ status change: a member waiting for the 18:00 spin class has usually booked the
 fallback booking. Otherwise the site manager sees a class that looks full while
 half the room does not turn up, which is the complaint they actually raise.
 
-**Fill rate** is bookings divided by capacity. **No-show rate** is unattended
-bookings divided by bookings. Both are per site and per period, and both are what
-an owner uses to decide whether to keep a timetable slot.
+**Calendar file** is a member's download of their upcoming booked classes, for
+their own calendar app. It is a snapshot at download, not a feed: nothing changes
+in the member's calendar until they download again. Upcoming means booked and
+not yet started. Each booking keeps one identity across downloads. A booking on a
+class that has not started appears as cancelled when the member cancelled it,
+when promotion released it, or when it is on a cancelled class, so a re-import
+removes it rather than leaving the old class behind. A member gets a file as
+long as it holds at least one entry, even if every entry is cancelled; only a
+member with nothing to send gets no file.
+
+**Fill rate** is bookings divided by capacity. **No-show rate** is no-shows
+divided by attended bookings plus no-shows. Both are per site and per period, and
+both are what an owner uses to decide whether to keep a timetable slot.
+
+**Unmarked booking** is a booking on a class that has started whose attendance
+was never recorded, so it is neither attended nor a no-show. Staff mark the
+roster one booking at a time, so a class can hold both marked and unmarked
+bookings. An unmarked booking counts in neither side of the no-show rate and is
+reported on its own, because an entry nobody marked says nothing about the
+member.
 
 ## Access
 
@@ -226,6 +271,70 @@ controller. **Sync lag** is how long since a site last synced successfully. A
 site that has not synced is running on a stale list, which is both a security and
 a support problem, so lag is an input to the tenant health score.
 
+## Intent box
+
+**Intent** is one task staff can ask for by typing it on the tenant surface:
+freeze a subscription, find a member, change a setting. An intent has a name, a
+sentence saying when it applies, an area, a kind and its fields. The **intent
+catalogue** is the list of them. An intent never does more than staff can already
+do on a page, under the same rules and permissions. Say intent for the task, never
+command or action.
+
+**Intent kind** is *do* (a form that changes something), *know* (an answer;
+nothing changes) or *change* (a tenant setting, old value and new).
+
+**Area** is one of the seven sections of the tenant nav: Overview, Members,
+Classes, Payments, Access, Reports, Settings. Every intent belongs to exactly one,
+and its intent card carries the area's name as its title. Say area, never
+category or module.
+
+**Intent box** is the box in the tenant header where staff type. It sits beside
+the nav and replaces nothing. Say intent box, never search box or command palette.
+
+**Intent card** is what the intent box builds for one intent: the working
+interface for the task, which staff finish in the card. At most three are shown,
+the most probable first. Always write intent card in full: a bare *card* is the
+member's access card.
+
+**Completion** is the greyed rest of the most probable intent, shown in the intent
+box after what staff typed; Tab accepts it. Say completion, never
+auto-intent-complete or autocomplete.
+
+**Intent engine** is what turns typed text into ranked intents and field values.
+It asks a **decision model**, which picks among fixed alternatives and gives each
+a probability, and a **generative model**, which reads typed details such as a
+name or an email out of the text. Members, classes, plans and sites are never
+invented by either: they are looked up in the tenant's own data and offered as
+candidates. Say intent engine, never the AI or the OpenAI model.
+
+**On-topic check** is the intent engine's separate yes or no on whether the typed
+text asks for anything on the tenant surface at all. Ranking alone always yields
+a first intent, even for nonsense, so no intent card is shown without a yes. Never
+call it scope: tenant scope and site scope own that word.
+
+**Field state** is how sure an intent card is of one field:
+
+| State | Means |
+|---|---|
+| skeleton | Not known yet, or the text does not mention the field |
+| candidates | Two or three values compete; staff choose one |
+| suggested | One likely value, waiting for staff to accept it |
+| filled | Settled |
+
+A value staff set by hand is **pinned**: filled, and no later answer from the
+intent engine changes it. Confirm needs every required field filled; it never
+accepts a suggestion on staff's behalf.
+
+**Consequence** is the sentence a do or change intent card shows before confirm,
+saying what will happen in this glossary's words: "Anna Lind's subscription is
+frozen from 1 December to 31 January." Say consequence, never preview or summary.
+
+What staff type is free: any of the five languages, any word, *membership* and
+*avsluta* included. What an intent card shows follows the staff screens column of
+Words on screen, and the intent names follow the same rule: *Freeze a
+subscription*, *Give notice on a subscription*, never membership, operator, cancel
+or door event.
+
 ## Signals
 
 **Event** is a row in `events`: who did what, per tenant. This is the
@@ -244,3 +353,17 @@ failed payment rate, 90-day churn, class fill, error rate, access sync lag and
 member app adoption. Its job is to sort 340 tenants so a CSM knows who to call,
 not to be a model. Support ticket volume and NPS live in other systems and are
 joined in downstream, so they must never be folded into this number.
+
+## Words on screen
+
+Code, tickets and staff screens use the terms above. The member app speaks the
+member's language, so a few words change there and nowhere else:
+
+| Term | Member app | Staff screens |
+|---|---|---|
+| Subscription | membership | subscription |
+| Site | gym | site |
+| Access event | visit | check-in when granted, denied when refused |
+
+An access event is never called an *event* on screen: an Event is a row in
+`events`.

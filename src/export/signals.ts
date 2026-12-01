@@ -31,6 +31,8 @@ export interface ExportOptions {
   readonly since: PlainDate;
   readonly outDir: string;
   readonly today: PlainDate;
+  /** The instant tenant health is read at; its windows end on `today`. */
+  readonly now: Date;
 }
 
 export interface ExportedFile {
@@ -53,6 +55,7 @@ export const EXPORTED_ACTIONS = [
   'subscription.created',
   'subscription.plan_changed',
   'subscription.frozen',
+  'subscription.freeze_removed',
   'subscription.cancelled',
   'booking.created',
   'booking.waitlisted',
@@ -78,7 +81,7 @@ export function exportSignals(scope: AdminScope, options: ExportOptions): Export
     writeJsonl(outDir, 'errors.jsonl', errorRows(scope.db, options.since)),
     writeCsv(outDir, 'payment-runs.csv', paymentRunRows(scope.db, options.since)),
     writeCsv(outDir, 'churn.csv', churnRows(scope, options)),
-    writeCsv(outDir, 'tenant-health.csv', tenantHealthRows(scope, options.today)),
+    writeCsv(outDir, 'tenant-health.csv', tenantHealthRows(scope, options.today, options.now)),
     writeCsv(outDir, 'access-sync.csv', accessSyncRows(scope, options.today)),
   ];
 
@@ -106,6 +109,7 @@ function eventRows(db: Db, since: PlainDate): Record<string, unknown>[] {
     .from(events)
     .where(
       and(
+        // eslint-disable-next-line no-restricted-syntax -- BCPLA-26: signal window starts at UTC midnight
         gte(events.at, `${since}T00:00:00.000Z`),
         sql`${events.action} in (${sql.join(
           EXPORTED_ACTIONS.map((action) => sql`${action}`),
@@ -152,6 +156,7 @@ function errorRows(db: Db, since: PlainDate): Record<string, unknown>[] {
       sample: sql<string>`min(${errors.message})`,
     })
     .from(errors)
+    // eslint-disable-next-line no-restricted-syntax -- BCPLA-26: signal window starts at UTC midnight
     .where(gte(errors.at, `${since}T00:00:00.000Z`))
     .groupBy(errors.tenantId, errors.where, errors.severity)
     .orderBy(sql`count(*) desc`)
@@ -360,12 +365,12 @@ export function isoWeek(day: PlainDate): string {
 // tenant-health.csv
 // ---------------------------------------------------------------------------
 
-function tenantHealthRows(scope: AdminScope, today: PlainDate): CsvTable {
+function tenantHealthRows(scope: AdminScope, today: PlainDate, now: Date): CsvTable {
   const rows: CsvValue[][] = [];
 
   for (const tenant of scope.db.select().from(tenants).orderBy(asc(tenants.name)).all()) {
     const tenantView = tenantScope(tenant.id, { db: scope.db });
-    const health = reports.tenantHealth(tenantView, today);
+    const health = reports.tenantHealth(tenantView, today, now);
     const sites = reports.syncLagBySite(tenantView).length;
     rows.push([
       tenant.id,
@@ -414,6 +419,7 @@ function tenantHealthRows(scope: AdminScope, today: PlainDate): CsvTable {
 
 function accessSyncRows(scope: AdminScope, today: PlainDate): CsvTable {
   const rows: CsvValue[][] = [];
+  // eslint-disable-next-line no-restricted-syntax -- BCPLA-26: end of today in UTC
   const endOfToday = Date.parse(`${today}T23:59:59.999Z`);
 
   for (const tenant of scope.db.select().from(tenants).orderBy(asc(tenants.name)).all()) {

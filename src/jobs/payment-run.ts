@@ -15,7 +15,7 @@
  * scheduler retries and support re-runs by hand.
  */
 
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { newId } from '@/db/ids';
 import { charges, paymentRuns, receipts, subscriptions as subscriptionsTable } from '@/db/schema';
 import type { Charge } from '@/db/schema';
@@ -52,6 +52,7 @@ export interface PaymentRunSummary {
   receiptsIssued: number;
   totalMinor: number;
   partialRunsDiscarded: number;
+  chargesDiscarded: number;
   [key: string]: number | string | boolean | null;
 }
 
@@ -84,6 +85,7 @@ export const paymentRunJob: Job<PaymentRunSummary> = {
       receiptsIssued: 0,
       totalMinor: 0,
       partialRunsDiscarded: 0,
+      chargesDiscarded: 0,
     };
 
     const period = periodForRunDay(context.today);
@@ -95,10 +97,20 @@ export const paymentRunJob: Job<PaymentRunSummary> = {
     // than to leave the month half charged. See
     // docs/runbooks/payment-run-failed.md.
     if (existing !== null && existing.status === 'running') {
-      const discarded = discardPartialRun(context, existing.id);
-      context.log(
-        `  ${context.tenant.name}: run ${period} was left running, discarded ${discarded} charge(s) and starting again`,
-      );
+      // The runbook says to try --dry-run first, so a dry run only counts.
+      if (context.dryRun) {
+        const doomed = paymentsRepo.partialRunFootprint(context.scope, existing.id);
+        context.log(
+          `  ${context.tenant.name}: run ${period} was left running, would discard ${doomed.charges} charge(s) and ${doomed.receipts} receipt(s) and start again`,
+        );
+        summary.chargesDiscarded += doomed.charges;
+      } else {
+        const discarded = paymentsRepo.discardPartialRun(context.scope, existing.id);
+        context.log(
+          `  ${context.tenant.name}: run ${period} was left running, discarded ${discarded.charges} charge(s) and ${discarded.receipts} receipt(s) and starting again`,
+        );
+        summary.chargesDiscarded += discarded.charges;
+      }
       summary.partialRunsDiscarded += 1;
     }
 
@@ -114,46 +126,6 @@ export const paymentRunJob: Job<PaymentRunSummary> = {
     return summary;
   },
 };
-
-/**
- * Throw away everything a half-finished run wrote, so it can be re-run cleanly.
- * Receipts go first because they reference the charges.
- */
-function discardPartialRun(context: TenantJobContext, runId: string): number {
-  const { scope, tenant } = context;
-  const doomed = scope.db
-    .select({ id: charges.id, tenantId: charges.tenantId })
-    .from(charges)
-    .where(and(eq(charges.tenantId, tenant.id), eq(charges.paymentRunId, runId)))
-    .all();
-
-  scope.db.transaction(() => {
-    if (doomed.length > 0) {
-      scope.db
-        .delete(receipts)
-        .where(
-          and(
-            eq(receipts.tenantId, tenant.id),
-            inArray(
-              receipts.chargeId,
-              doomed.map((c) => c.id),
-            ),
-          ),
-        )
-        .run();
-    }
-    scope.db
-      .delete(charges)
-      .where(and(eq(charges.tenantId, tenant.id), eq(charges.paymentRunId, runId)))
-      .run();
-    scope.db
-      .delete(paymentRuns)
-      .where(and(eq(paymentRuns.tenantId, tenant.id), eq(paymentRuns.id, runId)))
-      .run();
-  });
-
-  return doomed.length;
-}
 
 function executeRun(
   context: TenantJobContext,
