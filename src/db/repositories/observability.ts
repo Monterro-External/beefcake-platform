@@ -16,7 +16,7 @@
 import { and, asc, count, desc, eq, gte, sql } from 'drizzle-orm';
 import { newId } from '../ids';
 import { errors, events, outbox } from '../schema';
-import type { AdminScope, Scope, TenantScope } from './scope';
+import { type AdminScope, type Scope, type TenantScope, guard, guardOne } from './scope';
 
 export type EventAction =
   | 'member.created'
@@ -130,24 +130,32 @@ export function listEvents(
 export function listErrors(scope: TenantScope, filter: { since?: string; limit?: number } = {}) {
   const conditions = [eq(errors.tenantId, scope.tenantId)];
   if (filter.since !== undefined) conditions.push(gte(errors.at, filter.since));
-  return scope.db
-    .select()
-    .from(errors)
-    .where(and(...conditions))
-    .orderBy(desc(errors.at))
-    .limit(filter.limit ?? 100)
-    .all();
+  return guard(
+    scope,
+    'errors',
+    scope.db
+      .select()
+      .from(errors)
+      .where(and(...conditions))
+      .orderBy(desc(errors.at))
+      .limit(filter.limit ?? 100)
+      .all(),
+  );
 }
 
-/** The newest error a tenant has from one place in the code, if any. */
+/** The newest error a tenant has from one place in the code, or null. */
 export function latestError(scope: TenantScope, where: string) {
-  return scope.db
-    .select()
-    .from(errors)
-    .where(and(eq(errors.tenantId, scope.tenantId), eq(errors.where, where)))
-    .orderBy(desc(errors.at))
-    .limit(1)
-    .get();
+  return guardOne(
+    scope,
+    'errors',
+    scope.db
+      .select()
+      .from(errors)
+      .where(and(eq(errors.tenantId, scope.tenantId), eq(errors.where, where)))
+      .orderBy(desc(errors.at), desc(errors.id))
+      .limit(1)
+      .get(),
+  );
 }
 
 export interface ErrorRollup {

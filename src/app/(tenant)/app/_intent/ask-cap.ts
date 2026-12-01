@@ -32,7 +32,7 @@ export function processAskCounts(): AskCounts {
 
 function reachedOn(scope: TenantScope, day: PlainDate): boolean {
   const row = observability.latestError(scope, DAILY_CAP_ERROR);
-  if (row === undefined) return false;
+  if (row === null) return false;
   try {
     return (JSON.parse(row.contextJson) as { day?: unknown }).day === day;
   } catch {
