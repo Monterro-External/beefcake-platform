@@ -95,8 +95,9 @@ implementation tickets).
    that does not exist yet.
 4. Ask the `playwright-test-generator` agent to write the tests. Each file starts
    with `// spec: specs/<feature>.md`, its title equals the scenario name, its
-   describe is tagged `@acceptance` and the area, the test is tagged with its type
-   and the Spec, it calls `test.use(recordEvidence)`, and each step is a named
+   describe is tagged `@acceptance` and the area, the test is tagged with its type,
+   the Spec and any `@smoke` the scenario carries, it calls
+   `test.use(recordEvidence)`, and each step is a named
    `test.step`. Use one browser page per scenario so each timeline matches one
    recording.
 5. Ask the `playwright-test-healer` agent to fix failing tests. A test it marks as
