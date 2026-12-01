@@ -18,11 +18,11 @@
 import { cookies } from 'next/headers';
 import { NextResponse, after } from 'next/server';
 import { z } from 'zod';
-import { type AskAnswer, isIntentRole } from '@/domain/intents';
+import type { AskAnswer } from '@/domain/intents';
 import { createIntegrations } from '@/integrations';
 import { timezoneForCountry } from '@/jobs/runner';
 import { clock } from '@/lib/clock';
-import { getSession, tenantScopeFor } from '@/lib/session';
+import { can, getSession, tenantScopeFor } from '@/lib/session';
 import { ANSWER_STREAM_TYPE, answerLine } from '../../_intent/answer-stream';
 import type { AskOutcome } from '../../_intent/ask';
 import { recordAsk } from '../../_intent/log';
@@ -43,7 +43,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   const session = await getSession();
   const tenant = session.tenant;
   // Tenant staff only. Impersonating Beefcake staff look; they do not do.
-  if (session.isBeefcakeStaff || tenant === null || !isIntentRole(session.user.role)) {
+  if (session.isBeefcakeStaff || tenant === null || !can(session, 'intent_box.use')) {
     return NextResponse.json({ error: 'The intent box is for tenant staff' }, { status: 403, headers: NO_STORE });
   }
 

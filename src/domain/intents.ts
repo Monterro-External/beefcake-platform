@@ -392,10 +392,6 @@ export function isIntentId(value: string): value is IntentId {
   return INTENTS.some((intent) => intent.id === value);
 }
 
-export function isIntentRole(value: string): value is IntentRole {
-  return (INTENT_ROLES as readonly string[]).includes(value);
-}
-
 /** The intents a role may do. A task the role cannot do shows no intent card at all. */
 export function intentsFor(role: string): readonly (typeof INTENTS)[number][] {
   return INTENTS.filter((intent) => (intent.roles as readonly string[]).includes(role));
