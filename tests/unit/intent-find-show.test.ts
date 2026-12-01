@@ -99,16 +99,11 @@ function addMember(
     .run(`sub_${id}`, tenant, `mem_${id}`, plan.id, over.bindingUntil ?? null, NOW);
 }
 
-/** The fake's on-topic rule is word overlap, and "find <name>" shares no word with the question. */
-function onTopic(text: string): FakeIntentScript {
-  return { answers: [{ text, decide: { on_topic: 0.95 } }] };
-}
-
 async function ask(
   text: string,
   over: Partial<AskInput> & { tenant?: string; script?: FakeIntentScript } = {},
 ): Promise<readonly IntentCard[]> {
-  const { tenant = puls, script = onTopic(text), ...input } = over;
+  const { tenant = puls, script, ...input } = over;
   const outcome = await askIntents(
     scopeFor(tenant),
     { text, role: 'front_desk', today: PINNED_TODAY, ...input },
@@ -177,6 +172,16 @@ describe('the lookup, by a word that is not a name', () => {
 });
 
 describe('Find a member', () => {
+  it('opens for "find" and a name without a script: the fake reads an intent’s name as on-topic', async () => {
+    const cards = await ask('find sara lind');
+    expect(cards.map((card) => card.name)).toEqual([FIND]);
+  });
+
+  it('opens no card for text about something else', async () => {
+    expect(await ask('order pizza for the office')).toEqual([]);
+    expect(await ask('sara lind')).toEqual([]);
+  });
+
   it('is a know card under Members, with nothing to confirm', async () => {
     const [card] = await ask('find sara lind');
     expect([card?.area, card?.name, card?.kind]).toEqual(['Members', FIND, 'know']);
@@ -232,8 +237,8 @@ describe('Find a member', () => {
 describe("Show a member's subscription", () => {
   const TEXT = "show sara lind's subscription";
 
-  it('is the first card for a text about showing a subscription, without a script', async () => {
-    const cards = await ask(TEXT, { script: {} });
+  it('is the first card for a text about showing a subscription', async () => {
+    const cards = await ask(TEXT);
     expect(cards.map((card) => [card.area, card.name, card.kind])).toEqual([['Members', SHOW, 'know']]);
     expect(cards[0]?.fields.map((field) => [field.id, field.state, field.valueLabel])).toEqual([
       ['member', 'filled', 'Sara Lind'],
@@ -241,7 +246,7 @@ describe("Show a member's subscription", () => {
   });
 
   it('gives the plan, price, binding date, access card and status the member page reads', async () => {
-    const [card] = await ask(TEXT, { script: {} });
+    const [card] = await ask(TEXT);
     const plan = connection.sqlite
       .prepare('select name, price_minor as priceMinor, currency from plans where tenant_id = ? order by id limit 1')
       .get(puls) as { name: string; priceMinor: number; currency: string };
@@ -258,13 +263,13 @@ describe("Show a member's subscription", () => {
   });
 
   it('links to the member’s page, and has nothing to confirm', async () => {
-    const [card] = await ask(TEXT, { script: {} });
+    const [card] = await ask(TEXT);
     expect(card?.answer?.links).toEqual([{ label: 'Open member', href: `/app/members/${memberId(puls, 'sara')}` }]);
     expect(card?.confirm).toBeNull();
   });
 
   it('says no binding and no card as the member page does', async () => {
-    const [card] = await ask('show vendela kortlös subscription', { script: {} });
+    const [card] = await ask('show vendela kortlös subscription');
     if (card?.answer?.kind !== 'figures') throw new Error('the card has no figures');
     const figures = Object.fromEntries(card.answer.figures.map((figure) => [figure.label, figure.value]));
     expect(figures['Binding until']).toBe('No binding');
@@ -272,7 +277,7 @@ describe("Show a member's subscription", () => {
   });
 
   it('has no answer until the member is known', async () => {
-    const [card] = await ask('show the subscription', { script: {} });
+    const [card] = await ask('show the subscription');
     expect(card?.name).toBe(SHOW);
     expect(card?.answer).toBeNull();
   });

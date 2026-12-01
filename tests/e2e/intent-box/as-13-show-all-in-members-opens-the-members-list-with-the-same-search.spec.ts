@@ -3,7 +3,7 @@
 
 import { expect, recordEvidence } from '../evidence';
 import { personaFor, withDb } from '../helpers';
-import { intentBox, intentCard, intentCards, onTopic, openAs, test, typeInIntentBox } from './intent-box';
+import { intentBox, intentCard, intentCards, openAs, test, typeInIntentBox } from './intent-box';
 
 test.use(recordEvidence);
 
@@ -42,8 +42,6 @@ test.describe('Intent box on the tenant surface', { tag: ['@acceptance', '@inten
     });
 
     await test.step('And the front desk at Nordic Fitness Group is on the overview', async () => {
-      // The fake engine's on-topic check is word overlap, and "find anna" shares no word with it.
-      await arrange.fake(onTopic('find anna'));
       await openAs(page, context, 'front_desk', 'Nordic Fitness Group');
       await expect(page.getByRole('link', { name: 'Overview', exact: true })).toHaveAttribute('aria-current', 'page');
       await expect(intentBox(page)).toBeVisible();

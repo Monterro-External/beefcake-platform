@@ -2,7 +2,7 @@
 // seed: tests/e2e/seed.spec.ts
 
 import { expect, recordEvidence } from '../evidence';
-import { type ArrangedMember, intentBox, intentCard, intentCards, onTopic, openAs, test, typeInIntentBox } from './intent-box';
+import { type ArrangedMember, intentBox, intentCard, intentCards, openAs, test, typeInIntentBox } from './intent-box';
 
 test.use(recordEvidence);
 
@@ -25,8 +25,6 @@ test.describe('Intent box on the tenant surface', { tag: ['@acceptance', '@inten
     });
 
     await test.step('And the front desk at Puls Träning is on the overview', async () => {
-      // The fake engine's on-topic check is word overlap, and "find sara lind" shares no word with it.
-      await arrange.fake(onTopic('find sara lind'));
       await openAs(page, context, 'front_desk', 'Puls Träning');
       await expect(page.getByRole('link', { name: 'Overview', exact: true })).toHaveAttribute('aria-current', 'page');
       await expect(intentBox(page)).toBeVisible();

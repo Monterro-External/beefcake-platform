@@ -10,7 +10,8 @@
  *    "sara lind" picks Sara Lind over Sara Lindqvist;
  *  - "did the text mention it" is yes when its choice found any overlap;
  *  - any other yes/no (the on-topic check) is yes when the text shares a word
- *    with the question;
+ *    with the question; the on-topic check also when it shares one with the
+ *    name of an intent ("find", "show", "freeze");
  *  - typed details are read only where a script gives them.
  *
  * A script overrides any of that for one exact text, and can make either model
@@ -19,7 +20,7 @@
  */
 
 import { z } from 'zod';
-import { type DecisionAnswer, type DecisionQuestion, INTENT_QUESTION } from '@/domain/intents';
+import { type DecisionAnswer, type DecisionQuestion, INTENT_QUESTION, ON_TOPIC_QUESTION } from '@/domain/intents';
 import type {
   DecideOutcome,
   DecideRequest,
@@ -139,8 +140,20 @@ function answerFromWords(
   const mentioned =
     paired?.type === 'choice'
       ? choiceScores(name.slice(0, -'.mentioned'.length), paired, typed).some(({ score }) => score > 0)
-      : overlap(typed, question.instructions) > 0;
+      : overlap(typed, question.instructions) > 0 ||
+        (name === ON_TOPIC_QUESTION && namesAnIntent(questions[INTENT_QUESTION], typed));
   return { type: 'yes_no', probability: mentioned ? YES : NO };
+}
+
+/**
+ * The text shares a word with the name of an intent it may be: "find sara
+ * lind" is on-topic because of "find", which the on-topic question never says.
+ * Single letters do not count, so the s of "anna's" names no intent.
+ */
+function namesAnIntent(intent: DecisionQuestion | undefined, typed: readonly string[]): boolean {
+  if (intent?.type !== 'choice') return false;
+  const words = typed.filter((word) => word.length >= 2);
+  return Object.keys(intent.options).some((intentName) => overlap(words, intentName) > 0);
 }
 
 function scriptedAnswer(
