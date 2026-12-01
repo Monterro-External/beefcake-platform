@@ -859,6 +859,8 @@ export interface CardField {
   readonly unit: string | null;
   /** Behind the intent card's More. */
   readonly more?: boolean;
+  /** Staff typed a value the field does not take. Confirm waits, whether the field is required or not. */
+  readonly rejected?: boolean;
 }
 
 /** The most rows an answer lists. More than that is a link to the page that has them all. */
@@ -1086,8 +1088,15 @@ export function buildField(
     unit: fieldUnit(field, null),
   });
 
-  const pinned = pinnedOption(field, context.pinned[field.id], context);
-  if (pinned !== null) return settled(pinned, true);
+  const raw = context.pinned[field.id];
+  // Emptying a member hands it back to the intent engine; every other control shows what staff typed.
+  if (raw !== undefined && !(field.kind === 'member' && raw === '')) {
+    const pinned = pinnedOption(field, raw, context);
+    if (pinned !== null) return settled(pinned, true);
+    // Emptied or out of range: never the value the intent engine read, which the control does not show.
+    const emptied = open('skeleton', [], null);
+    return raw.trim() === '' ? emptied : { ...emptied, rejected: true };
+  }
 
   if (field.kind === 'date') {
     const typed = field.mentioned === undefined ? [] : datesTyped(context.text ?? '', context.today);
@@ -1170,6 +1179,7 @@ export function buildFields(
 export function filledValues(fields: readonly CardField[]): Record<string, string> | null {
   const values: Record<string, string> = {};
   for (const field of fields) {
+    if (field.rejected === true) return null;
     if (field.state === 'filled' && field.value !== null) values[field.id] = field.value;
     else if (field.required) return null;
   }
