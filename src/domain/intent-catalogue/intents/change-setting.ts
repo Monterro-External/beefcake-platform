@@ -6,7 +6,7 @@ export const CHANGE_SETTING = {
   name: 'Change a setting',
   // Worded without "freeze": the task here is the limit, not freezing somebody.
   description:
-    'The owner wants to change one of the gym’s numeric settings: the notice period in days, the number of payment retry attempts, the days between retries, the access grace in hours, the longest single period a subscription may be frozen in months, or the frozen months allowed per year.',
+    'The owner wants to change one of the gym’s numeric settings: the notice period in days, the number of payment retry attempts, the days between retries, the access grace in hours, the longest single period a subscription may be frozen in months, or the frozen months allowed per year. It changes the setting for the gym, not for one member. Staff may write: sv "uppsägningstid", "betalningsförsök", "respittiden", "per tillfälle"; no "oppsigelsestid", "betalingsforsøk", "karenstid", "per gang"; fi "irtisanomisaika", "maksuyritysten", "armonaika", "kerrallaan"; da "opsigelsesperiode", "betalingsforsøg", "henstand", "ad gangen"; en "notice period", "retry attempts", "access grace".',
   view: 'settings',
   area: 'Settings',
   kind: 'change',

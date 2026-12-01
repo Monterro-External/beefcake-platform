@@ -9,7 +9,7 @@ export const FIND_MEMBER = {
   id: 'find-member',
   name: 'Find a member',
   description:
-    'Staff want to find or look up a member, or typed only a person’s name, an email, a phone number or a card id.',
+    'Staff want to find or look up a member, or typed only a person’s name, an email, a phone number or a card id. The answer is the Members list, searched for those words. Staff may write: sv "hitta", "sök", "leta upp", "telefonnummer"; no "finn", "søk", "slå opp", "telefonnummer"; fi "etsi", "hae", "puhelinnumero"; da "find", "søg", "slå", "telefonnummer"; en "find", "look up", "phone number".',
   view: 'members',
   area: 'Members',
   kind: 'know',

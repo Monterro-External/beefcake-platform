@@ -49,6 +49,7 @@ import {
   heldOutByLanguage,
 } from '@/domain/intent-calibration';
 import { calibrationLines, heldOutLines, heldOutNote } from './calibration-summary';
+import { confusedPairs } from '@/domain/intent-descriptions';
 import type { IntentEngineCall } from '@/integrations';
 import type { IntentRole } from '@/domain/intents';
 
@@ -601,6 +602,15 @@ export function measurementSummary(measurement: Measurement, resultFile: string)
     for (const language of measurement.signposts) {
       lines.push(`- ${language.lang}: ${language.right} of ${language.asks}.`);
     }
+  }
+
+  // Which entries the decision model took for one another: where a description needs "Not this task" (BCPLA-113).
+  lines.push('', '## Confused pairs', '');
+  const confused = confusedPairs(measurement.results);
+  if (confused.length === 0) lines.push('No tuning ask opened another entry than the one it asks for.');
+  else {
+    lines.push('Tuning asks whose first intent card or signpost was another entry than expected.', '');
+    for (const pair of confused) lines.push(`- \`${pair.expected}\` taken for \`${pair.got}\`: ${pair.asks} ${pair.asks === 1 ? 'ask' : 'asks'}.`);
   }
 
   const misses = results.filter(

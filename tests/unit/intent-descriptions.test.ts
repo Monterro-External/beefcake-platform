@@ -19,6 +19,7 @@ import {
   entryOfPhrase,
 } from '@/domain/intent-descriptions';
 import type { Phrase } from '@/domain/intent-evals';
+import { measurementSummary, runMeasurement } from '@/intent-measure/run';
 
 const PHRASES = (
   JSON.parse(readFileSync(join(process.cwd(), 'tests', 'intent-phrases', 'phrases.json'), 'utf8')) as {
@@ -205,5 +206,22 @@ describe('the confused pairs of a measurement', () => {
         ask({ kind: 'off-topic', expect: null, firstCard: 'find-member' }),
       ]),
     ).toEqual([]);
+  });
+});
+
+describe('the measurement summary', () => {
+  it('lists the confused pairs of the tuning asks', async () => {
+    const show = phrase({ lang: 'da', text: 'vis mettes medlemskab', expect: 'show-subscription', mustPass: false });
+    const measurement = await runMeasurement({
+      phrases: [show],
+      runs: 2,
+      ask: () => Promise.resolve({ ok: true, answer: { firstCard: null, typed: [], signpost: 'give-notice' }, cards: [], calls: [] }),
+      log: null,
+      versions: { decide: 'fake', read: 'fake' },
+      day: '2026-12-01',
+    });
+    const summary = measurementSummary(measurement, 'result.json');
+    expect(summary).toContain('## Confused pairs');
+    expect(summary).toContain('- `show-subscription` taken for `give-notice`: 2 asks.');
   });
 });

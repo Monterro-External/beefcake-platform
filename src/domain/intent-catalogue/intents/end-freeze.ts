@@ -9,7 +9,7 @@ export const END_FREEZE = {
   id: 'end-freeze',
   name: 'End a freeze',
   description:
-    'Staff want to end a member’s freeze early, or remove one that is booked, so the subscription runs again: unfreeze it, take it off freeze.',
+    'Staff want to end a member’s freeze early, or remove one that is booked, so the subscription runs again. The member is back before the freeze is over. Staff may write: sv "avsluta frys", "ta bort uppehållet", "börja träna igen", "unfreeze"; no "avslutt frys", "fjern pausen", "begynne å trene igjen", "unfreeze"; fi "lopeta", "poista tauko", "aloittaa", "unfreeze"; da "afslut frys", "fjern pausen", "træne igen", "unfreeze"; en "end", "remove his freeze", "start again", "reactivate".',
   view: 'member',
   area: 'Members',
   kind: 'do',

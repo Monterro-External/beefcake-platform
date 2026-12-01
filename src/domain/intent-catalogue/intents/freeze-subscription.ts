@@ -5,7 +5,7 @@ export const FREEZE_SUBSCRIPTION = {
   id: 'freeze-subscription',
   name: 'Freeze a subscription',
   description:
-    'Staff want to freeze a member’s subscription: pause it for a whole number of months, for example for travel, an injury, parental leave or work.',
+    'Staff want to freeze a member’s subscription: pause it for a whole number of months, for example for travel, an injury, parental leave or work. A frozen subscription is not billed and its binding period is pushed out. Staff may write: sv "frys", "uppehåll", "skada"; no "frys", "pause", "skade"; fi "jäädytä", "tauko", "loukkaantuminen"; da "frys", "pause", "skade"; en "freeze", "on hold", "injury".',
   view: 'member',
   area: 'Members',
   kind: 'do',

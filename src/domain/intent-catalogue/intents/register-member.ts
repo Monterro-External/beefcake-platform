@@ -4,7 +4,7 @@ export const REGISTER_MEMBER = {
   id: 'register-member',
   name: 'Register a new member',
   description:
-    'Staff want to register a new member: sign up somebody who is joining the gym today, with their name, email address, home site and plan.',
+    'Staff want to register a new member: sign up somebody who is joining the gym today, with their name, email address, home site and plan. The person is not a member yet. Staff may write: sv "registrera", "ny medlem", "skriv in"; no "registrer", "nytt medlem", "meld inn"; fi "rekisteröi", "uusi jäsen", "uudeksi jäseneksi"; da "opret", "nyt medlem", "indmeld"; en "register", "new member", "sign up", "enrol". Not this task: Give notice on a subscription.',
   view: 'new-member',
   area: 'Members',
   kind: 'do',
