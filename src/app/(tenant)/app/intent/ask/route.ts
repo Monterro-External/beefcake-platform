@@ -128,7 +128,8 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
   // Replaced by a newer ask: the client is no longer listening.
   if ('aborted' in outcome) return new NextResponse(null, { status: 499, headers: NO_STORE });
-  return NextResponse.json({ ...outcome, traceId }, { headers: NO_STORE });
+  // Only an answer with intent cards can have an outcome, so only it carries the trace id.
+  return NextResponse.json(outcome.available ? { ...outcome, traceId } : outcome, { headers: NO_STORE });
 }
 
 /** The intent cards now, and the answer with the typed details read when the ask is done. */
@@ -140,11 +141,13 @@ function answeredTwice(
   const encoder = new TextEncoder();
   const lines = new ReadableStream<Uint8Array>({
     async start(controller) {
-      controller.enqueue(encoder.encode(answerLine(opened, traceId)));
+      controller.enqueue(encoder.encode(answerLine(opened, opened.available ? traceId : undefined)));
       try {
         const outcome = await asking;
         // Replaced by a newer ask: nobody reads the rest. (The notice is settled before anything opens.)
-        if ('available' in outcome) controller.enqueue(encoder.encode(answerLine(outcome, traceId)));
+        if ('available' in outcome) {
+          controller.enqueue(encoder.encode(answerLine(outcome, outcome.available ? traceId : undefined)));
+        }
         controller.close();
       } catch (error) {
         controller.error(error);
