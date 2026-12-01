@@ -115,7 +115,6 @@ export interface PartialRunFootprint {
   readonly receipts: number;
 }
 
-/** What discarding a half-finished run would delete. The payment run's dry run reports it. */
 /** The charges of a run, and the receipts of those charges: what a partial run owns. */
 function partialRunRows(scope: TenantScope, runId: string) {
   const ofRun = and(eq(charges.tenantId, scope.tenantId), eq(charges.paymentRunId, runId));
