@@ -345,7 +345,7 @@ read. Its **phrase kind** is one of:
 | full | A whole ask for one intent, as staff usually type it |
 | unusual | A whole ask with typos, abbreviations, two languages or two asks in one |
 | half-typed | The start of an ask, as it looks mid-typing |
-| not allowed | An ask for an intent the typing role cannot do; no intent card |
+| not allowed | An ask for an intent the staff user typing it is not permitted to do; no intent card |
 | no intent | On the tenant surface but outside the **intent catalogue**; no intent card |
 | off-topic | About anything but the tenant surface; no intent card |
 | nonsense | Not words; no intent card |
@@ -356,8 +356,9 @@ set or eval suite.
 
 **Measurement** is three runs of the whole phrase set against the pinned models,
 with the result for each phrase and each language. It is repeated whenever a
-pinned version, an intent, a threshold or the catalogue changes. Say measurement,
-never eval or benchmark.
+pinned version, an intent, the catalogue or a cut-off changes: how sure the
+**decision model** must be before an **intent card** opens, or before a typed
+detail is filled rather than suggested. Say measurement, never eval or benchmark.
 
 **Must-pass phrase** is a phrase that has to come out right in all three runs of
 a measurement, or the change waits. Every not allowed, no intent, off-topic and
