@@ -816,6 +816,12 @@ export type AskAnswer =
        */
       readonly signpost?: string;
       readonly view?: ViewLink;
+      /**
+       * The on-topic check said yes, yet no intent card opened. Left out when
+       * an intent card opened or the text is off-topic. A page opened by hand
+       * soon after such an answer marks a missed ask (BCPLA-117).
+       */
+      readonly onTopic?: true;
     };
 
 export interface FieldContext {

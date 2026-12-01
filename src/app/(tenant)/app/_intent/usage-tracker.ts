@@ -58,6 +58,8 @@ export interface UsageTracker {
   reported(intentId: string): void;
   /** Staff pressed Wrong? on the view link to this view, from the answer with this trace id. */
   reportedView(viewId: string, traceId?: string): void;
+  /** A missed ask (BCPLA-117): staff opened this view by hand soon after the ask with this trace id showed nothing. */
+  missed(viewId: string, traceId: string): void;
   /** The page, or the box, is going away. */
   left(): void;
 }
@@ -129,6 +131,9 @@ export function createUsageTracker(
       if (traceId === undefined || reportedTraces.has(traceId)) return;
       reportedTraces.add(traceId);
       trySend({ event: 'view-reported', viewId, traceId });
+    },
+    missed() {
+      throw new Error('not implemented');
     },
     left: () => closing(left(usage, now())),
   };
