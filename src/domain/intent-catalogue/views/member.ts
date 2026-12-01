@@ -4,7 +4,7 @@ export const MEMBER_VIEW = {
   id: 'member',
   name: 'Member',
   description:
-    'One member’s page: their subscription, freezes, payment history, access log and recent bookings. Staff may write: "gå till profilen", "gå til profilen", "avaa jäsensivu", "åbn medlemssiden", "go to the member’s profile", "open the member page".',
+    'One member’s page: their subscription, freezes, payment history, access log and recent bookings. Staff open it from the Members list. Staff may write: sv "profil"; no "profilen"; fi "profiiliin"; da "profil"; en "profile".',
   path: '/app/members/[memberId]',
   area: 'Members',
   permission: 'members.read',

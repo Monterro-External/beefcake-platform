@@ -81,8 +81,13 @@ export function entryOfPhrase(phrase: Phrase): string | null {
   }
 }
 
-export function viewOfPhrase(_phrase: Phrase): string | null {
-  throw new Error('not implemented');
+/**
+ * The view a phrase asks for in the view question: the view of a view phrase,
+ * as written (`payment-run`, not the list view its link opens). None for any
+ * other phrase kind. Pass it to `descriptionProblems()` to check the view map.
+ */
+export function viewOfPhrase(phrase: Phrase): string | null {
+  return phrase.kind === 'view' ? (phrase.view ?? null) : null;
 }
 
 /** The quoted words per language of a "Staff may write" sentence. */
@@ -99,12 +104,14 @@ function staffWords(sentence: string): Map<string, string[]> {
 /**
  * Everything in the catalogue's descriptions that breaks the template, entry
  * by entry. `Not this task` may name any entry in `entries`; the staff words
- * are checked against the tuning phrases of `phrases`. Empty when all is well.
+ * are checked against the tuning phrases of `phrases` that `entryOf` gives
+ * the entry (`entryOfPhrase` for the intent catalogue, `viewOfPhrase` for the
+ * view map). Empty when all is well.
  */
 export function descriptionProblems(
   entries: readonly CatalogueEntry[],
   phrases: readonly Phrase[],
-  _entryOf: (phrase: Phrase) => string | null = entryOfPhrase,
+  entryOf: (phrase: Phrase) => string | null = entryOfPhrase,
 ): DescriptionProblem[] {
   const names = new Set(entries.map((entry) => entry.name));
   return entries.flatMap((entry) => {
@@ -127,7 +134,7 @@ export function descriptionProblems(
     const staffSentence = sentences[staffAt];
     if (staffSentence !== undefined) {
       const words = staffWords(staffSentence);
-      const tuning = phrases.filter((each) => each.split === 'tuning' && entryOfPhrase(each) === entry.id);
+      const tuning = phrases.filter((each) => each.split === 'tuning' && entryOf(each) === entry.id);
       for (const lang of DESCRIPTION_LANGUAGES) {
         const ofLang = words.get(lang) ?? [];
         if (ofLang.length === 0) {

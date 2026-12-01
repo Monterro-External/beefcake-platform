@@ -235,7 +235,8 @@ uses the same words for its own tasks.
   that entry and language, never one only held out; and, only when the last
   measurement's confused pairs show this entry's asks taken for another,
   `Not this task:` naming that entry (`<name> or <name>` for two). A view
-  phrase counts for Something else in the intent question. Change descriptions
+  phrase counts for Something else in the intent question, and for its own
+  view in the view map (`viewOfPhrase()`). Change descriptions
   and cut-offs in separate pull requests. Example:
   `src/domain/intent-catalogue/intents/show-subscription.ts`, checked by
   `descriptionProblems()` in `src/domain/intent-descriptions.ts`; the pairs
