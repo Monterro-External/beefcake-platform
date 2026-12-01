@@ -50,6 +50,7 @@ its section of `CODING_STANDARDS.md`. This file is the map.
 | Intent box opt-in and first-use notice | `src/domain/intent-opt-in.ts`, `_intent/opt-in.ts`, `src/app/actions/intent-box.ts` | `INTENT_SUB_PROCESSORS`, `offersIntentBoxSwitch()`, `switchIntentBox()`, `askAfterNotice()`, `usersRepo.acknowledgeIntentNotice()` |
 | Live intent engine, breaker, daily cap | `src/integrations/intent/`, `src/domain/intent-limits.ts`, `_intent/ask-cap.ts` | `createLiveIntentEngine()`, `liveIntentKeys()`, `withBreaker()`, `countAsk()`, `JEV_MODEL`, `GRUNDEN_MODEL` |
 | Intent eval | `src/domain/intent-evals.ts`, `src/domain/intent-speed-cost.ts`, `src/domain/intent-calibration.ts`, `src/intent-measure/`, `tests/intent-phrases/` | `scoreAnswer()`, `barByLanguage()`, `INTENT_BAR`, `speedAndCost()`, `INTENT_MODEL_PRICES`, `calibrationByLanguage()`, `chooseCutOff()`, `runMeasurement()`, `MeasureLog`, `measuredAsk()`; phrase set `phrases.json`, committed results in `results/` |
+| Weekly reading of traces | `src/domain/intent-reading.ts`, `src/intent-reading/`, `src/integrations/langfuse/reading.ts` | `MISTAKE_LABELS`, `readingSample()`, `splitFor()`, `weeklyNote()`, `setUpReading()`, `fillReadingQueue()`, `draftsFromLangfuse()`, `addDrafts()`; `npm run intent:reading` |
 | Timezones | `src/domain/dates.ts` | `TIMEZONES`; `timezoneForCountry()` in `src/jobs/runner.ts` |
 | Acceptance specs and PR evidence | `specs/`, `tests/e2e/<feature>/`, `.github/scripts/` | `recordEvidence`, `@acceptance`, `// spec:` header, `parseGherkin()`, `resolveSpecs()` |
 
@@ -68,6 +69,7 @@ INTENT_ENGINE=live npm run aspire:start    # live intent engine; asks for the tw
 INTENT_ENGINE=live npm run intent:measure  # the phrase set against the live models, your own keys; in CI only the weekly scheduled run (`.github/workflows/intent-measurement.yml`, ADR-0010)
 npm run intent:measure -- --fake           # the same runner against the deterministic fake: no keys, nothing sent; writes to data/intent-measure-fake/
 INTENT_ENGINE=live npm run intent:measure -- --candidate decide=jev-1.15.0   # a candidate version (or read=) for this run only, beside the last pinned measurement; the intent box never uses it
+npm run intent:reading -- queue            # the weekly reading of intent box traces (setup, queue, note, drafts, add); needs the LANGFUSE_* settings, see its runbook
 npm run jobs:payment-run -- --now 2026-09-25 --tenant ten_000000b --dry-run
 npm run export:signals -- --since 2026-01-01 --out ../beefcake-product/signals/platform/
 npm run report:intent-outcomes -- --since 2026-11-01 --tenant 'Puls Träning'   # intent cards confirmed, corrected, dismissed per day; every tenant without --tenant
@@ -161,6 +163,7 @@ Implementing a screen from a Figma URL follows `docs/agents/design-system.md`.
 - `docs/runbooks/access-sync-stuck.md`: a door on a stale allow-list, or the sync-lag alert.
 - `docs/runbooks/tenant-onboarding.md`: signed contract to a gym that charges and opens its door.
 - `docs/runbooks/intent-measurement-alert.md`: the weekly intent measurement opened or updated its issue.
+- `docs/runbooks/intent-box-weekly-reading.md`: the CSM's weekly reading of intent box traces, and real use into the phrase set within 30 days.
 - `docs/agents/domain.md`: how skills consume the glossary and ADRs.
 - `docs/agents/issue-tracker.md`: Linear via MCP; team `BCPLA`, product tickets in `BCPRO` read-only.
 - `docs/agents/triage-labels.md`: the five triage roles mapped to label strings.
