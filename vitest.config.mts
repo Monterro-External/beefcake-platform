@@ -13,6 +13,8 @@ export default defineConfig({
   test: {
     include: ['tests/unit/**/*.test.ts'],
     environment: 'node',
+    // Whatever the shell has set, a test run never selects the live intent engine (ADR-0010).
+    env: { INTENT_ENGINE: 'fake' },
     coverage: {
       provider: 'v8',
       include: ['src/domain/**', 'src/db/repositories/**', 'src/integrations/**'],

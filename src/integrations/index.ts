@@ -5,17 +5,30 @@
  */
 
 import { createFakeSender } from './email/fake-sender';
+import { withBreaker } from './intent/breaker';
 import { type FakeIntentScript, createFakeIntentEngine } from './intent/fake-engine';
+import { createLiveIntentEngine } from './intent/live-engine';
+import { type IntentEnv, liveIntentKeys, observeIntentEngine } from './intent/select';
 import { createFakePsp } from './payment/fake-psp';
 import { accessProviders } from './access/registry';
-import type { AccessProvider, AccessProviderName, EmailSender, IntentEngine, PaymentProvider } from './types';
+import type {
+  AccessProvider,
+  AccessProviderName,
+  EmailSender,
+  IntentEngine,
+  IntentEngineCall,
+  PaymentProvider,
+} from './types';
 
 export interface Integrations {
   readonly payments: PaymentProvider;
   readonly access: Record<AccessProviderName, AccessProvider>;
   readonly email: EmailSender;
   readonly sms: EmailSender;
-  /** The intent engine behind the intent box. The deterministic fake, until the live clients land (ADR-0010). */
+  /**
+   * The intent engine behind the intent box: the deterministic fake, or the
+   * live clients behind the breaker with `INTENT_ENGINE=live` and both keys (ADR-0010).
+   */
   readonly intent: IntentEngine;
 }
 
@@ -25,6 +38,17 @@ export interface IntegrationOptions {
   readonly salt?: string;
   /** Scripted answers and outages for the fake intent engine. Tests and development only. */
   readonly intentScript?: FakeIntentScript;
+  /** Told about each finished call to either model of the intent engine, live or fake: the logging seam. */
+  readonly onIntentCall?: (call: IntentEngineCall) => void;
+  /** Where `INTENT_ENGINE` and the two keys are read from. The process environment unless a test says otherwise. */
+  readonly env?: IntentEnv;
+}
+
+function intentEngine(options: IntegrationOptions): IntentEngine {
+  const keys = liveIntentKeys(options.env ?? process.env);
+  const engine =
+    keys === null ? createFakeIntentEngine({ script: options.intentScript }) : withBreaker(createLiveIntentEngine(keys));
+  return options.onIntentCall === undefined ? engine : observeIntentEngine(engine, options.onIntentCall);
 }
 
 export function createIntegrations(options: IntegrationOptions = {}): Integrations {
@@ -33,7 +57,7 @@ export function createIntegrations(options: IntegrationOptions = {}): Integratio
     access: accessProviders({ errorRate: options.accessErrorRate, salt: options.salt }),
     email: createFakeSender({ channel: 'email', salt: options.salt }),
     sms: createFakeSender({ channel: 'sms', salt: options.salt }),
-    intent: createFakeIntentEngine({ script: options.intentScript }),
+    intent: intentEngine(options),
   };
 }
 
@@ -48,6 +72,16 @@ export {
   createFakeIntentEngine,
   parseFakeIntentScript,
 } from './intent/fake-engine';
+export { type Breaker, processBreaker, withBreaker } from './intent/breaker';
+export {
+  type IntentFetch,
+  type LiveIntentEngineOptions,
+  GRUNDEN_MODEL,
+  INTENT_MODEL_TIMEOUT_MS,
+  JEV_MODEL,
+  createLiveIntentEngine,
+} from './intent/live-engine';
+export { type IntentEnv, type LiveIntentKeys, liveIntentKeys, observeIntentEngine } from './intent/select';
 export { accessProviderFor, accessProviders } from './access/registry';
 export { parseWallClock } from './access/provider-b';
 export { offsetOf } from './access/provider-a';

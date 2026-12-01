@@ -7,7 +7,8 @@
  * After a 200 ms pause in typing it asks the route handler once. Only the
  * newest answer is kept: a new keystroke aborts the request it replaces. When
  * the intent engine is unavailable, or a request fails, the box hides itself
- * and says nothing; the nav works as before.
+ * and says nothing; the nav works as before. Hidden, it asks again every 60
+ * seconds with the text it had, and comes back with the first answer it gets.
  *
  * Before a staff user's first use the box shows the first-use notice instead:
  * what they type goes to two vendors. Nothing is asked until they acknowledge
@@ -40,6 +41,8 @@ const ASK_PAUSE_MS = 200;
 /** An ask with no answer after this long is given up, and the box says so. */
 const ASK_GIVE_UP_MS = 10_000;
 const ASK_PATH = '/app/intent/ask';
+/** Hidden, the box asks again this often: the time the breaker stays open (ADR-0010). There is no health ping. */
+const REASK_MS = 60_000;
 /** What Enter moves to: the first control of the first intent card that staff can use. */
 const FIRST_CONTROL =
   'input:not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href]';
@@ -69,6 +72,8 @@ export function IntentBox({
   /** Typed or edited, and the answer for it is not in yet. */
   const [busy, setBusy] = useState(false);
   const [hidden, setHidden] = useState(false);
+  /** Bumped every 60 seconds while hidden, to ask again. */
+  const [reask, setReask] = useState(0);
   /** Values staff set by hand, by intent id and field id. Kept while the text grows. */
   const [edits, setEdits] = useState<Edits>({});
   const [results, setResults] = useState<Readonly<Record<string, ActionResult>>>({});
@@ -96,9 +101,16 @@ export function IntentBox({
   }, []);
 
   useEffect(() => {
+    if (!hidden) return;
+    const timer = setTimeout(() => setReask((current) => current + 1), REASK_MS);
+    return () => clearTimeout(timer);
+  }, [hidden, reask]);
+
+  useEffect(() => {
     const typed = text.trim();
     if (typed === '' || !acknowledged) return;
-    // Typed before: `showOrAsk` has put the remembered answer on screen already.
+    // Typed before: `showOrAsk` has put the remembered answer on screen already. Never the text of
+    // a hidden box: an unavailable answer is not remembered, so only an ask brings the box back.
     if (memory.recall(typed, edits) !== null) return;
     const abort = new AbortController();
     const giveUp = setTimeout(() => {
@@ -137,9 +149,14 @@ export function IntentBox({
           shownIds.current = answer.cards.map((card) => card.intentId);
           setCards(answer.cards);
           setBusy(false);
+          // Back from hidden: a give-up while it was away is not what staff come back to.
+          setGaveUp(false);
+          setHidden(false);
         } catch {
-          // A replaced ask is not a failure. Anything else hides the box, quietly.
-          if (!abort.signal.aborted) setHidden(true);
+          // A replaced or given-up ask is not a failure. Anything else hides the box, quietly.
+          if (abort.signal.aborted) return;
+          clearTimeout(giveUp);
+          setHidden(true);
         }
       })();
     }, ASK_PAUSE_MS);
@@ -148,7 +165,7 @@ export function IntentBox({
       clearTimeout(giveUp);
       abort.abort();
     };
-  }, [text, edits, round, memory, acknowledged]);
+  }, [text, edits, round, reask, memory, acknowledged]);
 
   useEffect(() => {
     if (busy || !actWhenAnswered.current) return;

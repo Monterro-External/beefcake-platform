@@ -1,8 +1,9 @@
 /**
  * One ask of the intent box: typed text in, ranked intent cards out.
  *
- * In order (ADR-0010): look the typed words up in the tenant's own members,
- * ask the decision model once with every question for this pause, and build at
+ * In order (ADR-0010): count the ask against the tenant's daily cap, look the
+ * typed words up in the tenant's own members, ask the decision model once with
+ * every question for this pause, and build at
  * most three intent cards, each with a state per field and, once its required
  * fields are filled, its consequence or refusal from the intent's preview.
  *
@@ -28,6 +29,7 @@ import {
 } from '@/domain/intents';
 import type { Integrations } from '@/integrations';
 import type { Locale } from '@/lib/format';
+import { type AskCounts, countsWithinCap, processAskCounts } from './ask-cap';
 import { INTENT_PREVIEWS } from './previews';
 
 /** Longer text than this is cut: nobody types a task this long, and the vendor is paid by length. */
@@ -42,6 +44,12 @@ export interface AskInput {
   readonly role: string;
   /** Today where the tenant is, as the server actions see it. */
   readonly today: PlainDate;
+  /**
+   * The instant of the ask. The route always gives it; with it the ask counts
+   * towards the tenant's daily cap for `today`. A test that is not about the
+   * cap leaves it out and is not counted.
+   */
+  readonly now?: Date;
   readonly pinned?: PinnedValues;
   /** Intent ids whose intent cards are on screen now: those stay down to the stay threshold. */
   readonly shown?: readonly string[];
@@ -58,6 +66,7 @@ export async function askIntents(
   scope: TenantScope,
   input: AskInput,
   integrations: Pick<Integrations, 'intent'>,
+  counts: AskCounts = processAskCounts(),
 ): Promise<AskOutcome> {
   const settings = tenantsRepo.getSettings(scope);
   // Off until the owner turns it on: nothing is looked up and nothing is asked.
@@ -66,6 +75,8 @@ export async function askIntents(
   const text = input.text.trim().slice(0, MAX_ASK_TEXT);
   const intents = intentsFor(input.role);
   if (text === '' || intents.length === 0) return NO_CARDS;
+  // Above the daily cap the box hides until midnight where the tenant is; the vendor is not called.
+  if (input.now !== undefined && !countsWithinCap(scope, input.today, input.now, counts)) return { available: false };
 
   const lookup = membersRepo.lookUpMembers(scope, text);
   const answer = await integrations.intent.decide(

@@ -162,9 +162,18 @@ export interface IntentEngineFailure {
   readonly ok: false;
   readonly reason: 'unavailable' | 'aborted';
   readonly message: string;
+  /** The vendor's HTTP status when it answered with one, such as 429. Never set by the fake. */
+  readonly status?: number;
 }
 
-export type DecideOutcome = { readonly ok: true; readonly answers: DecisionAnswers } | IntentEngineFailure;
+export type DecideOutcome =
+  | {
+      readonly ok: true;
+      readonly answers: DecisionAnswers;
+      /** Tokens the vendor billed for the call, when it says. */
+      readonly tokens?: number | null;
+    }
+  | IntentEngineFailure;
 
 export interface ReadRequest {
   readonly text: string;
@@ -173,7 +182,11 @@ export interface ReadRequest {
 }
 
 export type ReadOutcome =
-  | { readonly ok: true; readonly values: Readonly<Record<string, string | null>> }
+  | {
+      readonly ok: true;
+      readonly values: Readonly<Record<string, string | null>>;
+      readonly tokens?: number | null;
+    }
   | IntentEngineFailure;
 
 /**
@@ -183,6 +196,26 @@ export type ReadOutcome =
  */
 export interface IntentEngine {
   readonly name: string;
+  /** The model version behind each call. Pinned constants for the live engine, `fake` for the fake. */
+  readonly versions: Readonly<Record<IntentModel, string>>;
   decide(request: DecideRequest, signal?: AbortSignal): Promise<DecideOutcome>;
   read(request: ReadRequest, signal?: AbortSignal): Promise<ReadOutcome>;
+}
+
+/**
+ * One finished call to either model, as `IntegrationOptions.onIntentCall` gets
+ * it: what logging after the response is built from. `text` is what staff
+ * typed, unmasked: mask it before it leaves the server.
+ */
+export interface IntentEngineCall {
+  readonly model: IntentModel;
+  /** The engine's name: `live-intent-engine` or `fake-intent-engine`. */
+  readonly engine: string;
+  readonly version: string;
+  readonly text: string;
+  readonly ok: boolean;
+  readonly reason?: IntentEngineFailure['reason'];
+  readonly status?: number;
+  readonly tokens?: number | null;
+  readonly elapsedMs: number;
 }

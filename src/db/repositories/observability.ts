@@ -137,6 +137,17 @@ export function listErrors(scope: TenantScope, filter: { since?: string; limit?:
     .all();
 }
 
+/** The newest error a tenant has from one place in the code, if any. */
+export function latestError(scope: TenantScope, where: string) {
+  return scope.db
+    .select()
+    .from(errors)
+    .where(and(eq(errors.tenantId, scope.tenantId), eq(errors.where, where)))
+    .orderBy(desc(errors.at))
+    .limit(1)
+    .get();
+}
+
 export interface ErrorRollup {
   readonly tenantId: string | null;
   readonly where: string;
