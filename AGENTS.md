@@ -151,6 +151,8 @@ Implementing a screen from a Figma URL follows `docs/agents/design-system.md`.
 - `docs/adr/0008-three-surfaces-one-application.md`: tenant, member and admin in one Next.js app.
 - `docs/adr/0009-report-queries-in-export.md`: cross-entity report queries live in `src/export/reports.ts`.
 - `docs/adr/0010-intent-engine-is-the-first-live-service.md`: the intent engine's live clients, its fake, route handlers and the breaker.
+- `docs/adr/0011-intent-catalogue-of-names-and-descriptions.md`: intents, signposts and views by name and description; asking in two steps.
+- `docs/research/intent-no-match.md`: research behind ADR-0011: no match, descriptions, the view map, tuning from measurements.
 - `docs/runbooks/payment-run-failed.md`: 07:00 and the run has not finished, or a double charge.
 - `docs/runbooks/access-sync-stuck.md`: a door on a stale allow-list, or the sync-lag alert.
 - `docs/runbooks/tenant-onboarding.md`: signed contract to a gym that charges and opens its door.
