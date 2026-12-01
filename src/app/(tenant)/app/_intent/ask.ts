@@ -88,9 +88,11 @@ export interface AskInput {
   /** The request's abort signal, passed on to the vendor. */
   readonly signal?: AbortSignal;
   /**
-   * Called with the intent cards as the decision model's answer gives them,
-   * when typed details are still to be read: the intent card opens on this and
-   * the answer the ask returns replaces it. Not called when nothing is read.
+   * Called with each answer to show meanwhile, oldest first: the intent cards
+   * on step 1's answer when a new winner's fields or typed details are still to
+   * be asked, and then a new winner's fields while typed details are read. The
+   * intent card opens on the first, and the answer the ask returns replaces
+   * them. Not called when the cards shown stay the same and nothing is read.
    */
   readonly onOpen?: (answer: AskAnswer) => void;
   /** Told who the typed words found, for masking the log of the ask (`_intent/log.ts`). */
@@ -200,18 +202,21 @@ export async function askIntents(
   // The intent card opens on step 1's answer: a new winner's fields as skeletons, the rest as answered.
   input.onOpen?.({ available: true, cards: ranked.map(cardWith(chosen.answers, {})) });
 
-  // Both at once: a new winner's fields do not wait for the typed details, nor they for its fields.
-  const [filled, read] = await Promise.all([
+  // Both go out at once: a new winner's fields do not wait for the typed details, nor they for its fields.
+  const filling =
     toFill.length === 0
       ? null
-      : integrations.intent.decide({ text, questions: buildFillQuestions(toFill, lookup.candidates, choices) }, input.signal),
-    first !== undefined && reads ? integrations.intent.read({ text, details }, input.signal) : null,
-  ]);
+      : integrations.intent.decide({ text, questions: buildFillQuestions(toFill, lookup.candidates, choices) }, input.signal);
+  const reading = first !== undefined && reads ? integrations.intent.read({ text, details }, input.signal) : null;
+  const filled = filling === null ? null : await filling;
   if (filled !== null && !filled.ok) return engineFailed(scope, filled, input.now);
   const answers: DecisionAnswers = filled === null ? chosen.answers : { ...chosen.answers, ...filled.answers };
   const unread: AskAnswer = { available: true, cards: ranked.map(cardWith(answers, {})) };
 
-  if (first === undefined || read === null) return unread;
+  if (first === undefined || reading === null) return unread;
+  // A new winner's fields are in and the typed details are still read: the card shows its fields meanwhile.
+  if (filled !== null) input.onOpen?.(unread);
+  const read = await reading;
   if (!read.ok) return read.reason === 'aborted' ? { aborted: true } : unread;
   const questions = buildStatedQuestions(first.intent, read.values);
   if (Object.keys(questions).length === 0) return unread;
