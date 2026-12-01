@@ -66,4 +66,8 @@ instance.
 
 The fake shows that a card is built correctly, not that the models rank well.
 That is measured against the live models on a fixed phrase set whenever a pinned
-version or an intent changes.
+version, an intent's wording, a threshold or the list of intents changes:
+`npm run intent:measure`, run by a person with their own keys and never by CI.
+It asks through the intent box's own ask, logs each run to Langfuse as an
+experiment, and the result file is committed under
+`tests/intent-phrases/results/`, named by the day and the model versions.

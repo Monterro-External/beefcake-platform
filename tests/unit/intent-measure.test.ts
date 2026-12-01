@@ -1,0 +1,465 @@
+/**
+ * `npm run intent:measure` (Spec BCPLA-85 "The eval", BCPLA-99) with everything
+ * a person's keys would reach replaced: the ask, the Langfuse log and the
+ * engine are passed in. No network, and the live models are never measured here.
+ */
+
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { type Connection, openDatabase } from '@/db/client';
+import { runMigrations } from '@/db/migrate';
+import { tenantScope } from '@/db/repositories/scope';
+import { seedDatabase } from '@/db/seed';
+import { SCALES } from '@/db/seed/blueprint';
+import { PINNED_TODAY } from '@/db/seed/options';
+import type { PlainDate } from '@/domain/dates';
+import { type Phrase, phraseId } from '@/domain/intent-evals';
+import { createFakeIntentEngine } from '@/integrations';
+import { measuredAsk } from '@/intent-measure/ask';
+import { type CliDeps, main } from '@/intent-measure/cli';
+import { measureLog } from '@/intent-measure/log';
+import {
+  type AskResult,
+  type ExperimentItem,
+  type MeasureLog,
+  type MeasuredCall,
+  measurementSummary,
+  runMeasurement,
+} from '@/intent-measure/run';
+
+const DAY = '2026-12-02' as PlainDate;
+const VERSIONS = { decide: 'jev-1.14.0', read: 'deepseek-v4.1-flash-1017' };
+
+const freeze: Phrase = { lang: 'en', kind: 'full', text: 'freeze anna lind 2 months injury', expect: 'freeze-subscription' };
+const register: Phrase = {
+  lang: 'sv',
+  kind: 'full',
+  text: 'ny medlem Sara Ek 0701234567',
+  expect: 'register-member',
+  typed: { name: 'Sara Ek', phone: '0701234567' },
+};
+const pizza: Phrase = { lang: 'en', kind: 'offtopic', text: 'order pizza for the office', expect: null };
+const PHRASES = [freeze, register, pizza];
+
+const decide = (elapsedMs: number): MeasuredCall => ({
+  model: 'decide',
+  engine: 'test-engine',
+  version: VERSIONS.decide,
+  ok: true,
+  tokens: null,
+  elapsedMs,
+});
+const read: MeasuredCall = { model: 'read', engine: 'test-engine', version: VERSIONS.read, ok: true, tokens: null, elapsedMs: 264 };
+
+/** An ask that gets every phrase right, the way the intent box would answer. */
+async function rightAsk(text: string): Promise<AskResult> {
+  await Promise.resolve();
+  if (text === freeze.text) {
+    return { ok: true, answer: { firstCard: 'freeze-subscription', typed: [] }, cards: [], calls: [decide(161)] };
+  }
+  if (text === register.text) {
+    return {
+      ok: true,
+      answer: {
+        firstCard: 'register-member',
+        typed: [
+          { field: 'name', value: 'Sara Ek', state: 'filled' },
+          { field: 'phone', value: '0701234567', state: 'filled' },
+        ],
+      },
+      cards: [],
+      calls: [decide(170), read, decide(150)],
+    };
+  }
+  return { ok: true, answer: { firstCard: null, typed: [] }, cards: [], calls: [decide(155)] };
+}
+
+interface RecordingLog extends MeasureLog {
+  readonly datasets: Parameters<MeasureLog['upsertDataset']>[0][];
+  readonly items: ExperimentItem[];
+  readonly scores: Parameters<MeasureLog['score']>[0][];
+}
+
+function recordingLog(fails: { readonly dataset?: boolean; readonly score?: boolean } = {}): RecordingLog {
+  const datasets: RecordingLog['datasets'] = [];
+  const items: ExperimentItem[] = [];
+  const scores: RecordingLog['scores'] = [];
+  return {
+    datasets,
+    items,
+    scores,
+    upsertDataset: (dataset) => {
+      datasets.push(dataset);
+      return Promise.resolve(
+        fails.dataset === true ? { ok: false, message: 'Langfuse could not be reached.' } : { ok: true, datasetId: 'ds-1' },
+      );
+    },
+    logExperimentItem: (item) => {
+      items.push(item);
+      return Promise.resolve({ ok: true, traceId: `trace-${items.length}` });
+    },
+    score: (score) => {
+      scores.push(score);
+      return Promise.resolve(
+        fails.score === true ? { ok: false, message: 'Langfuse answered 400 to a score.' } : { ok: true },
+      );
+    },
+  };
+}
+
+function ids(): () => string {
+  let n = 0;
+  return () => `exp-${(n += 1)}`;
+}
+
+describe('a measurement', () => {
+  it('asks the whole phrase set three times and scores every ask', async () => {
+    const asked: string[] = [];
+    const measurement = await runMeasurement({
+      phrases: PHRASES,
+      ask: (text) => {
+        asked.push(text);
+        return rightAsk(text);
+      },
+      log: null,
+      versions: VERSIONS,
+      day: DAY,
+    });
+
+    expect(asked).toEqual([...PHRASES, ...PHRASES, ...PHRASES].map((phrase) => phrase.text));
+    expect(measurement.runs).toBe(3);
+    expect(measurement.results.map((result) => result.run)).toEqual([1, 1, 1, 2, 2, 2, 3, 3, 3]);
+    expect(measurement.results[1]).toMatchObject({
+      lang: 'sv',
+      text: register.text,
+      expect: 'register-member',
+      ok: true,
+      firstCard: 'register-member',
+      scores: { rightIntent: 1, typedExpected: 2, typedRight: 2, typedFilledWrong: 0 },
+      // The first decision-model call: which intent. The check of the typed details is not it.
+      decideMs: 170,
+    });
+    expect(measurement.langfuse).toBeNull();
+  });
+
+  it('judges each language against the bar', async () => {
+    const measurement = await runMeasurement({ phrases: PHRASES, ask: rightAsk, log: null, versions: VERSIONS, day: DAY });
+    // Swedish has a full phrase with typed details and nothing wrong; English has no typed detail to measure.
+    expect(measurement.bar.map((bar) => [bar.lang, bar.meets, bar.misses])).toEqual([
+      ['en', false, ['no typed detail was measured']],
+      ['sv', true, []],
+    ]);
+    expect(measurement.meetsBar).toBe(false);
+  });
+
+  it('keeps an unanswered ask as a failure, unscored, and the bar is then not met', async () => {
+    const measurement = await runMeasurement({
+      phrases: [register],
+      ask: () => Promise.resolve({ ok: false, message: 'The decide model was unavailable (HTTP 429).', calls: [] }),
+      log: null,
+      versions: VERSIONS,
+      day: DAY,
+    });
+    expect(measurement.results[0]).toMatchObject({ ok: false, error: 'The decide model was unavailable (HTTP 429).', scores: null });
+    expect(measurement.bar[0]).toMatchObject({ failed: 3, meets: false });
+    expect(measurement.meetsBar).toBe(false);
+  });
+
+  it('pauses only after an ask that called the generative model', async () => {
+    let pauses = 0;
+    await runMeasurement({
+      phrases: PHRASES,
+      runs: 1,
+      ask: rightAsk,
+      log: null,
+      versions: VERSIONS,
+      day: DAY,
+      pause: () => {
+        pauses += 1;
+        return Promise.resolve();
+      },
+    });
+    expect(pauses).toBe(1);
+  });
+});
+
+describe('a measurement in Langfuse', () => {
+  it('upserts the phrases into the dataset intent-phrases once, by phrase id', async () => {
+    const log = recordingLog();
+    await runMeasurement({ phrases: PHRASES, ask: rightAsk, log, versions: VERSIONS, day: DAY, newId: ids() });
+
+    expect(log.datasets).toHaveLength(1);
+    expect(log.datasets[0]?.name).toBe('intent-phrases');
+    expect(log.datasets[0]?.items).toEqual([
+      {
+        id: phraseId(freeze),
+        input: { text: freeze.text },
+        expectedOutput: { intent: 'freeze-subscription', cardShown: true, typed: {} },
+        metadata: { lang: 'en', kind: 'full' },
+      },
+      {
+        id: phraseId(register),
+        input: { text: register.text },
+        expectedOutput: { intent: 'register-member', cardShown: true, typed: { name: 'Sara Ek', phone: '0701234567' } },
+        metadata: { lang: 'sv', kind: 'full' },
+      },
+      {
+        id: phraseId(pizza),
+        input: { text: pizza.text },
+        expectedOutput: { intent: null, cardShown: false, typed: {} },
+        metadata: { lang: 'en', kind: 'offtopic' },
+      },
+    ]);
+  });
+
+  it('logs every ask as an item of its run’s experiment, named by the day, the models and the run', async () => {
+    const log = recordingLog();
+    const measurement = await runMeasurement({
+      phrases: PHRASES,
+      ask: rightAsk,
+      log,
+      versions: VERSIONS,
+      day: DAY,
+      label: 'Show wording',
+      newId: ids(),
+    });
+
+    expect(log.items).toHaveLength(9);
+    expect(log.items.map((item) => item.experiment.id)).toEqual([
+      'exp-1', 'exp-1', 'exp-1', 'exp-2', 'exp-2', 'exp-2', 'exp-3', 'exp-3', 'exp-3',
+    ]);
+    expect(log.items[4]).toMatchObject({
+      experiment: {
+        id: 'exp-2',
+        name: '2026-12-02 jev-1.14.0 + deepseek-v4.1-flash-1017 (Show wording) run 2',
+        datasetId: 'ds-1',
+        metadata: { decideModel: 'jev-1.14.0', readModel: 'deepseek-v4.1-flash-1017', run: '2' },
+      },
+      itemId: phraseId(register),
+      input: { text: register.text },
+      expectedOutput: { intent: 'register-member', cardShown: true, typed: { name: 'Sara Ek', phone: '0701234567' } },
+      output: { firstCard: 'register-member' },
+      calls: [decide(170), read, decide(150)],
+      metadata: { lang: 'sv', kind: 'full', expect: 'register-member', run: '2' },
+    });
+    expect(measurement.langfuse).toEqual({
+      dataset: 'intent-phrases',
+      experiments: [
+        '2026-12-02 jev-1.14.0 + deepseek-v4.1-flash-1017 (Show wording) run 1',
+        '2026-12-02 jev-1.14.0 + deepseek-v4.1-flash-1017 (Show wording) run 2',
+        '2026-12-02 jev-1.14.0 + deepseek-v4.1-flash-1017 (Show wording) run 3',
+      ],
+    });
+    expect(measurement.results[4]?.traceId).toBe('trace-5');
+  });
+
+  it('scores each item on its trace: intent, card decision, wrong card, typed details and decision-model time', async () => {
+    const log = recordingLog();
+    await runMeasurement({ phrases: [register, pizza], runs: 1, ask: rightAsk, log, versions: VERSIONS, day: DAY, newId: ids() });
+    expect(log.scores).toEqual([
+      { traceId: 'trace-1', name: 'right_intent', value: 1 },
+      { traceId: 'trace-1', name: 'right_card_decision', value: 1 },
+      { traceId: 'trace-1', name: 'wrong_card', value: 0 },
+      { traceId: 'trace-1', name: 'typed_read_right', value: 1 },
+      { traceId: 'trace-1', name: 'typed_filled_wrong', value: 0 },
+      { traceId: 'trace-1', name: 'decide_ms', value: 170 },
+      { traceId: 'trace-2', name: 'right_card_decision', value: 1 },
+      { traceId: 'trace-2', name: 'wrong_card', value: 0 },
+      { traceId: 'trace-2', name: 'decide_ms', value: 155 },
+    ]);
+  });
+
+  it('measures on when Langfuse refuses the dataset, and says so once', async () => {
+    const log = recordingLog({ dataset: true });
+    const measurement = await runMeasurement({ phrases: PHRASES, ask: rightAsk, log, versions: VERSIONS, day: DAY });
+    expect(measurement.results).toHaveLength(9);
+    expect(log.items).toHaveLength(0);
+    expect(measurement.langfuse).toBeNull();
+    expect(measurement.warnings).toEqual(['Langfuse could not be reached.']);
+  });
+
+  it('reports a refused score once, however many scores it refuses', async () => {
+    const log = recordingLog({ score: true });
+    const measurement = await runMeasurement({ phrases: PHRASES, ask: rightAsk, log, versions: VERSIONS, day: DAY });
+    expect(measurement.warnings).toEqual(['Langfuse answered 400 to a score.']);
+    expect(measurement.results.every((result) => result.scores !== null)).toBe(true);
+  });
+});
+
+describe('the summary a pull request quotes', () => {
+  it('says whether the bar is met, per language, and lists every miss', async () => {
+    const measurement = await runMeasurement({
+      phrases: PHRASES,
+      ask: async (text) =>
+        text === pizza.text
+          ? { ok: true, answer: { firstCard: 'find-member', typed: [] }, cards: [], calls: [decide(155)] }
+          : rightAsk(text),
+      log: null,
+      versions: VERSIONS,
+      day: DAY,
+    });
+    const summary = measurementSummary(measurement, '2026-12-02-jev-1.14.0-deepseek-v4.1-flash-1017.json');
+    expect(summary).toContain('# Intent engine measurement, 2026-12-02');
+    expect(summary).toContain('decision `jev-1.14.0`, generative `deepseek-v4.1-flash-1017`');
+    expect(summary).toContain('**The bar is not met.**');
+    expect(summary).toContain('| sv | 100% | 0 | 0% | 100% | 0 | 0 | 170 / 170 | met |');
+    expect(summary).toMatch(/\| en \| 100% \| 3 \| 50% \| n\/a \| 0 \| 0 \| 155 \/ 161 \| not met: /);
+    expect(summary).toContain(
+      '- run 1, en, offtopic: `order pizza for the office` expected no card, got card for `find-member`.',
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The command
+// ---------------------------------------------------------------------------
+
+describe('npm run intent:measure', () => {
+  let out: string;
+
+  beforeAll(() => {
+    out = mkdtempSync(join(tmpdir(), 'beefcake-intent-measure-out-'));
+  });
+
+  afterAll(() => {
+    rmSync(out, { recursive: true, force: true });
+  });
+
+  const LIVE = { INTENT_ENGINE: 'live', TYPESAFE_API_KEY: 'ts-test', GRUNDEN_API_KEY: 'gr-test' };
+
+  function deps(overrides: Partial<CliDeps>): CliDeps & { readonly said: string[]; readonly reached: string[] } {
+    const said: string[] = [];
+    const reached: string[] = [];
+    return {
+      said,
+      reached,
+      env: {},
+      stdout: () => undefined,
+      stderr: (text) => void said.push(text),
+      engine: () => {
+        reached.push('engine');
+        return { ...createFakeIntentEngine(), versions: VERSIONS };
+      },
+      log: () => {
+        reached.push('log');
+        return recordingLog();
+      },
+      ask: () => {
+        reached.push('ask');
+        return { ask: rightAsk };
+      },
+      today: () => DAY,
+      pause: () => Promise.resolve(),
+      ...overrides,
+    };
+  }
+
+  it('refuses without INTENT_ENGINE=live, says why, and reaches nothing', async () => {
+    const run = deps({ env: { TYPESAFE_API_KEY: 'ts-test', GRUNDEN_API_KEY: 'gr-test' } });
+    expect(await main(['--out', out], run)).toBe(1);
+    expect(run.said.join('')).toContain('Set INTENT_ENGINE=live with your own TYPESAFE_API_KEY and GRUNDEN_API_KEY');
+    expect(run.reached).toEqual([]);
+  });
+
+  it('refuses with INTENT_ENGINE=live and a key missing', async () => {
+    const run = deps({ env: { INTENT_ENGINE: 'live', TYPESAFE_API_KEY: 'ts-test' } });
+    expect(await main(['--out', out], run)).toBe(1);
+    expect(run.reached).toEqual([]);
+  });
+
+  it('refuses without a Langfuse to log to, unless told --no-langfuse, before any model is asked', async () => {
+    const run = deps({ env: LIVE, log: () => null });
+    expect(await main(['--out', out], run)).toBe(1);
+    expect(run.said.join('')).toContain('No Langfuse to log the experiments to.');
+    expect(run.reached).toEqual([]);
+  });
+
+  it('has no Langfuse log of its own until the client from BCPLA-98 is wired in', () => {
+    expect(measureLog({ LANGFUSE_PUBLIC_KEY: 'pk', LANGFUSE_SECRET_KEY: 'sk' })).toBeNull();
+  });
+
+  it('writes the result file named by the day and the model versions, and its summary beside it', async () => {
+    const run = deps({ env: LIVE });
+    const code = await main(['--out', out, '--runs', '1'], run);
+
+    const file = join(out, '2026-12-02-jev-1.14.0-deepseek-v4.1-flash-1017.json');
+    expect(existsSync(file)).toBe(true);
+    const written = JSON.parse(readFileSync(file, 'utf8')) as { day: string; versions: unknown; runs: number; results: unknown[] };
+    expect(written).toMatchObject({ day: '2026-12-02', versions: VERSIONS, runs: 1 });
+    expect(written.results).toHaveLength(100);
+    expect(readFileSync(file.replace(/\.json$/, '.md'), 'utf8')).toContain('# Intent engine measurement, 2026-12-02');
+    // One run is not three, so the bar is not met and the exit code says so.
+    expect(code).toBe(2);
+  });
+
+  it('never overwrites a committed measurement: a second one of the day needs a label', async () => {
+    const file = join(out, '2026-12-03-jev-1.14.0-deepseek-v4.1-flash-1017.json');
+    writeFileSync(file, 'the baseline');
+    const run = deps({ env: LIVE, today: () => '2026-12-03' as PlainDate });
+    expect(await main(['--out', out], run)).toBe(1);
+    expect(run.said.join('')).toContain('never overwritten');
+    expect(run.reached).toEqual(['log', 'engine']);
+    expect(readFileSync(file, 'utf8')).toBe('the baseline');
+
+    expect(await main(['--out', out, '--runs', '1', '--label', 'Show wording'], run)).toBe(2);
+    expect(existsSync(join(out, '2026-12-03-jev-1.14.0-deepseek-v4.1-flash-1017-show-wording.json'))).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The ask the command measures: the intent box's own, here with the fake engine
+// ---------------------------------------------------------------------------
+
+describe('a phrase through the intent box’s ask', () => {
+  let dir: string;
+  let connection: Connection;
+  let ask: ReturnType<typeof measuredAsk>;
+
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'beefcake-intent-measure-'));
+    const path = join(dir, 'intent-measure.db');
+    runMigrations(path);
+    connection = openDatabase(path);
+    seedDatabase(connection, { today: PINNED_TODAY, seed: 'intent-measure-test', scale: SCALES.tiny });
+    const puls = (connection.sqlite.prepare('select id from tenants where name = ?').get('Puls Träning') as { id: string }).id;
+    ask = measuredAsk({
+      scope: tenantScope(puls, { db: connection.db }),
+      engine: createFakeIntentEngine(),
+      today: PINNED_TODAY,
+    });
+  });
+
+  afterAll(() => {
+    connection.sqlite.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('gives the first intent card and its typed details as staff would see them', async () => {
+    const result = await ask('register new member Tom Reed tom@reed.com');
+    expect(result).toMatchObject({
+      ok: true,
+      answer: {
+        firstCard: 'register-member',
+        typed: [
+          { field: 'name', value: 'Tom Reed', state: 'filled' },
+          { field: 'email', value: 'tom@reed.com', state: 'filled' },
+          { field: 'phone', value: null, state: 'skeleton' },
+        ],
+      },
+    });
+    // Which intent, the typed details read out, and the check that the text states them.
+    expect(result.calls.map((call) => call.model)).toEqual(['decide', 'read', 'decide']);
+    expect(result.calls.every((call) => !('text' in call))).toBe(true);
+  });
+
+  it('gives no card for off-topic text', async () => {
+    expect(await ask('order pizza for the office')).toMatchObject({ ok: true, answer: { firstCard: null, typed: [] } });
+  });
+
+  it('starts each ask with its own calls', async () => {
+    await ask('register new member Tom Reed tom@reed.com');
+    expect((await ask('order pizza for the office')).calls).toHaveLength(1);
+  });
+});
