@@ -11,9 +11,9 @@
  */
 
 import { revalidatePath } from 'next/cache';
-import { switchIntentBox as switchFor } from '@/app/(tenant)/app/_intent/opt-in';
+import { switchIntentBox as setIntentBoxFlagAndRecordAcceptance } from '@/app/(tenant)/app/_intent/opt-in';
 import * as usersRepo from '@/db/repositories/users';
-import { isIntentRole } from '@/domain/intents';
+import { subProcessorsWithCountries } from '@/domain/intent-opt-in';
 import { clock } from '@/lib/clock';
 import { can, getSession, tenantScopeFor } from '@/lib/session';
 import type { ActionResult } from './subscriptions';
@@ -29,7 +29,7 @@ export async function switchIntentBox(enabled: boolean, accepted: string[]): Pro
     return { ok: false, message: 'That is not a valid choice.' };
   }
 
-  const result = switchFor(tenantScopeFor(session), {
+  const result = setIntentBoxFlagAndRecordAcceptance(tenantScopeFor(session), {
     segment: session.tenant.segment,
     enabled,
     accepted,
@@ -42,9 +42,13 @@ export async function switchIntentBox(enabled: boolean, accepted: string[]): Pro
 /** The signed-in staff user has read the first-use notice. After this their asks are sent. */
 export async function acknowledgeIntentNotice(): Promise<ActionResult> {
   const session = await getSession();
-  if (session.isBeefcakeStaff || session.tenant === null || !isIntentRole(session.user.role)) {
-    return { ok: false, message: 'The intent box is for tenant staff.' };
+  if (session.isBeefcakeStaff || session.tenant === null || !can(session, 'intent_box.use')) {
+    return { ok: false, message: 'Only tenant staff can use the intent box, so nothing was sent.' };
   }
   usersRepo.acknowledgeIntentNotice(tenantScopeFor(session), clock().now.toISOString());
-  return { ok: true, message: 'Noted.' };
+  revalidatePath('/app', 'layout');
+  return {
+    ok: true,
+    message: `Notice acknowledged. What you type in the intent box now goes to ${subProcessorsWithCountries()}.`,
+  };
 }
