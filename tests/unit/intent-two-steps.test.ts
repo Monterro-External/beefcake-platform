@@ -29,6 +29,7 @@ import {
   type MemberCandidate,
   ON_TOPIC_QUESTION,
   PERSONAL_DATA_QUESTION,
+  VIEW_QUESTION,
   buildChooseQuestions,
   buildFillQuestions,
   buildQuestions,
@@ -42,6 +43,8 @@ const FREEZE = INTENTS.find((intent) => intent.id === 'freeze-subscription')!;
 const FIND = INTENTS.find((intent) => intent.id === 'find-member')!;
 const SARA: MemberCandidate = { memberId: 'mem_1', name: 'Sara Lind', siteName: 'Solna', joinedYear: 2024 };
 const CHOOSE = [INTENT_QUESTION, ON_TOPIC_QUESTION, PERSONAL_DATA_QUESTION];
+/** Step 1 of an ask also asks the view question (the view map, BCPLA-112). */
+const ASK_CHOOSE = [INTENT_QUESTION, VIEW_QUESTION, ON_TOPIC_QUESTION, PERSONAL_DATA_QUESTION];
 
 describe('the two parts of a pause’s questions', () => {
   it('chooses with the on-topic check, the personal-data question and the catalogue’s names and descriptions only', () => {
@@ -150,13 +153,13 @@ function state(card: IntentCard | undefined, id: string): [string, string | null
 describe('an ask in two steps', () => {
   it('sends no field questions on a first pause', async () => {
     const { decides } = await ask(TEXT);
-    expect(decides[0]).toEqual(CHOOSE);
+    expect(decides[0]).toEqual(ASK_CHOOSE);
   });
 
   it('sends Freeze’s field questions only, with step 1, when Freeze is shown', async () => {
     const { decides, cards } = await ask(TEXT, { shown: ['freeze-subscription'] });
     expect(decides).toHaveLength(1);
-    const fields = decides[0]!.filter((key) => !CHOOSE.includes(key));
+    const fields = decides[0]!.filter((key) => !ASK_CHOOSE.includes(key));
     expect(fields.length).toBeGreaterThan(0);
     expect(fields.every((key) => key.startsWith('freeze-subscription.'))).toBe(true);
     expect(state(cards[0], 'member')).toEqual(['filled', 'Sara Lind']);
@@ -182,14 +185,14 @@ describe('an ask in two steps', () => {
   it('asks only the new winner’s fields when another card is already shown', async () => {
     const { decides } = await ask(TEXT, { shown: ['find-member'] });
     expect(decides).toHaveLength(2);
-    expect(decides[0]!.filter((key) => !CHOOSE.includes(key)).every((key) => key.startsWith('find-member.'))).toBe(true);
+    expect(decides[0]!.filter((key) => !ASK_CHOOSE.includes(key)).every((key) => key.startsWith('find-member.'))).toBe(true);
     expect(decides[1]!.every((key) => key.startsWith('freeze-subscription.'))).toBe(true);
   });
 
   it('makes one request, and no second, when nothing wins', async () => {
     const { decides, opened, cards } = await ask('order pizza for the office');
     expect(cards).toEqual([]);
-    expect(decides).toEqual([CHOOSE]);
+    expect(decides).toEqual([ASK_CHOOSE]);
     expect(opened).toEqual([]);
   });
 

@@ -327,8 +327,8 @@ describe('scoring a no intent phrase on its signpost', () => {
   });
 
   it('reads the signpost beside the intent cards of an ask', () => {
-    expect(answerOf([], 'book-class')).toEqual({ firstCard: null, typed: [], signpost: 'book-class' });
-    expect(answerOf([])).toEqual({ firstCard: null, typed: [], signpost: null });
+    expect(answerOf([], 'book-class')).toEqual({ firstCard: null, typed: [], signpost: 'book-class', view: null });
+    expect(answerOf([])).toEqual({ firstCard: null, typed: [], signpost: null, view: null });
   });
 
   it('counts per language how many no intent asks chose the expected signpost or Something else', () => {

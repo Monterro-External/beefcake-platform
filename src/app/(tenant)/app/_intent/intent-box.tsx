@@ -29,6 +29,11 @@
  * "Wrong?" at the foot of an intent card closes the intent cards and thanks staff
  * until they type again; it is sent as a dismissal marked reported (BCPLA-116).
  *
+ * When no intent card opens, the answer may carry one view link, "Open " plus
+ * a view's name (BCPLA-112). It sits where the first intent card would, Enter
+ * follows it, and its Wrong? puts the outcome reported on the ask's trace with
+ * no usage event. Following it records nothing.
+ *
  * By screen width: from 1024 px the intent cards lie side by side. From 768 px
  * (a tablet at the desk) they stack in one column, the first open and each
  * other one a title row that opens on tap; controls are at least 44 px high and
@@ -36,12 +41,13 @@
  * is typed and nothing is asked.
  */
 
+import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { acknowledgeIntentNotice } from '@/app/actions/intent-box';
 import { Button, Card, Completion, FOCUS_RING, FocusRing, Input, Skeleton } from '@/components/ui';
 import { subProcessorsWithCountries } from '@/domain/intent-opt-in';
 import { type FieldSetBy, TYPING_PAUSE_MS, fieldsCorrectedByHand } from '@/domain/intent-usage';
-import type { AskAnswer, IntentCard } from '@/domain/intents';
+import type { AskAnswer, IntentCard, ViewLink } from '@/domain/intents';
 import { cn } from '@/lib/cn';
 import { createAnswerMemory } from './answer-memory';
 import { readAnswers } from './answer-stream';
@@ -51,6 +57,7 @@ import type { ConfirmResult } from './confirm';
 import { IntentCardView } from './intent-card';
 import { isAcceptKey, isActKey, isFocusShortcut } from './keys';
 import { createUsageTracker } from './usage-tracker';
+import { ViewLinkView } from './view-link';
 import { ReportedThanks } from './wrong';
 
 /** The pause in typing after which the intent engine is asked. */
@@ -97,6 +104,11 @@ export function IntentBox({
   const [traceId, setTraceId] = useState<string | undefined>(undefined);
   /** The trace id of each remembered answer, by its cards: the memory keeps cards only. */
   const [traceOf] = useState(() => new WeakMap<readonly IntentCard[], string>());
+  /** The view link the answer offers when no intent card opens (BCPLA-112), or null. */
+  const [view, setView] = useState<ViewLink | null>(null);
+  /** The view link of each remembered answer, by its cards, as `traceOf`. */
+  const [viewOf] = useState(() => new WeakMap<readonly IntentCard[], ViewLink>());
+  const router = useRouter();
   /** Typed or edited, and the answer for it is not in yet. */
   const [busy, setBusy] = useState(false);
   const [hidden, setHidden] = useState(false);
@@ -167,6 +179,7 @@ export function IntentBox({
       abort.abort();
       shownIds.current = [];
       setCards([]);
+      setView(null);
       setBusy(false);
       setGaveUp(true);
     }, ASK_PAUSE_MS + ASK_GIVE_UP_MS);
@@ -202,7 +215,9 @@ export function IntentBox({
             last = answer;
             shownIds.current = answer.cards.map((card) => card.intentId);
             if (answer.traceId !== undefined) traceOf.set(answer.cards, answer.traceId);
+            if (answer.view !== undefined) viewOf.set(answer.cards, answer.view);
             setCards(answer.cards);
+            setView(answer.view ?? null);
             setTraceId(answer.traceId);
           }
           if (abort.signal.aborted) return;
@@ -226,13 +241,22 @@ export function IntentBox({
       clearTimeout(giveUp);
       abort.abort();
     };
-  }, [text, edits, round, reask, memory, acknowledged, traceOf]);
+  }, [text, edits, round, reask, memory, acknowledged, traceOf, viewOf]);
 
-  useEffect(() => {
-    if (busy || !actWhenAnswered.current) return;
-    actWhenAnswered.current = false;
+  /** Enter: the first intent card's first control, or, with no intent card, follow the view link. */
+  function act(): void {
+    if (cards.length === 0 && Object.keys(settled).length === 0 && view !== null) {
+      followView(view);
+      return;
+    }
     focusFirstCard();
-  }, [busy, cards]);
+  }
+
+  /** Open the view; the box empties, so nothing lies over the page staff asked for. Nothing is recorded. */
+  function followView(link: ViewLink): void {
+    router.push(link.href);
+    onType('');
+  }
 
   function focusFirstCard(): void {
     cardsRegion.current?.querySelector('[role="group"]')?.querySelector<HTMLElement>(FIRST_CONTROL)?.focus();
@@ -247,6 +271,7 @@ export function IntentBox({
     }
     shownIds.current = remembered.map((card) => card.intentId);
     setCards(remembered);
+    setView(viewOf.get(remembered) ?? null);
     setTraceId(traceOf.get(remembered));
     setBusy(false);
   }
@@ -269,6 +294,7 @@ export function IntentBox({
       memory.forget();
       shownIds.current = [];
       setCards([]);
+      setView(null);
       setEdits({});
       setSetBy({});
       setOpened([]);
@@ -295,7 +321,7 @@ export function IntentBox({
       event.preventDefault();
       // Enter never acts on the answer to older text: it waits for the one for this text.
       if (busy) actWhenAnswered.current = true;
-      else focusFirstCard();
+      else act();
     }
   }
 
@@ -326,6 +352,21 @@ export function IntentBox({
     actWhenAnswered.current = false;
     input.current?.focus();
   }
+
+  /** Wrong? on the view link: it closes, staff are thanked, and only the ask's trace is told. */
+  function onReportView(link: ViewLink): void {
+    usage.reportedView(link.viewId, traceId);
+    setReported(true);
+    actWhenAnswered.current = false;
+    input.current?.focus();
+  }
+
+  // Enter was pressed before the answer was in: act on it now that it is.
+  useEffect(() => {
+    if (busy || !actWhenAnswered.current) return;
+    actWhenAnswered.current = false;
+    act();
+  });
 
   function onAcknowledge(): void {
     startAcknowledging(async () => {
@@ -399,7 +440,7 @@ export function IntentBox({
         </div>
       )}
 
-      {acknowledged && (shown.length > 0 || busy || gaveUp || reported) && (
+      {acknowledged && (shown.length > 0 || view !== null || busy || gaveUp || reported) && (
         <div className="absolute inset-x-0 top-full z-10">
           <div className={cn('mx-auto max-w-shell px-6 pt-2', TOUCH_TARGETS)}>
             {reported ? (
@@ -410,6 +451,8 @@ export function IntentBox({
                   <p role="status">{GAVE_UP_TEXT}</p>
                 </Card>
               </div>
+            ) : shown.length === 0 && view !== null ? (
+              <ViewLinkView link={view} onLeave={() => onType('')} onReport={() => onReportView(view)} />
             ) : shown.length === 0 ? (
               <div className="lg:w-1/2">
                 <Card title={waitingArea} floating>
