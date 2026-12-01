@@ -34,6 +34,9 @@ const LANGFUSE_URL = `http://localhost:${LANGFUSE_PORT}`;
 const LANGFUSE_TAG = '3.227.1';
 const LANGFUSE_PUBLIC_KEY = 'pk-lf-beefcake-local';
 const LANGFUSE_SECRET_KEY = 'sk-lf-beefcake-local';
+// One source for the database login: Postgres is created with it and Langfuse connects with it.
+const LANGFUSE_POSTGRES_USER = 'postgres';
+const LANGFUSE_POSTGRES_PASSWORD = 'postgres';
 const volume = (store: string): { name: string } => ({ name: `beefcake-langfuse-${store}` });
 
 // The PostgreSQL integration, not a plain container: its health check
@@ -43,8 +46,8 @@ const volume = (store: string): { name: string } => ({ name: `beefcake-langfuse-
 const langfusePostgres = await grouped(
     builder
         .addPostgres('langfuse-postgres', {
-            userName: builder.addParameter('langfuse-postgres-user', { value: 'postgres' }),
-            password: builder.addParameter('langfuse-postgres-password', { value: 'postgres', secret: true }),
+            userName: builder.addParameter('langfuse-postgres-user', { value: LANGFUSE_POSTGRES_USER }),
+            password: builder.addParameter('langfuse-postgres-password', { value: LANGFUSE_POSTGRES_PASSWORD, secret: true }),
         })
         .withImageTag('17.7')
         .withEnvironment('POSTGRES_DB', 'postgres')
@@ -103,7 +106,7 @@ const withLangfuseStores = (container: ContainerResourcePromise): ContainerResou
     });
     const env: Record<string, string> = {
         NEXTAUTH_URL: LANGFUSE_URL,
-        DATABASE_URL: 'postgresql://postgres:postgres@langfuse-postgres:5432/postgres',
+        DATABASE_URL: `postgresql://${LANGFUSE_POSTGRES_USER}:${LANGFUSE_POSTGRES_PASSWORD}@langfuse-postgres:5432/postgres`,
         SALT: 'beefcake-local-salt',
         ENCRYPTION_KEY: 'beefcafe'.repeat(8), // 64 hex characters
         TELEMETRY_ENABLED: 'false',
