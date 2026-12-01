@@ -10,12 +10,13 @@
  *
  * Three endpoints: `POST /api/public/ingestion` (one batch: the trace and a
  * generation per model call), `GET /api/public/traces` (by name and
- * `toTimestamp`, paged) and `DELETE /api/public/traces` (`{ traceIds }`).
+ * `toTimestamp`, or by `userId` for a tenant's traces, paged) and
+ * `DELETE /api/public/traces` (`{ traceIds }`).
  * Langfuse deletes asynchronously, so a deleted trace may be listed once more.
  */
 
 import type { IntentTrace } from '@/domain/intent-log';
-import type { StoredTrace, TraceListOutcome, TraceLog, TraceLogOutcome } from '../types';
+import type { StoredTrace, TraceEraseOutcome, TraceListOutcome, TraceLog, TraceLogOutcome } from '../types';
 import type { LangfuseKeys } from './select';
 
 /** Past this a call to Langfuse is given up. Logging runs after the response and is never waited for longer. */
@@ -121,6 +122,48 @@ export function ingestionBatch(trace: IntentTrace): Record<string, unknown>[] {
 export function createLiveTraceLog(options: LiveTraceLogOptions): TraceLog {
   const request = createLangfuseRequest(options);
 
+  /** Every trace a listing finds, page by page, at most `MAX_TRACE_PAGES`. */
+  async function listTraces(filter: Record<string, string>): Promise<TraceListOutcome> {
+    const traces: StoredTrace[] = [];
+    for (let page = 1; page <= MAX_TRACE_PAGES; page += 1) {
+      const search = new URLSearchParams({
+        ...filter,
+        orderBy: 'timestamp.asc',
+        limit: String(TRACE_PAGE_SIZE),
+        page: String(page),
+      });
+      const answer = await request('GET', `/api/public/traces?${search.toString()}`);
+      if (!answer.ok) return { ok: false, message: answer.message };
+      if (!isRecord(answer.body) || !Array.isArray(answer.body.data)) {
+        return { ok: false, message: 'Langfuse listed traces in a shape nobody can read.' };
+      }
+      const rows: unknown[] = answer.body.data;
+      for (const row of rows) {
+        if (!isRecord(row) || typeof row.id !== 'string' || typeof row.timestamp !== 'string') continue;
+        traces.push({
+          id: row.id,
+          name: typeof row.name === 'string' ? row.name : '',
+          at: row.timestamp,
+          ...(typeof row.userId === 'string' ? { userId: row.userId } : {}),
+        });
+      }
+      const meta = answer.body.meta;
+      const totalPages = isRecord(meta) && typeof meta.totalPages === 'number' ? meta.totalPages : page;
+      if (rows.length === 0 || page >= totalPages) break;
+    }
+    return { ok: true, traces };
+  }
+
+  async function deleteTraces(ids: readonly string[]): Promise<TraceLogOutcome> {
+    for (let from = 0; from < ids.length; from += TRACE_PAGE_SIZE) {
+      const answer = await request('DELETE', '/api/public/traces', {
+        traceIds: ids.slice(from, from + TRACE_PAGE_SIZE),
+      });
+      if (!answer.ok) return { ok: false, message: answer.message };
+    }
+    return { ok: true };
+  }
+
   return {
     name: 'langfuse',
 
@@ -132,41 +175,18 @@ export function createLiveTraceLog(options: LiveTraceLogOptions): TraceLog {
       return refused === 0 ? { ok: true } : { ok: false, message: `Langfuse refused ${refused} event(s) of the trace.` };
     },
 
-    async tracesBefore(query): Promise<TraceListOutcome> {
-      const traces: StoredTrace[] = [];
-      for (let page = 1; page <= MAX_TRACE_PAGES; page += 1) {
-        const search = new URLSearchParams({
-          name: query.name,
-          toTimestamp: query.before.toISOString(),
-          orderBy: 'timestamp.asc',
-          limit: String(TRACE_PAGE_SIZE),
-          page: String(page),
-        });
-        const answer = await request('GET', `/api/public/traces?${search.toString()}`);
-        if (!answer.ok) return { ok: false, message: answer.message };
-        if (!isRecord(answer.body) || !Array.isArray(answer.body.data)) {
-          return { ok: false, message: 'Langfuse listed traces in a shape nobody can read.' };
-        }
-        const rows: unknown[] = answer.body.data;
-        for (const row of rows) {
-          if (!isRecord(row) || typeof row.id !== 'string' || typeof row.timestamp !== 'string') continue;
-          traces.push({ id: row.id, name: typeof row.name === 'string' ? row.name : '', at: row.timestamp });
-        }
-        const meta = answer.body.meta;
-        const totalPages = isRecord(meta) && typeof meta.totalPages === 'number' ? meta.totalPages : page;
-        if (rows.length === 0 || page >= totalPages) break;
-      }
-      return { ok: true, traces };
-    },
+    tracesBefore: (query) => listTraces({ name: query.name, toTimestamp: query.before.toISOString() }),
 
-    async deleteTraces(ids): Promise<TraceLogOutcome> {
-      for (let from = 0; from < ids.length; from += TRACE_PAGE_SIZE) {
-        const answer = await request('DELETE', '/api/public/traces', {
-          traceIds: ids.slice(from, from + TRACE_PAGE_SIZE),
-        });
-        if (!answer.ok) return { ok: false, message: answer.message };
-      }
-      return { ok: true };
+    deleteTraces,
+
+    // Langfuse has no delete by user: list the tenant's traces, then delete them by id. A tenant with
+    // more than a listing's worth is erased by running it again; Langfuse deletes asynchronously.
+    async deleteTenantTraces(tenantId): Promise<TraceEraseOutcome> {
+      const listed = await listTraces({ userId: tenantId });
+      if (!listed.ok) return listed;
+      const ids = listed.traces.filter((trace) => trace.userId === undefined || trace.userId === tenantId).map((t) => t.id);
+      const deleted = await deleteTraces(ids);
+      return deleted.ok ? { ok: true, deleted: ids.length } : deleted;
     },
   };
 }

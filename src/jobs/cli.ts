@@ -5,6 +5,7 @@
  *   npm run jobs:access-sync -- --tenant ten_000000b
  *   npm run jobs:waitlist-promote -- --dry-run
  *   npm run jobs:intent-log-retention
+ *   npm run jobs:intent-log-erase-tenant -- --tenant ten_000000b
  *
  * `--now` exists so a job can be run against the seeded database as if it were
  * any date, which is how you reproduce something that only happens on the 25th.
@@ -13,6 +14,7 @@
 import { closeConnection, connection } from '@/db/client';
 import { assertPlainDate, fromIso } from '@/domain/dates';
 import { accessSyncJob } from './access-sync';
+import { intentLogEraseTenantJob } from './intent-log-erase-tenant';
 import { intentLogRetentionJob } from './intent-log-retention';
 import { paymentRunJob } from './payment-run';
 import { waitlistPromoteJob } from './waitlist-promote';
@@ -23,6 +25,7 @@ const JOBS: Record<string, Job<never>> = {
   'access-sync': accessSyncJob as Job<never>,
   'waitlist-promote': waitlistPromoteJob as Job<never>,
   'intent-log-retention': intentLogRetentionJob as Job<never>,
+  'intent-log-erase-tenant': intentLogEraseTenantJob as Job<never>,
 };
 
 const HELP = `

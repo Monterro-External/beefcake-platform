@@ -123,6 +123,7 @@ npm run jobs:payment-run        # charge every member of every tenant for the pe
 npm run jobs:access-sync        # push allow-lists to the door controllers
 npm run jobs:waitlist-promote   # move waitlisted members into freed class spots
 npm run jobs:intent-log-retention   # nightly: delete the intent box's Langfuse traces older than 30 days
+npm run jobs:intent-log-erase-tenant -- --tenant <id>   # by hand: delete every Langfuse trace of a leaving tenant
 ```
 
 ## Tests

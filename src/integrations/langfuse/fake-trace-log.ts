@@ -8,7 +8,7 @@
  */
 
 import type { IntentTrace } from '@/domain/intent-log';
-import type { StoredTrace, TraceListOutcome, TraceLog, TraceLogOutcome } from '../types';
+import type { StoredTrace, TraceEraseOutcome, TraceListOutcome, TraceLog, TraceLogOutcome } from '../types';
 
 export interface FakeTraceLogOptions {
   /** Traces already there, as a retention test needs them. */
@@ -56,7 +56,7 @@ export function createFakeTraceLog(options: FakeTraceLogOptions = {}): FakeTrace
       const down = scripted();
       if (down !== null) return down;
       sent.push(trace);
-      stored.push({ id: trace.id, name: trace.name, at: trace.at });
+      stored.push({ id: trace.id, name: trace.name, at: trace.at, userId: trace.userId });
       return { ok: true };
     },
     async tracesBefore(query): Promise<TraceListOutcome> {
@@ -71,6 +71,14 @@ export function createFakeTraceLog(options: FakeTraceLogOptions = {}): FakeTrace
       deletes.push([...ids]);
       stored = stored.filter((trace) => !ids.includes(trace.id));
       return { ok: true };
+    },
+    async deleteTenantTraces(tenantId): Promise<TraceEraseOutcome> {
+      const down = scripted();
+      if (down !== null) return down;
+      const ids = stored.filter((trace) => trace.userId === tenantId).map((trace) => trace.id);
+      if (ids.length > 0) deletes.push(ids);
+      stored = stored.filter((trace) => trace.userId !== tenantId);
+      return { ok: true, deleted: ids.length };
     },
   };
 }

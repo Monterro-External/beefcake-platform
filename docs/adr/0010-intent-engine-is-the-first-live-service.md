@@ -70,6 +70,8 @@ fast typist would wait behind answers to text that is already gone.
   ones nightly through the Langfuse API. It is the one job that awaits an
   outside service: the runner has `runAsyncJob()` for a fleet-wide `onceAsync`
   job, and the jobs that only touch the database stay synchronous (ADR-0006).
+  `npm run jobs:intent-log-erase-tenant -- --tenant <id>`, run by hand, deletes
+  every trace of a leaving tenant (`TraceLog.deleteTenantTraces()`).
 
 ## Consequences
 

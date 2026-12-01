@@ -33,6 +33,8 @@ export interface JobContext {
   readonly integrations: Integrations;
   readonly log: (message: string) => void;
   readonly dryRun: boolean;
+  /** The tenant `--tenant` named, or null. A per-tenant job gets it as `tenant`; a fleet-wide one may need it. */
+  readonly tenantId: string | null;
 }
 
 export interface TenantJobContext extends JobContext {
@@ -122,6 +124,7 @@ function startRun<S extends JobSummary>(job: Job<S>, options: RunOptions): Start
     integrations: options.integrations ?? createIntegrations({ salt: 'beefcake' }),
     log,
     dryRun: options.dryRun ?? false,
+    tenantId: options.tenantId ?? null,
   };
 
   // Resolve the tenant filter before recording anything: a typo in --tenant

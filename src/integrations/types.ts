@@ -231,9 +231,15 @@ export interface StoredTrace {
   readonly name: string;
   /** The instant the trace is dated, as an ISO string. */
   readonly at: string;
+  /** Whose it is: for an ask, the tenant id. */
+  readonly userId?: string | null;
 }
 
 export type TraceLogOutcome = { readonly ok: true } | { readonly ok: false; readonly message: string };
+
+export type TraceEraseOutcome =
+  | { readonly ok: true; readonly deleted: number }
+  | { readonly ok: false; readonly message: string };
 
 export type TraceListOutcome =
   | { readonly ok: true; readonly traces: readonly StoredTrace[] }
@@ -252,4 +258,6 @@ export interface TraceLog {
   tracesBefore(query: { readonly name: string; readonly before: Date }): Promise<TraceListOutcome>;
   /** Delete by id. Deleting a trace that is already gone is not a failure. */
   deleteTraces(ids: readonly string[]): Promise<TraceLogOutcome>;
+  /** Delete every trace filed under one tenant id (`userId`), for a tenant that leaves. */
+  deleteTenantTraces(tenantId: string): Promise<TraceEraseOutcome>;
 }

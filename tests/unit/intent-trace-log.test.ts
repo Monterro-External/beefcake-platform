@@ -186,7 +186,7 @@ describe('sending a trace to Langfuse', () => {
 describe('listing traces before an instant', () => {
   const BEFORE = new Date('2026-03-01T02:00:00.000Z');
 
-  it('asks for the name and the instant, and reads id, name and timestamp', async () => {
+  it('asks for the name and the instant, and reads id, name, timestamp and tenant', async () => {
     const { sent, send } = recordingFetch(() =>
       json({
         data: [{ id: 't1', name: 'intent.ask', timestamp: '2026-01-15T10:00:00.000Z', userId: 'ten_000000b' }],
@@ -195,7 +195,7 @@ describe('listing traces before an instant', () => {
     );
     const outcome = await createLiveTraceLog({ ...KEYS, fetch: send }).tracesBefore({ name: 'intent.ask', before: BEFORE });
 
-    expect(outcome).toEqual({ ok: true, traces: [{ id: 't1', name: 'intent.ask', at: '2026-01-15T10:00:00.000Z' }] });
+    expect(outcome).toEqual({ ok: true, traces: [{ id: 't1', name: 'intent.ask', at: '2026-01-15T10:00:00.000Z', userId: 'ten_000000b' }] });
     const url = new URL(sent[0]?.url ?? '');
     expect(sent[0]?.init.method).toBe('GET');
     expect(url.pathname).toBe('/api/public/traces');
