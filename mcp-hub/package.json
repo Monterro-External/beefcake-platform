@@ -10,6 +10,7 @@
   "scripts": {
     "hub": "tsx src/hub.mts",
     "mock:sats": "tsx src/mock-sats.mts",
+    "system:beefcake": "cd .. && tsx mcp-hub/src/beefcake.mts",
     "check": "tsx src/check.mts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },

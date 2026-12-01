@@ -3,8 +3,8 @@
 // the Beefcake member id into the system's own id on the way down, serves one
 // view of its own that combines them, and shows what is connected on a page.
 //
-// Not here yet: sign-in (it answers on loopback only), masking of personal
-// data, and Beefcake itself as a system underneath.
+// Not here yet: sign-in (it answers on loopback only) and masking of personal
+// data beyond what each system chooses to return.
 
 import { readFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -28,8 +28,11 @@ interface UpstreamConfig {
     /** What staff call the system. */
     title: string;
     url: string;
-    /** The tool parameter that holds the system's own id for a member. */
-    identity?: { param: string };
+    /**
+     * The tool parameter that holds the system's id for a member. `native` is
+     * Beefcake itself: the id is the Beefcake member id, so nothing is looked up.
+     */
+    identity?: { param: string; native?: boolean };
 }
 
 type IdMap = Record<string, Record<string, string>>;
@@ -142,7 +145,8 @@ async function callUpstream(upstream: Upstream, tool: Tool, args: Record<string,
     const param = upstream.config.identity?.param;
     if (param !== undefined && takesIdentity(upstream, tool)) {
         const { memberId, ...rest } = args;
-        const own = typeof memberId === 'string' ? idMap[memberId]?.[upstream.config.name] : undefined;
+        const linkedId = (id: string): string | undefined => (upstream.config.identity?.native === true ? id : idMap[id]?.[upstream.config.name]);
+        const own = typeof memberId === 'string' ? linkedId(memberId) : undefined;
         if (own === undefined) {
             const text = `No ${title} customer is linked to member ${String(memberId)}, so there is nothing in ${title} for them.`;
             return done('not linked', { content: [{ type: 'text', text }] });
@@ -287,7 +291,7 @@ function build(): McpServer {
         {
             title: 'Member overview',
             description:
-                'Everything the systems under Beefcake hold about one member, shown as one view with each part marked with the system it comes from. Use when staff ask what a member has with us.',
+                'Everything Beefcake and its add-ons hold about one member, shown as one view with each part marked with the system it comes from. Use when staff ask what a member has with us.',
             inputSchema: z.object({ memberId: z.string().describe(MEMBER_ID.description) }),
             annotations: { readOnlyHint: true },
             _meta: { ui: { resourceUri: VIEW_URI } },

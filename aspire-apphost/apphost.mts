@@ -194,11 +194,23 @@ if (process.env.INTENT_ENGINE === 'live') {
 }
 
 // The MCP hub spike (BCPRO-160), only with `MCP_HUB=on npm run aspire:start`:
-// one MCP endpoint in front of Beefcake's add-ons, and Sats as a mock add-on
-// behind it. Both run from the one image in ../mcp-hub; the mock overrides the
-// argument. The hub's page is http://localhost:3400/ and its endpoint /mcp;
-// it calls the mock by resource name, which the mock has to be told to answer to.
+// one MCP endpoint in front of Beefcake and its add-ons, with Sats as a mock
+// add-on. The hub and the mock run from the one image in ../mcp-hub; the mock
+// overrides the argument. The hub's page is http://localhost:3400/ and its
+// endpoint /mcp; it calls the mock by resource name, which the mock has to be
+// told to answer to.
 if (process.env.MCP_HUB === 'on') {
+    // Beefcake as a system under the hub. It reads the site's database through
+    // the repositories, so it runs on the host from the repo root, not in the
+    // image, and answers the hub's calls from inside Docker. Until there is
+    // sign-in it is bound to one tenant: Puls Träning in the seed, or
+    // BEEFCAKE_TENANT. Needs `npm ci` in ../mcp-hub once.
+    await builder
+        .addExecutable('beefcake-mcp', 'npm', '../mcp-hub', ['run', 'system:beefcake'])
+        .withEnvironment('BEEFCAKE_TENANT', process.env.BEEFCAKE_TENANT ?? 'ten_0000007')
+        .withEnvironment('MCP_ALLOWED_HOSTS', 'host.docker.internal')
+        .withEnvironment('PORT', '3402');
+
     const mockSats = await grouped(
         builder
             .addDockerfile('mock-sats', '../mcp-hub')
@@ -212,6 +224,7 @@ if (process.env.MCP_HUB === 'on') {
         builder
             .addDockerfile('mcp-hub', '../mcp-hub')
             .withEnvironment('HUB_UPSTREAM_SATS_URL', 'http://mock-sats:3401/mcp')
+            .withEnvironment('HUB_UPSTREAM_BEEFCAKE_URL', 'http://host.docker.internal:3402/mcp')
             .withHttpEndpoint({ port: 3400, targetPort: 3400, isProxied: false })
             .withHttpHealthCheck({ path: '/healthz' })
             .waitFor(mockSats),

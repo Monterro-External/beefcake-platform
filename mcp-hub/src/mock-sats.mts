@@ -31,7 +31,7 @@ interface SatsData {
     customers: Record<string, { cards: PtCard[]; bookings: PtBooking[] }>;
 }
 
-const root = fileURLToPath(new URL('../addons/sats/', import.meta.url));
+const root = fileURLToPath(new URL('../systems/sats/', import.meta.url));
 const data = JSON.parse(await readFile(`${root}data.json`, 'utf8')) as SatsData;
 
 // `prefix` puts every skill under skill://sats/…, so a hub in front can tell

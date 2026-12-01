@@ -1,0 +1,38 @@
+---
+name: members
+description: Find a member in Beefcake and read their subscription. Use first whenever staff name a member, and when they ask what plan a member is on, whether the subscription is frozen or ending, or until when the member is bound.
+---
+
+# Members and subscriptions in Beefcake
+
+Beefcake is where the member lives. Every other system under the hub is asked
+about a member by the Beefcake member id (`mem_…`), so start here.
+
+## Find the member
+
+1. Call `beefcake_find_member` with what staff typed: a name, part of a name,
+   an email address, a phone number or a card id.
+2. One match: use its `memberId`. Several: show the names with home site and
+   year joined, and ask which one. Never pick for them.
+3. Many matches come back as a count with no names. Ask for more of the name.
+4. Former members are not found. Say so if staff expect one.
+
+## Read the subscription
+
+`beefcake_show_subscription` gives the plan, the price, the status and the
+dates that matter. The status is one of:
+
+- **pending**: not started yet.
+- **active**: running and billed.
+- **frozen**: paused today by a freeze; not billed while it lasts.
+- **cancelling**: cancelled, still running until the notice ends.
+- **ended**: over.
+
+**Binding until** is the last day of the binding period; before it the member
+cannot leave without paying it out. **Notice ends** is the last day of a
+cancelled subscription.
+
+## The whole picture
+
+`member_overview` shows what every system holds about the member in one view.
+Use it when staff ask what a member has with us, or before a cancellation.

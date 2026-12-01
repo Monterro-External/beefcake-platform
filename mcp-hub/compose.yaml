@@ -1,6 +1,10 @@
 # The hub and the mock add-on in containers, without the AppHost:
 #   docker compose -p beefcake-mcp-hub up --build
 # The hub's page is then at http://localhost:3400/ and its endpoint at /mcp.
+#
+# Beefcake is not in a container: it reads the site's database, so it runs on
+# the host next to it, told to answer the hub's calls from inside Docker:
+#   BEEFCAKE_TENANT=ten_0000007 MCP_ALLOWED_HOSTS=host.docker.internal npm run system:beefcake
 services:
   mock-sats:
     build: .
@@ -13,6 +17,10 @@ services:
     build: .
     environment:
       HUB_UPSTREAM_SATS_URL: http://mock-sats:3401/mcp
+      HUB_UPSTREAM_BEEFCAKE_URL: http://host.docker.internal:3402/mcp
+    extra_hosts:
+      # Docker Desktop has this name already; plain Linux Docker needs it added.
+      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:${HUB_PORT:-3400}:3400"
     depends_on:
