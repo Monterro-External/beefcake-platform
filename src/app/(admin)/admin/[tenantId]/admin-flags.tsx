@@ -16,7 +16,7 @@ export function AdminFlagToggles({
   flags,
 }: {
   tenantId: string;
-  flags: { key: string; label: string; enabled: boolean; overridden: boolean }[];
+  flags: { key: string; label: string; enabled: boolean; overridden: boolean; ownerOnly?: boolean }[];
 }) {
   const [pending, startTransition] = useTransition();
   const [result, setResult] = useState<ActionResult | null>(null);
@@ -37,16 +37,20 @@ export function AdminFlagToggles({
           </div>
           <div className="flex items-center gap-2">
             <Badge tone={flag.enabled ? 'good' : 'neutral'}>{flag.enabled ? 'On' : 'Off'}</Badge>
-            <Button
-              disabled={pending}
-              onClick={() => {
-                startTransition(async () => {
-                  setResult(await setTenantFlag(tenantId, flag.key, !flag.enabled));
-                });
-              }}
-            >
-              Turn {flag.enabled ? 'off' : 'on'}
-            </Button>
+            {flag.ownerOnly === true ? (
+              <span className="text-ink-muted">The owner turns this on in their Settings</span>
+            ) : (
+              <Button
+                disabled={pending}
+                onClick={() => {
+                  startTransition(async () => {
+                    setResult(await setTenantFlag(tenantId, flag.key, !flag.enabled));
+                  });
+                }}
+              >
+                Turn {flag.enabled ? 'off' : 'on'}
+              </Button>
+            )}
           </div>
         </div>
       ))}

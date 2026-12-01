@@ -5,8 +5,10 @@
  * keeps only the newest answer and aborts the request it replaces, which server
  * actions cannot do. The request's abort signal is passed on to the vendor.
  *
- * Whose members are looked up comes from the session alone. Nothing is saved
- * here: confirming an intent card is the page's own server action.
+ * Whose members are looked up comes from the session alone, and so does whether
+ * the staff user has acknowledged the first-use notice: until then nothing is
+ * looked up or sent, whatever the client does. Nothing is saved here:
+ * confirming an intent card is the page's own server action.
  */
 
 import { cookies } from 'next/headers';
@@ -17,7 +19,7 @@ import { createIntegrations } from '@/integrations';
 import { timezoneForCountry } from '@/jobs/runner';
 import { clock } from '@/lib/clock';
 import { getSession, tenantScopeFor } from '@/lib/session';
-import { askIntents } from '../../_intent/ask';
+import { askAfterNotice } from '../../_intent/opt-in';
 import { FAKE_SCRIPT_COOKIE, fakeScriptFrom } from '../../_intent/fake-script';
 
 export const dynamic = 'force-dynamic';
@@ -47,7 +49,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   const jar = await cookies();
-  const outcome = await askIntents(
+  const outcome = await askAfterNotice(
     tenantScopeFor(session),
     {
       text: body.data.text,
@@ -61,6 +63,13 @@ export async function POST(request: Request): Promise<NextResponse> {
     createIntegrations({ salt: 'beefcake', intentScript: fakeScriptFrom(jar.get(FAKE_SCRIPT_COOKIE)?.value) }),
   );
 
+  // Before the first-use notice is acknowledged nothing is sent to a vendor; the box shows the notice.
+  if ('notice' in outcome) {
+    return NextResponse.json(
+      { error: 'Acknowledge the first-use notice first', notice: outcome.notice },
+      { status: 409, headers: NO_STORE },
+    );
+  }
   // Replaced by a newer ask: the client is no longer listening.
   if ('aborted' in outcome) return new NextResponse(null, { status: 499, headers: NO_STORE });
   return NextResponse.json(outcome, { headers: NO_STORE });

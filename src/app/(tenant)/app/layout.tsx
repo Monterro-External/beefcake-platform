@@ -11,6 +11,7 @@ import Link from 'next/link';
 import { Callout } from '@/components/ui';
 import { Shell, type NavItem } from '@/components/layout/shell';
 import * as tenantsRepo from '@/db/repositories/tenants';
+import { hasAcknowledgedIntentNotice } from '@/domain/intent-opt-in';
 import { intentsFor } from '@/domain/intents';
 import { type Permission, type Session, activeTenant, can, getSession, tenantScopeFor } from '@/lib/session';
 import { IntentBox } from './_intent/intent-box';
@@ -49,9 +50,16 @@ export default async function TenantLayout({ children }: { children: ReactNode }
   }
 
   return (
-    <Shell session={session} nav={nav} surface="tenant" belowHeader={
+    <Shell
+      session={session}
+      nav={nav}
+      surface="tenant"
+      belowHeader={
         showsIntentBox(session) ? (
-          <IntentBox intentNames={intentsFor(session.user.role).map((intent) => intent.name)} />
+          <IntentBox
+            intentNames={intentsFor(session.user.role).map((intent) => intent.name)}
+            noticeAcknowledged={hasAcknowledgedIntentNotice(session.user.intentNoticeAcknowledgedAt)}
+          />
         ) : null
       }
     >

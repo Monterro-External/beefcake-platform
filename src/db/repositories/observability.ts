@@ -46,6 +46,7 @@ export type EventAction =
   | 'report.viewed'
   | 'report.exported'
   | 'settings.changed'
+  | 'intent_box.accepted'
   | 'member_app.session'
   | 'receipt.viewed'
   | 'impersonation.started'
