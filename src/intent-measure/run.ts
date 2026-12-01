@@ -162,8 +162,13 @@ export interface MeasuredResult {
   readonly typed: Answer['typed'];
   /** Null when the intent engine gave no answer. */
   readonly scores: Scores | null;
-  /** The decision model's time for the ask's first call: which intent, and every field. */
+  /** The decision model's time for the ask's first call: step 1, choosing the intent (ADR-0011). */
   readonly decideMs: number | null;
+  /**
+   * The whole ask, as staff wait for it: both steps, and the typed details when
+   * read. Absent in results written before asking took two steps.
+   */
+  readonly askMs?: number;
   readonly calls: readonly MeasuredCall[];
   readonly traceId: string | null;
 }
@@ -292,6 +297,7 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
         typed: asked.ok ? asked.answer.typed : [],
         scores,
         decideMs,
+        askMs: elapsedMs,
         calls: asked.calls,
         traceId,
       });
@@ -408,16 +414,17 @@ export function measurementSummary(measurement: Measurement, resultFile: string)
     '',
     'Each rate with its 95% margin of error (Wilson interval). A language whose interval reaches past the bar is not proven: it needs more phrases, but it is not failed.',
     '',
-    '| Language | Right intent first (full phrases) | Cards for text that should open none | Wrong cards | Typed details read right | Filled that the text lacks | Unanswered | Decision model p50 / p95 ms | Bar |',
-    '|---|---|---|---|---|---|---|---|---|',
+    '| Language | Right intent first (full phrases) | Cards for text that should open none | Wrong cards | Typed details read right | Filled that the text lacks | Unanswered | Decision model p50 / p95 ms | Ask p50 / p95 ms | Bar |',
+    '|---|---|---|---|---|---|---|---|---|---|',
   ];
   for (const language of measurement.bar) {
-    const times = results
-      .filter((result) => result.lang === language.lang)
+    const ofLanguage = results.filter((result) => result.lang === language.lang);
+    const times = ofLanguage
       .flatMap((result) => (result.decideMs === null ? [] : [result.decideMs]))
       .sort((a, b) => a - b);
+    const askTimes = ofLanguage.flatMap((result) => (result.askMs === undefined ? [] : [result.askMs])).sort((a, b) => a - b);
     lines.push(
-      `| ${language.lang} | ${rate(language.rightIntent, language.intervals.rightIntent)} | ${language.offTopicCards} | ${rate(language.wrongCards, language.intervals.wrongCards)} | ${rate(language.typedReadRight, language.intervals.typedReadRight)} | ${language.typedFilledWrong} | ${language.failed} | ${percentile(times, 0.5) ?? 'n/a'} / ${percentile(times, 0.95) ?? 'n/a'} | ${language.meets ? `met${language.proven ? '' : ', not proven'}` : `not met: ${language.misses.join('; ')}`} |`,
+      `| ${language.lang} | ${rate(language.rightIntent, language.intervals.rightIntent)} | ${language.offTopicCards} | ${rate(language.wrongCards, language.intervals.wrongCards)} | ${rate(language.typedReadRight, language.intervals.typedReadRight)} | ${language.typedFilledWrong} | ${language.failed} | ${percentile(times, 0.5) ?? 'n/a'} / ${percentile(times, 0.95) ?? 'n/a'} | ${percentile(askTimes, 0.5) ?? 'n/a'} / ${percentile(askTimes, 0.95) ?? 'n/a'} | ${language.meets ? `met${language.proven ? '' : ', not proven'}` : `not met: ${language.misses.join('; ')}`} |`,
     );
   }
 
