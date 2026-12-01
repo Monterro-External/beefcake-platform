@@ -17,18 +17,21 @@ import { type IntentUsage, NO_USAGE, type UsageEvent, confirmed, left, shown, ty
 
 const USAGE_PATH = '/app/intent/usage';
 
+/** A usage event as the box sends it: with the trace id of the ask whose intent card it was, when there is one. */
+export type SentUsage = UsageEvent & { readonly traceId?: string };
+
 export interface UsageTracker {
   /** A keystroke in the box left this text in it. */
   typed(text: string): void;
   /** The intent of the top intent card on screen now, or null when none is shown. */
-  shown(topIntentId: string | null): void;
+  shown(topIntentId: string | null, traceId?: string): void;
   /** Confirm went through on this intent's card, with this many fields set by hand. */
-  confirmed(intentId: string, fieldsCorrected: number): void;
+  confirmed(intentId: string, fieldsCorrected: number, traceId?: string): void;
   /** The page, or the box, is going away. */
   left(): void;
 }
 
-function sendUsage(event: UsageEvent): void {
+function sendUsage(event: SentUsage): void {
   const body = JSON.stringify(event);
   try {
     if (navigator.sendBeacon(USAGE_PATH, new Blob([body], { type: 'application/json' }))) return;
@@ -44,7 +47,7 @@ function sendUsage(event: UsageEvent): void {
 }
 
 export function createUsageTracker(
-  send: (event: UsageEvent) => void = sendUsage,
+  send: (event: SentUsage) => void = sendUsage,
   now: () => number = () => performance.now(),
 ): UsageTracker {
   let usage: IntentUsage = NO_USAGE;

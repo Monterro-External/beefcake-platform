@@ -11,6 +11,7 @@
  * Pure: the instant, the trace id and the looked-up names are passed in.
  */
 
+import type { UsageEvent } from './intent-usage';
 import type { AskAnswer, FieldState, IntentCard } from './intents';
 
 // ---------------------------------------------------------------------------
@@ -251,4 +252,35 @@ export function retentionCutoff(now: Date): Date {
 export function isPastRetention(at: string, now: Date): boolean {
   const instant = Date.parse(at);
   return !Number.isNaN(instant) && instant < retentionCutoff(now).getTime();
+}
+
+// ---------------------------------------------------------------------------
+// Scores on a trace
+// ---------------------------------------------------------------------------
+
+/** What staff did with an intent card (glossary: Outcome). */
+export type IntentOutcome = 'confirmed' | 'corrected' | 'dismissed';
+
+/** The name of the score that carries an intent card's outcome. */
+export const OUTCOME_SCORE = 'outcome';
+
+/** One score on one trace, as it leaves for Langfuse. A categorical value. */
+export interface TraceScore {
+  /** Derived from the trace id and the name, so a score sent twice replaces itself. */
+  readonly id: string;
+  readonly traceId: string;
+  readonly name: string;
+  readonly value: string;
+}
+
+export function traceScore(traceId: string, name: string, value: string): TraceScore {
+  throw new Error(`not implemented: ${traceId} ${name} ${value}`);
+}
+
+export function outcomeScore(traceId: string, outcome: IntentOutcome): TraceScore {
+  throw new Error(`not implemented: ${traceId} ${outcome}`);
+}
+
+export function outcomeOf(event: UsageEvent): IntentOutcome {
+  throw new Error(`not implemented: ${event.event}`);
 }

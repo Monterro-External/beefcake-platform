@@ -15,7 +15,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { TenantScope } from '@/db/repositories/scope';
-import { type LookedUp, askTrace } from '@/domain/intent-log';
+import { type LookedUp, type TraceScore, askTrace } from '@/domain/intent-log';
 import type { IntentEngineCall, TraceLog } from '@/integrations';
 import { type AskOutcome, MAX_ASK_TEXT } from './ask';
 import type { NoticeUnacknowledged } from './opt-in';
@@ -76,4 +76,9 @@ export function recordAsk(): AskRecorder {
       }
     },
   };
+}
+
+/** Add one score to a trace, for `after()`: resolves whether or not it was written, never rejects. */
+export async function sendScore(traceLog: TraceLog, score: TraceScore): Promise<void> {
+  throw new Error(`not implemented: ${traceLog.name} ${score.id}`);
 }

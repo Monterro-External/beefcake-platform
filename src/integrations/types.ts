@@ -15,7 +15,7 @@
  */
 
 import type { Currency } from '@/domain/money';
-import type { IntentTrace } from '@/domain/intent-log';
+import type { IntentTrace, TraceScore } from '@/domain/intent-log';
 import type { DecisionAnswers, DecisionQuestions } from '@/domain/intents';
 import type { FailureCode } from '@/domain/retry-policy';
 
@@ -260,4 +260,9 @@ export interface TraceLog {
   deleteTraces(ids: readonly string[]): Promise<TraceLogOutcome>;
   /** Delete every trace filed under one tenant id (`userId`), for a tenant that leaves. */
   deleteTenantTraces(tenantId: string): Promise<TraceEraseOutcome>;
+  /**
+   * Add a score to a trace (`traceScore()`): an intent card's outcome, for one.
+   * A score with the same id replaces the one before, so sending it twice is harmless.
+   */
+  score(score: TraceScore): Promise<TraceLogOutcome>;
 }

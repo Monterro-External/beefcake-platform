@@ -179,6 +179,10 @@ export function createLiveTraceLog(options: LiveTraceLogOptions): TraceLog {
 
     deleteTraces,
 
+    async score(): Promise<TraceLogOutcome> {
+      throw new Error('not implemented');
+    },
+
     // Langfuse has no delete by user: list the tenant's traces, then delete them by id. A tenant with
     // more than a listing's worth is erased by running it again; Langfuse deletes asynchronously.
     async deleteTenantTraces(tenantId): Promise<TraceEraseOutcome> {

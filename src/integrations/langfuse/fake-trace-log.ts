@@ -7,7 +7,7 @@
  * an empty one, so in development a logged ask goes nowhere.
  */
 
-import type { IntentTrace } from '@/domain/intent-log';
+import type { IntentTrace, TraceScore } from '@/domain/intent-log';
 import type { StoredTrace, TraceEraseOutcome, TraceListOutcome, TraceLog, TraceLogOutcome } from '../types';
 
 export interface FakeTraceLogOptions {
@@ -26,6 +26,8 @@ export interface FakeTraceLog extends TraceLog {
   readonly stored: readonly StoredTrace[];
   /** The ids of each delete call, in order. */
   readonly deletes: readonly (readonly string[])[];
+  /** Every score added, in order, exactly as it would have left. */
+  readonly scores: readonly TraceScore[];
 }
 
 const DOWN = { ok: false, message: 'The fake trace log is scripted to be unavailable.' } as const;
@@ -51,6 +53,12 @@ export function createFakeTraceLog(options: FakeTraceLogOptions = {}): FakeTrace
     },
     get deletes() {
       return deletes;
+    },
+    get scores(): readonly TraceScore[] {
+      throw new Error('not implemented');
+    },
+    async score(): Promise<TraceLogOutcome> {
+      throw new Error('not implemented');
     },
     async send(trace): Promise<TraceLogOutcome> {
       const down = scripted();

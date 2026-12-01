@@ -12,13 +12,17 @@ import type { AskAnswer } from '@/domain/intents';
 
 export const ANSWER_STREAM_TYPE = 'application/x-ndjson; charset=utf-8';
 
+/** An answer as the box gets it: with the id of the ask's trace, for the outcome score. */
+export type TracedAnswer = AskAnswer & { readonly traceId?: string };
+
 /** One answer as it is sent: a line of its own. */
-export function answerLine(answer: AskAnswer): string {
+export function answerLine(answer: AskAnswer, traceId?: string): string {
+  void traceId;
   return `${JSON.stringify(answer)}\n`;
 }
 
 /** The answers of one ask, each as soon as its line is complete. */
-export async function* readAnswers(response: Response): AsyncGenerator<AskAnswer> {
+export async function* readAnswers(response: Response): AsyncGenerator<TracedAnswer> {
   if (response.body === null) return;
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -30,7 +34,7 @@ export async function* readAnswers(response: Response): AsyncGenerator<AskAnswer
     // The last piece is a line still arriving, or the whole answer when it was sent without a line end.
     pending = done ? '' : (lines.pop() ?? '');
     for (const line of lines) {
-      if (line.trim() !== '') yield JSON.parse(line) as AskAnswer;
+      if (line.trim() !== '') yield JSON.parse(line) as TracedAnswer;
     }
     if (done) return;
   }

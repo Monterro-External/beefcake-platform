@@ -15,6 +15,7 @@ import { z } from 'zod';
 import * as observabilityRepo from '@/db/repositories/observability';
 import type { TenantScope } from '@/db/repositories/scope';
 import * as tenantsRepo from '@/db/repositories/tenants';
+import type { TraceScore } from '@/domain/intent-log';
 import { MAX_USAGE_COUNT, MAX_USAGE_MS } from '@/domain/intent-usage';
 import { intentsFor } from '@/domain/intents';
 import type { Role } from '@/lib/session';
@@ -37,7 +38,7 @@ export interface UsageInput {
 }
 
 export type UsageOutcome =
-  | { readonly ok: true }
+  | { readonly ok: true; readonly score?: TraceScore }
   | { readonly ok: false; readonly reason: 'malformed' | 'not_for_role' | 'off' };
 
 export function recordUsage(scope: TenantScope, input: UsageInput): UsageOutcome {
