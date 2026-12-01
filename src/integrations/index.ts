@@ -87,12 +87,11 @@ export {
   createFakeIntentEngine,
   parseFakeIntentScript,
 } from './intent/fake-engine';
-export { type Breaker, processBreaker, withBreaker } from './intent/breaker';
+export { type Breaker, withBreaker } from './intent/breaker';
 export {
   type IntentFetch,
   type LiveIntentEngineOptions,
   GRUNDEN_MODEL,
-  INTENT_MODEL_TIMEOUT_MS,
   JEV_MODEL,
   createLiveIntentEngine,
 } from './intent/live-engine';
@@ -103,10 +102,8 @@ export {
   type LangfuseFetch,
   type LangfuseRequest,
   type LiveTraceLogOptions,
-  TRACE_LOG_TIMEOUT_MS,
   createLangfuseRequest,
   createLiveTraceLog,
-  ingestionBatch,
 } from './langfuse/live-trace-log';
 export { type LangfuseKeys, langfuseKeys } from './langfuse/select';
 export { accessProviderFor, accessProviders } from './access/registry';

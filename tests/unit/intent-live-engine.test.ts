@@ -207,6 +207,12 @@ describe('the generative model client (Grunden)', () => {
     const outcome = await createLiveIntentEngine({ ...KEYS, fetch: send }).read({ text: TEXT, details: DETAILS });
     expect(outcome).toMatchObject({ ok: false, reason: 'unavailable' });
   });
+
+  it('is unavailable when the braces in the reply hold no valid JSON', async () => {
+    const { send } = recordingFetch(() => json(grundenBody('{name: Erik Holm, email: }')));
+    const outcome = await createLiveIntentEngine({ ...KEYS, fetch: send }).read({ text: TEXT, details: DETAILS });
+    expect(outcome).toMatchObject({ ok: false, reason: 'unavailable' });
+  });
 });
 
 describe('pinned model versions', () => {

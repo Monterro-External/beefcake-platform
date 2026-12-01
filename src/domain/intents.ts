@@ -383,10 +383,6 @@ export type IntentId = (typeof INTENTS)[number]['id'];
 /** The intents with a Confirm. A know intent answers; it has nothing to carry out. */
 export type ConfirmedIntentId = Exclude<(typeof INTENTS)[number], { readonly kind: 'know' }>['id'];
 
-export function isIntentId(value: string): value is IntentId {
-  return INTENTS.some((intent) => intent.id === value);
-}
-
 /** The intents a role may do. A task the role cannot do shows no intent card at all. */
 export function intentsFor(role: string): readonly (typeof INTENTS)[number][] {
   return INTENTS.filter((intent) => (intent.roles as readonly string[]).includes(role));

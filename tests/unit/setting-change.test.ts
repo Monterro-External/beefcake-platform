@@ -66,6 +66,7 @@ describe('the preview of a setting change an intent card shows before Confirm', 
       reason: 'not_a_number',
     });
     expect(previewSettingChange({ key: 'notice_period_days', value: Number.NaN }, facts()).ok).toBe(false);
+    expect(settingChangeRefusalText({ ok: false, reason: 'not_a_number' })).toBe('That is not a number.');
   });
 
   it('refuses a key that is not one of the six numeric settings', () => {
@@ -73,6 +74,7 @@ describe('the preview of a setting change an intent card shows before Confirm', 
       ok: false,
       reason: 'not_numeric',
     });
+    expect(settingChangeRefusalText({ ok: false, reason: 'not_numeric' })).toBe('That is not a numeric setting.');
   });
 
   it('describes all six settings, each with a label and a unit', () => {
