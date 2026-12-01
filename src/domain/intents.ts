@@ -14,6 +14,7 @@
  */
 
 import { type PlainDate, isPlainDate } from './dates';
+import { FREEZE_REASONS } from './freezes';
 import { NUMERIC_SETTINGS } from './setting-change';
 import { datesTyped } from './typed-dates';
 
@@ -214,13 +215,7 @@ const FREEZE_SUBSCRIPTION = {
       required: true,
       mentioned: 'Does the text say why the member wants the freeze?',
       // The same values the member page's freeze form saves.
-      options: [
-        { value: 'travel', label: 'Travel', criteria: 'The member is travelling or away.' },
-        { value: 'injury', label: 'Injury', criteria: 'The member is injured or ill.' },
-        { value: 'parental_leave', label: 'Parental leave', criteria: 'The member is pregnant or on parental leave.' },
-        { value: 'work', label: 'Work', criteria: 'The member’s job keeps them away.' },
-        { value: 'other', label: 'Other', criteria: 'A reason is stated and it is none of the others.' },
-      ],
+      options: FREEZE_REASONS,
     },
   ],
 } as const satisfies IntentDescription;

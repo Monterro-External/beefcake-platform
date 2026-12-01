@@ -40,6 +40,21 @@ export interface FreezePeriod {
 export const MIN_FREEZE_MONTHS = 1;
 
 /**
+ * Why a member freezes, as a freeze is saved: the member page's freeze form and
+ * the intent card offer these, and nothing else. `criteria` tells the intent
+ * engine's decision model when the reason fits.
+ */
+export const FREEZE_REASONS = [
+  { value: 'travel', label: 'Travel', criteria: 'The member is travelling or away.' },
+  { value: 'injury', label: 'Injury', criteria: 'The member is injured or ill.' },
+  { value: 'parental_leave', label: 'Parental leave', criteria: 'The member is pregnant or on parental leave.' },
+  { value: 'work', label: 'Work', criteria: 'The member’s job keeps them away.' },
+  { value: 'other', label: 'Other', criteria: 'A reason is stated and it is none of the others.' },
+] as const;
+
+export type FreezeReason = (typeof FREEZE_REASONS)[number]['value'];
+
+/**
  * Work out the inclusive end date and resume date of a freeze of `months`
  * whole months starting on `startsOn`.
  */
