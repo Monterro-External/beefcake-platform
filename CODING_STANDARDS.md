@@ -38,6 +38,10 @@ Scope: `page.tsx`, `layout.tsx` and `route.ts` under `src/app/`.
 - Read through repositories, or `src/export/reports.ts` for a report. Server
   actions are for writes.
 - Get the scope with `tenantScopeFor(await getSession())`.
+- Authorise a route handler with `can(session, '<key>')` on a `PERMISSIONS` key
+  and answer 403 when it is false, as an action checks one with
+  `requirePermission`. A role check instead is a second list of who may do what.
+  Example: `can(session, …)` in `src/app/(tenant)/app/page.tsx`.
 - Narrow Beefcake staff to one tenant with `impersonate(admin, tenantId)`, so the
   scope keeps the staff actor. Example: `src/lib/session.ts`. A batch CLI with no
   person behind it (the signal export) builds
