@@ -15,3 +15,6 @@ Ticket:
 ## Validation
 
 <!-- Relevant local checks. CI publishes results and recordings automatically. -->
+<!-- Changed a model version, an intent's wording, a threshold or the list of
+     intents? Run `npm run intent:measure`, commit the result file and quote its
+     summary here: every language has to meet the bar (ADR-0010). -->

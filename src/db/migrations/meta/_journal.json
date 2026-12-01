@@ -15,6 +15,13 @@
       "when": 1813661540922,
       "tag": "0001_tidy_retry_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1813747940922,
+      "tag": "0002_intent_notice_acknowledged",
+      "breakpoints": true
     }
   ]
 }

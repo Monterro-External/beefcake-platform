@@ -1,6 +1,192 @@
-import { type SQL, and, asc, count, desc, eq, or, sql } from 'drizzle-orm';
+import { type SQL, and, asc, count, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
+import {
+  type MemberCandidate,
+  MAX_MEMBER_CANDIDATES,
+  lookupIdentifiers,
+  lookupWords,
+  wordsMatching,
+} from '@/domain/intents';
 import { type Member, members, sites, subscriptions } from '../schema';
 import { type TenantScope, guard, guardOne } from './scope';
+
+export interface MemberLookup {
+  /** How many members the typed words point at. */
+  readonly total: number;
+  /** Those members by name, or none when there are more than `limit`. */
+  readonly candidates: MemberCandidate[];
+  /**
+   * The typed words that point at them, in the order typed: "find sara lind" is
+   * "sara lind". What Find a member searches the Members list for. Empty when
+   * no word points at a member.
+   */
+  readonly search: string;
+}
+
+/**
+ * The intent box's lookup: which members the typed words point at. A word
+ * matches a member when it starts any part of their name, ignoring case; with
+ * several words, the members matching the most of them are the result, so a
+ * second word narrows the first. A word that looks like an email address, a
+ * phone number or a card id is matched exactly on that column instead, and
+ * such a match wins over the names. Former members are left out.
+ *
+ * More than `limit` matches gives the count and no candidates: staff are asked
+ * to type more of the name, and nobody is offered to the decision model. A
+ * candidate carries the name, the home site's name and the year joined, which
+ * is all the model is ever sent about a member.
+ */
+export function lookUpMembers(
+  scope: TenantScope,
+  text: string,
+  limit: number = MAX_MEMBER_CANDIDATES,
+): MemberLookup {
+  const identified = membersIdentifiedBy(scope, text);
+  if (identified !== null) return lookedUp(scope, identified.memberIds, identified.search, limit);
+  const words = lookupWords(text);
+  if (words.length === 0) return NOBODY;
+
+  // Every name of the tenant is read and matched here, not in SQL. Measured at
+  // Nordic Fitness Group full scale (23,500 members): a `fold_case(name) like`
+  // per word and name part took 108 ms for a 13-word text, because the case
+  // fold runs once per pattern and row; reading the names takes a few
+  // milliseconds whatever was typed, with no index to keep.
+  const names = guard(
+    scope,
+    'members',
+    scope.db
+      .select({ tenantId: members.tenantId, memberId: members.id, name: members.name })
+      .from(members)
+      .where(and(eq(members.tenantId, scope.tenantId), ne(members.status, 'former')))
+      .all(),
+  );
+
+  let most = 0;
+  let best: { memberId: string; name: string }[] = [];
+  for (const row of names) {
+    const matched = wordsMatching(row.name, words);
+    if (matched === 0 || matched < most) continue;
+    if (matched > most) {
+      most = matched;
+      best = [];
+    }
+    best.push(row);
+  }
+  if (best.length === 0) return NOBODY;
+
+  // The words that found them, each as the spelling that did: "annas" as "anna".
+  const search = words
+    .map((spellings) => spellings.find((word) => best.some((row) => wordsMatching(row.name, [[word]]) > 0)))
+    .filter((word) => word !== undefined)
+    .join(' ');
+  return lookedUp(scope, best.map((row) => row.memberId), search, limit);
+}
+
+const NOBODY: MemberLookup = { total: 0, candidates: [], search: '' };
+
+/** The lookup's answer for the members found: candidates when few enough, else the count alone. */
+function lookedUp(scope: TenantScope, matchingIds: readonly string[], search: string, limit: number): MemberLookup {
+  if (matchingIds.length > limit) return { total: matchingIds.length, candidates: [], search };
+
+  const matching = guard(
+    scope,
+    'members',
+    scope.db
+      .select({
+        tenantId: members.tenantId,
+        memberId: members.id,
+        name: members.name,
+        homeSiteId: members.homeSiteId,
+        joinedOn: members.joinedOn,
+      })
+      .from(members)
+      .where(and(eq(members.tenantId, scope.tenantId), inArray(members.id, [...matchingIds])))
+      .orderBy(asc(members.name), asc(members.id))
+      .all(),
+  );
+
+  const siteRows = guard(
+    scope,
+    'sites',
+    scope.db
+      .select({ id: sites.id, name: sites.name, tenantId: sites.tenantId })
+      .from(sites)
+      .where(eq(sites.tenantId, scope.tenantId))
+      .all(),
+  );
+  const siteNames = new Map(siteRows.map((site) => [site.id, site.name]));
+  return {
+    total: matching.length,
+    candidates: matching.map((row) => toCandidate(row, siteNames.get(row.homeSiteId) ?? 'Unknown site')),
+    search,
+  };
+}
+
+/**
+ * The members a typed email address, phone number or card id names exactly,
+ * with the typed values that did, in the order typed. Null when no such word
+ * was typed or none of them is a member's.
+ */
+function membersIdentifiedBy(scope: TenantScope, text: string): { memberIds: string[]; search: string } | null {
+  const { emails, phones, cardIds } = lookupIdentifiers(text);
+  const exact = [
+    ...(emails.length > 0 ? [inArray(sql`lower(${members.email})`, emails)] : []),
+    ...(phones.length > 0 ? [inArray(members.phone, phones)] : []),
+    ...(cardIds.length > 0 ? [inArray(sql`lower(${members.cardId})`, cardIds)] : []),
+  ];
+  if (exact.length === 0) return null;
+  const rows = guard(
+    scope,
+    'members',
+    scope.db
+      .select({
+        tenantId: members.tenantId,
+        memberId: members.id,
+        email: members.email,
+        phone: members.phone,
+        cardId: members.cardId,
+      })
+      .from(members)
+      .where(and(eq(members.tenantId, scope.tenantId), ne(members.status, 'former'), or(...exact)))
+      .all(),
+  );
+  if (rows.length === 0) return null;
+  const typed = text.toLowerCase();
+  const found = [...emails, ...phones, ...cardIds]
+    .filter((value) =>
+      rows.some((row) => [row.email.toLowerCase(), row.phone, row.cardId?.toLowerCase()].includes(value)),
+    )
+    .sort((left, right) => typed.indexOf(left) - typed.indexOf(right));
+  return { memberIds: rows.map((row) => row.memberId), search: found.join(' ') };
+}
+
+function toCandidate(
+  row: { memberId: string; name: string; joinedOn: string },
+  siteName: string,
+): MemberCandidate {
+  return { memberId: row.memberId, name: row.name, siteName, joinedYear: Number(row.joinedOn.slice(0, 4)) };
+}
+
+/**
+ * One member as a candidate, for a value staff picked by hand. Null for a
+ * former member or one of another tenant, exactly as the lookup leaves them out.
+ */
+export function memberCandidate(scope: TenantScope, memberId: string): MemberCandidate | null {
+  const member = getMember(scope, memberId);
+  if (member === null || member.status === 'former') return null;
+  const site = guardOne(
+    scope,
+    'sites',
+    scope.db
+      .select({ name: sites.name, tenantId: sites.tenantId })
+      .from(sites)
+      .where(and(eq(sites.tenantId, scope.tenantId), eq(sites.id, member.homeSiteId)))
+      .get(),
+  );
+  return toCandidate(
+    { memberId: member.id, name: member.name, joinedOn: member.joinedOn },
+    site?.name ?? 'Unknown site',
+  );
+}
 
 export interface MemberFilter {
   readonly search?: string;

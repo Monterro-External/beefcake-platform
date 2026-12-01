@@ -334,6 +334,14 @@ Words on screen, and the intent names follow the same rule: *Freeze a
 subscription*, *Give notice on a subscription*, never membership, operator, cancel
 or door event.
 
+What staff type leaves for two vendors, the intent box's **sub-processors**:
+TypeSafe (United States, the decision model) and Grunden (Sweden, the generative
+model). The **opt-in** is the owner turning the intent box on in Settings by
+accepting both; the acceptance is the event `intent_box.accepted`. Key accounts
+are not offered the switch. The **first-use notice** tells a staff user, once,
+where their text goes; until they acknowledge it nothing they type is sent. Say
+acknowledge for the staff user and accept for the owner, never consent for either.
+
 ### Measuring the intent engine
 
 **Phrase** is one text staff might type, with what the **intent engine** should

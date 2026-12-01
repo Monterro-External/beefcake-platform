@@ -33,6 +33,8 @@ export interface JobContext {
   readonly integrations: Integrations;
   readonly log: (message: string) => void;
   readonly dryRun: boolean;
+  /** The tenant `--tenant` named, or null. A per-tenant job gets it as `tenant`; a fleet-wide one may need it. */
+  readonly tenantId: string | null;
 }
 
 export interface TenantJobContext extends JobContext {
@@ -53,6 +55,11 @@ export interface Job<S extends JobSummary = JobSummary> {
   readonly perTenant?: (context: TenantJobContext) => S;
   /** Run once for the whole fleet. */
   readonly once?: (context: JobContext) => S;
+  /**
+   * Run once for the whole fleet, awaiting an outside service. Only
+   * `runAsyncJob()` runs it; a job with one has neither of the other two.
+   */
+  readonly onceAsync?: (context: JobContext) => Promise<S>;
 }
 
 export interface RunOptions {
@@ -61,6 +68,8 @@ export interface RunOptions {
   readonly dryRun?: boolean;
   readonly quiet?: boolean;
   readonly db?: Db;
+  /** The integrations the job runs against. Tests hand in fakes; default `createIntegrations()`. */
+  readonly integrations?: Integrations;
 }
 
 export interface RunResult {
@@ -90,7 +99,18 @@ export function defaultNow(db: Db): Date {
   return new Date(`${seededToday}T${real.toISOString().slice(11)}`);
 }
 
-export function runJob<S extends JobSummary>(job: Job<S>, options: RunOptions = {}): RunResult {
+/** A run that has its `job_runs` row and has not finished. */
+interface StartedRun {
+  readonly db: Db;
+  readonly runId: string;
+  readonly startedAt: string;
+  readonly context: JobContext;
+  readonly selectedTenants: Tenant[];
+  readonly totals: JobSummary;
+  readonly accumulate: (summary: JobSummary) => void;
+}
+
+function startRun<S extends JobSummary>(job: Job<S>, options: RunOptions): StartedRun {
   const db = options.db ?? connection().db;
   const now = options.now ?? defaultNow(db);
   const quiet = options.quiet ?? false;
@@ -101,9 +121,10 @@ export function runJob<S extends JobSummary>(job: Job<S>, options: RunOptions = 
   const context: JobContext = {
     db,
     now,
-    integrations: createIntegrations({ salt: 'beefcake' }),
+    integrations: options.integrations ?? createIntegrations({ salt: 'beefcake' }),
     log,
     dryRun: options.dryRun ?? false,
+    tenantId: options.tenantId ?? null,
   };
 
   // Resolve the tenant filter before recording anything: a typo in --tenant
@@ -130,7 +151,6 @@ export function runJob<S extends JobSummary>(job: Job<S>, options: RunOptions = 
     })
     .run();
 
-  const perTenant: RunResult['perTenant'] = [];
   const totals: JobSummary = {};
 
   const accumulate = (summary: JobSummary): void => {
@@ -139,6 +159,46 @@ export function runJob<S extends JobSummary>(job: Job<S>, options: RunOptions = 
       totals[key] = ((totals[key] as number | undefined) ?? 0) + value;
     }
   };
+
+  return { db, runId, startedAt, context, selectedTenants, totals, accumulate };
+}
+
+function completeRun<S extends JobSummary>(job: Job<S>, run: StartedRun, perTenant: RunResult['perTenant']): RunResult {
+  const finishedAt = new Date().toISOString();
+  run.db
+    .update(jobRuns)
+    .set({ finishedAt, status: 'completed', summaryJson: JSON.stringify(run.totals) })
+    .where(eq(jobRuns.id, run.runId))
+    .run();
+
+  return {
+    job: job.name,
+    startedAt: run.startedAt,
+    finishedAt,
+    tenants: perTenant.length,
+    summary: run.totals,
+    perTenant,
+  };
+}
+
+function failRun(run: StartedRun, error: unknown): void {
+  run.db
+    .update(jobRuns)
+    .set({
+      finishedAt: new Date().toISOString(),
+      status: 'failed',
+      summaryJson: JSON.stringify({ ...run.totals, error: (error as Error).message }),
+    })
+    .where(eq(jobRuns.id, run.runId))
+    .run();
+}
+
+export function runJob<S extends JobSummary>(job: Job<S>, options: RunOptions = {}): RunResult {
+  if (job.onceAsync !== undefined) throw new TypeError(`${job.name} awaits an outside service: run it with runAsyncJob()`);
+  const run = startRun(job, options);
+  const { db, context, selectedTenants, accumulate } = run;
+  const now = context.now;
+  const perTenant: RunResult['perTenant'] = [];
 
   try {
     if (job.once !== undefined) {
@@ -163,29 +223,26 @@ export function runJob<S extends JobSummary>(job: Job<S>, options: RunOptions = 
       }
     }
 
-    const finishedAt = new Date().toISOString();
-    db.update(jobRuns)
-      .set({ finishedAt, status: 'completed', summaryJson: JSON.stringify(totals) })
-      .where(eq(jobRuns.id, runId))
-      .run();
-
-    return {
-      job: job.name,
-      startedAt,
-      finishedAt,
-      tenants: perTenant.length,
-      summary: totals,
-      perTenant,
-    };
+    return completeRun(job, run, perTenant);
   } catch (error) {
-    db.update(jobRuns)
-      .set({
-        finishedAt: new Date().toISOString(),
-        status: 'failed',
-        summaryJson: JSON.stringify({ ...totals, error: (error as Error).message }),
-      })
-      .where(eq(jobRuns.id, runId))
-      .run();
+    failRun(run, error);
+    throw error;
+  }
+}
+
+/**
+ * Run a job that awaits an outside service (`onceAsync`). The same `now`, the
+ * same `job_runs` row and the same failure record as `runJob()`; the three
+ * jobs that only touch the database stay synchronous and never come here.
+ */
+export async function runAsyncJob<S extends JobSummary>(job: Job<S>, options: RunOptions = {}): Promise<RunResult> {
+  if (job.onceAsync === undefined) throw new TypeError(`${job.name} has no onceAsync: run it with runJob()`);
+  const run = startRun(job, options);
+  try {
+    run.accumulate(await job.onceAsync(run.context));
+    return completeRun(job, run, []);
+  } catch (error) {
+    failRun(run, error);
     throw error;
   }
 }

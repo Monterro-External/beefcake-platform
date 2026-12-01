@@ -11,6 +11,7 @@
 
 import { useState, useTransition } from 'react';
 import { Badge, Button, Callout, Card, Field, Input, Select } from '@/components/ui';
+import { FREEZE_REASONS } from '@/domain/freezes';
 import {
   type ActionResult,
   cancelFreeze,
@@ -34,14 +35,6 @@ const CANCEL_REASONS = [
   { value: 'not_using', label: 'Not using it' },
   { value: 'other_gym', label: 'Going to another gym' },
   { value: 'health', label: 'Health' },
-  { value: 'other', label: 'Other' },
-];
-
-const FREEZE_REASONS = [
-  { value: 'travel', label: 'Travel' },
-  { value: 'injury', label: 'Injury' },
-  { value: 'parental_leave', label: 'Parental leave' },
-  { value: 'work', label: 'Work' },
   { value: 'other', label: 'Other' },
 ];
 
