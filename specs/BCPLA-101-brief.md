@@ -11,7 +11,7 @@ When staff type something the intent box can't do, they get one link to the righ
 
 ## 2. Acceptance criteria
 
-- **AC1** An ask for a signposted task (Give notice on a subscription, Book a class, Who has not paid) opens no intent card and shows one view link to the signpost's view: Members (searched with the typed text), Classes or Overview.
+- **AC1** An ask for a signposted task (Give notice on a subscription, Book a class, Who has not paid) opens no intent card and shows one view link to the signpost's view: Members, Classes or Overview. Members opens searched for the words in the text that name a member, the intent box's member lookup, as Find a member's "Show all in Members" does; with no member named, it opens unsearched.
 - **AC2** An on-topic text that fits no intent, signpost or view shows nothing, as off-topic text does.
 - **AC3** An on-topic text with no intent card but a matching view shows one view link, "Open " plus the view's name as the nav shows it, where the first intent card would be. Enter opens that view.
 - **AC4** A view link is offered only for a view the staff user's role may open, and never for an ask the role is not allowed to do.
