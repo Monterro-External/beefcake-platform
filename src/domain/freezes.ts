@@ -52,8 +52,6 @@ export const FREEZE_REASONS = [
   { value: 'other', label: 'Other', criteria: 'A reason is stated and it is none of the others.' },
 ] as const;
 
-export type FreezeReason = (typeof FREEZE_REASONS)[number]['value'];
-
 /**
  * Work out the inclusive end date and resume date of a freeze of `months`
  * whole months starting on `startsOn`.
