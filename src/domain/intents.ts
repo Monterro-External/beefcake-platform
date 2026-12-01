@@ -318,8 +318,8 @@ const SHOW_SUBSCRIPTION = {
   area: 'Members',
   kind: 'know',
   // The last sentence is there because Danish "vis mettes medlemskab" picked
-  // cancelling (measured 1 December). BCPLA-99 measures the wording again.
-  when: 'Staff want to see, show or look at a member’s subscription: its plan, price, binding date, access card and status. Showing or looking at a subscription is this task, not cancelling or changing it.',
+  // cancelling (measured 1 December). `npm run intent:measure` measures it again.
+  when: 'Staff want to see, show or look at a member’s subscription: its plan, price, binding date, access card and status. Showing or looking at a subscription is this task, not cancelling it.',
   roles: INTENT_ROLES,
   fields: [
     {
