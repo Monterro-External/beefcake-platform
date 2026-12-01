@@ -14,7 +14,7 @@ One Next.js application serves three surfaces:
 
 ## Getting started
 
-Requires Node 20.11 or newer. No database server, no Docker.
+Requires Node 22 or newer. No database server, no Docker.
 
 ```bash
 git clone <this repo>
@@ -30,6 +30,17 @@ database is in and links to the three surfaces.
 `npm install` compiles `better-sqlite3`, which needs a working C++ toolchain
 (Xcode command line tools on macOS, `build-essential` on Debian). Everything else
 is JavaScript.
+
+## Contributing
+
+We use Gitflow: `develop` is the default integration branch; `main` holds
+releases. Start feature branches from `develop` and open pull requests back to
+`develop`. See [the Gitflow guide](docs/gitflow.md) for releases, hotfixes and
+the required checks.
+
+All coding assistants share [AGENTS.md](AGENTS.md) and the
+[engineering rules](docs/agents/rules.md). Copilot's instruction file points
+to these same documents; maintain shared rules in one place.
 
 ## Picking a persona
 
@@ -127,6 +138,32 @@ its own suite asserting that it is deterministic, that the story anchors land
 where the reports expect them, and that the invariants that make the data
 believable actually hold.
 
+The member registration acceptance scenarios ([Spec](https://linear.app/monterro-demo/issue/BCPLA-17/spec-member-registration), [test plan](specs/member-registration.md))
+run in a separate **Playwright acceptance scenarios** CI job. It seeds a small
+database and runs every `@acceptance` test in Chromium: registration and member search,
+duplicate rejection, and tenant isolation. Every scenario records a 1280×720
+video with highlighted actions and step captions, plus a trace, including
+successful runs. Named Given/When/Then steps and recordings appear in the HTML
+report. CI retains the report, videos, traces and acceptance/evidence documents
+for seven days in the `playwright-acceptance-report` artifact. Run these
+scenarios locally against a seeded database with:
+
+```bash
+npm run test:e2e -- --grep @acceptance --project=chromium
+```
+
+These tests create members through the app. CI uses a fresh database per job.
+Locally, recordings are saved under `test-results/`. To generate and open the
+same HTML report locally, add `--reporter=html` to the command above and run
+`npx playwright show-report`. Each scenario has its own video and trace.
+The [release evidence example](docs/testing/member-registration-release-evidence.md)
+maps visible release-note claims to the corresponding scenario and video step.
+On pull requests, CI also publishes one updated comment with the scenarios of the
+linked ticket's Spec in Linear, their results, recording links and approximate
+timestamps. The artifact
+includes `test-results/bdd-evidence/index.html`, a player with clickable chapters.
+See [Acceptance specs and PR evidence](docs/testing/pr-evidence.md) to add more scenarios.
+
 ## Integrations
 
 Nothing external runs in development. Each integration has an interface in
@@ -181,8 +218,9 @@ the way to deploy the evening before a run.
 
 ## Where to look
 
-- `CLAUDE.md`: the rules that have caused incidents, and what not to touch
-  without asking. Read it before your first change.
+- `AGENTS.md`: shared instructions, workflows and the code map.
+- `docs/agents/rules.md`: the rules that have caused incidents, and what not
+  to touch without asking. Read it before your first change.
 - `docs/domain-glossary.md`: the vocabulary, with the edge cases.
 - `docs/adr/`: why the load-bearing decisions were made.
 - `docs/runbooks/`: what to do when a payment run has not finished by 07:00.

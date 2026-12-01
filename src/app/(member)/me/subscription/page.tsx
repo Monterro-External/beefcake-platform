@@ -151,7 +151,12 @@ export default async function MemberSubscription() {
             maxFreezeMonths={settings.maxFreezeMonths}
             noticePeriodDays={settings.noticePeriodDays}
             hasNotice={subscription.cancelledOn !== null}
-            activeFreezeId={activeFreeze?.id ?? null}
+            activeFreezeId={
+              // On its last day there is nothing left to remove.
+              activeFreeze !== undefined && (activeFreeze.endsOn as PlainDate) > today
+                ? activeFreeze.id
+                : null
+            }
             plans={plans.map((candidate) => ({
               id: candidate.id,
               label: `${candidate.name} · ${amount(candidate.priceMinor, candidate.currency, locale)}`,

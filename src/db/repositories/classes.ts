@@ -1,7 +1,9 @@
-import { and, asc, count, eq, gte, inArray, lt, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gt, gte, inArray, lt, lte, ne } from 'drizzle-orm';
+import type { CalendarBooking } from '@/domain/calendar-file';
+import type { ClassFillBookingCount, ClassFillClass } from '@/domain/class-fill';
 import type { BookingSnapshot, ClassSnapshot } from '@/domain/waitlist';
-import { type Booking, type Class, bookings, classes } from '../schema';
-import { type TenantScope, guard, guardOne } from './scope';
+import { type Booking, type Class, bookings, classes, sites, tenants, users } from '../schema';
+import { type AdminScope, type TenantScope, guard, guardOne } from './scope';
 
 export function listClasses(
   scope: TenantScope,
@@ -158,6 +160,57 @@ export function otherBookingsFor(
   return { bookings: rows, classes: classRows };
 }
 
+/**
+ * A member's bookings on classes that have not started at `now`, with what the
+ * calendar file needs of each class, its site and its instructor. The query
+ * leaves out classes starting at or before `now` so the file never loads the
+ * member's history; the calendar file checks that again, and its check is the
+ * rule of record. Every status comes back, cancelled bookings and bookings on
+ * cancelled classes included: which bookings become events, and which become
+ * cancelled events, is the calendar file's rule, not the query's.
+ */
+export function calendarBookings(scope: TenantScope, memberId: string, now: string): CalendarBooking[] {
+  const rows = guard(
+    scope,
+    'bookings',
+    scope.db
+      .select({
+        tenantId: bookings.tenantId,
+        bookingId: bookings.id,
+        status: bookings.status,
+        updatedAt: bookings.updatedAt,
+        className: classes.name,
+        startsAt: classes.startsAt,
+        endsAt: classes.endsAt,
+        classCancelled: classes.cancelled,
+        instructorName: users.name,
+        siteName: sites.name,
+        addressLine: sites.addressLine,
+        city: sites.city,
+      })
+      .from(bookings)
+      .innerJoin(classes, and(eq(classes.id, bookings.classId), eq(classes.tenantId, scope.tenantId)))
+      .innerJoin(sites, and(eq(sites.id, classes.siteId), eq(sites.tenantId, scope.tenantId)))
+      .leftJoin(users, and(eq(users.id, classes.instructorId), eq(users.tenantId, scope.tenantId)))
+      .where(
+        and(eq(bookings.tenantId, scope.tenantId), eq(bookings.memberId, memberId), gt(classes.startsAt, now)),
+      )
+      .orderBy(asc(classes.startsAt))
+      .all(),
+  );
+  return rows.map((row) => ({
+    bookingId: row.bookingId,
+    status: row.status,
+    updatedAt: row.updatedAt,
+    className: row.className,
+    startsAt: row.startsAt,
+    endsAt: row.endsAt,
+    classCancelled: row.classCancelled,
+    instructorName: row.instructorName,
+    site: { name: row.siteName, addressLine: row.addressLine, city: row.city },
+  }));
+}
+
 export function toClassSnapshot(row: Class): ClassSnapshot {
   return {
     id: row.id,
@@ -201,64 +254,123 @@ export function insertBooking(scope: TenantScope, values: Omit<Booking, 'tenantI
     .run();
 }
 
-export interface FillRateRow {
-  readonly siteId: string;
-  readonly classes: number;
-  readonly capacity: number;
-  readonly booked: number;
-  readonly attended: number;
+export interface ClassFillRows {
+  readonly classes: ClassFillClass[];
+  readonly bookings: ClassFillBookingCount[];
 }
 
 /**
- * Capacity and bookings per site over a window. Two queries rather than one:
- * joining bookings to classes and summing capacity in the same statement
- * multiplies capacity by the number of bookings, which is how the old fill-rate
- * report managed to report 340%.
+ * What the class fill report counts: the classes that are not cancelled and
+ * start in [from, to), with their site and its timezone, and how many
+ * place-holding and waitlisted bookings each has per status. Two queries rather
+ * than one joined row per booking: summing capacity over bookings joined to
+ * classes multiplies capacity by the number of bookings, which is how the old
+ * fill-rate report managed to report 340%. Bookings are counted in SQL, so a
+ * 730-day window at Nordic Fitness Group's volume loads a few rows per class,
+ * not one object per booking.
  */
-export function fillRateBySite(scope: TenantScope, window: { from: string; to: string }): FillRateRow[] {
-  const capacityRows = scope.db
-    .select({
-      siteId: classes.siteId,
-      classes: count(),
-      capacity: sql<number>`coalesce(sum(${classes.capacity}), 0)`,
-    })
-    .from(classes)
-    .where(
-      and(
-        eq(classes.tenantId, scope.tenantId),
-        eq(classes.cancelled, false),
-        gte(classes.startsAt, window.from),
-        lt(classes.startsAt, window.to),
-      ),
-    )
-    .groupBy(classes.siteId)
-    .all();
+export function classFillRows(scope: TenantScope, window: { from: string; to: string }): ClassFillRows {
+  const inWindow = and(
+    eq(classes.tenantId, scope.tenantId),
+    eq(classes.cancelled, false),
+    gte(classes.startsAt, window.from),
+    lt(classes.startsAt, window.to),
+  );
 
-  const bookingRows = scope.db
+  const classRows = guard(
+    scope,
+    'classes',
+    scope.db
+      .select({
+        tenantId: classes.tenantId,
+        id: classes.id,
+        siteId: classes.siteId,
+        siteName: sites.name,
+        timezone: sites.timezone,
+        startsAt: classes.startsAt,
+        capacity: classes.capacity,
+      })
+      .from(classes)
+      .innerJoin(sites, and(eq(sites.id, classes.siteId), eq(sites.tenantId, scope.tenantId)))
+      .where(inWindow)
+      .all(),
+  );
+
+  const bookingRows = guard(
+    scope,
+    'bookings',
+    scope.db
+      .select({
+        tenantId: bookings.tenantId,
+        classId: bookings.classId,
+        status: bookings.status,
+        count: count(),
+      })
+      .from(bookings)
+      .innerJoin(classes, eq(classes.id, bookings.classId))
+      .where(
+        and(
+          eq(bookings.tenantId, scope.tenantId),
+          inArray(bookings.status, ['booked', 'attended', 'no_show', 'waitlisted']),
+          inWindow,
+        ),
+      )
+      .groupBy(bookings.tenantId, bookings.classId, bookings.status)
+      .all(),
+  );
+
+  return {
+    classes: classRows.map(({ id, siteId, siteName, timezone, startsAt, capacity }) => ({
+      id,
+      siteId,
+      siteName,
+      timezone,
+      startsAt,
+      capacity,
+    })),
+    bookings: bookingRows.map(({ classId, status, count }) => ({ classId, status, count })),
+  };
+}
+
+export interface BookingOutcomeRow {
+  readonly tenantId: string;
+  readonly tenantName: string;
+  readonly siteName: string;
+  readonly timezone: string;
+  readonly memberId: string;
+  readonly startsAt: string;
+  readonly status: string;
+}
+
+/**
+ * Every booked, attended or no-show booking on a class that was not cancelled and
+ * starts in [from, to), across all tenants. Callers bucket by site-local day.
+ */
+export function allBookingOutcomes(
+  scope: AdminScope,
+  window: { from: string; to: string },
+): BookingOutcomeRow[] {
+  return scope.db
     .select({
-      siteId: classes.siteId,
-      booked: sql<number>`sum(case when ${bookings.status} in ('booked','attended','no_show') then 1 else 0 end)`,
-      attended: sql<number>`sum(case when ${bookings.status} = 'attended' then 1 else 0 end)`,
+      tenantId: bookings.tenantId,
+      tenantName: tenants.name,
+      siteName: sites.name,
+      timezone: sites.timezone,
+      memberId: bookings.memberId,
+      startsAt: classes.startsAt,
+      status: bookings.status,
     })
     .from(bookings)
-    .innerJoin(classes, eq(bookings.classId, classes.id))
+    .innerJoin(classes, and(eq(classes.id, bookings.classId), eq(classes.tenantId, bookings.tenantId)))
+    .innerJoin(sites, and(eq(sites.id, classes.siteId), eq(sites.tenantId, classes.tenantId)))
+    .innerJoin(tenants, eq(tenants.id, bookings.tenantId))
     .where(
       and(
-        eq(bookings.tenantId, scope.tenantId),
         eq(classes.cancelled, false),
+        inArray(bookings.status, ['booked', 'attended', 'no_show']),
         gte(classes.startsAt, window.from),
         lt(classes.startsAt, window.to),
       ),
     )
-    .groupBy(classes.siteId)
     .all();
-
-  const byBookings = new Map(bookingRows.map((r) => [r.siteId, r]));
-  return capacityRows.map((row) => ({
-    siteId: row.siteId,
-    classes: row.classes,
-    capacity: row.capacity,
-    booked: byBookings.get(row.siteId)?.booked ?? 0,
-    attended: byBookings.get(row.siteId)?.attended ?? 0,
-  }));
 }

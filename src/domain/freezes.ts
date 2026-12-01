@@ -101,6 +101,52 @@ export function extendBinding(
   return addDays(bindingUntil, freeze.days);
 }
 
+/**
+ * Removing a freeze gives back the binding days it will no longer use.
+ *
+ * `removedOn` itself stays frozen: the card only works again after the night's
+ * access sync. So a freeze removed before it starts gives back its whole length,
+ * one removed part-way keeps the days up to and including `removedOn`, and one
+ * removed on its last day gives back nothing.
+ */
+export function releaseBinding(
+  bindingUntil: PlainDate | null,
+  freeze: StoredFreeze,
+  removedOn: PlainDate,
+): PlainDate | null {
+  if (bindingUntil === null) return null;
+  const firstDayBack = maxPlainDate(freeze.startsOn, addDays(removedOn, 1));
+  const unusedDays = Math.max(0, differenceInDays(freeze.endsOn, firstDayBack) + 1);
+  return subDays(bindingUntil, unusedDays);
+}
+
+/**
+ * What is left of a freeze removed on `removedOn`. The days already frozen
+ * happened: the member was not billed for them and they stay on the binding
+ * period, so a freeze that has started is cut short at `removedOn` and kept.
+ * `null` when it had not started, and nothing of it remains.
+ */
+export function freezeAfterRemoval(freeze: StoredFreeze, removedOn: PlainDate): StoredFreeze | null {
+  if (freeze.startsOn > removedOn) return null;
+  return { startsOn: freeze.startsOn, endsOn: freeze.endsOn < removedOn ? freeze.endsOn : removedOn };
+}
+
+/**
+ * The end of a binding period of `months` that starts on `startsOn`, pushed out
+ * by every frozen day from `startsOn` on. A plan change starts a new binding
+ * period this way, so a freeze running at the time, or booked ahead, extends it
+ * exactly as it would have extended the old one.
+ */
+export function bindingFrom(
+  startsOn: PlainDate,
+  months: number,
+  freezes: readonly StoredFreeze[],
+): PlainDate {
+  const committedUntil = addMonths(startsOn, months);
+  const lastFrozenDay = freezes.reduce((latest, f) => maxPlainDate(latest, f.endsOn), startsOn);
+  return addDays(committedUntil, frozenDaysInPeriod(freezes, { from: startsOn, to: lastFrozenDay }));
+}
+
 export interface FreezeRequest {
   readonly startsOn: PlainDate;
   readonly months: number;

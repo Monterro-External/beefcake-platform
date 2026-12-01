@@ -45,6 +45,20 @@ test.describe('a member books a class', () => {
           .get(klass.classId, login.memberId) as { status: string },
     );
     expect(afterCancel.status).toBe('cancelled');
+
+    // The member cancelled it themselves, and the event says so.
+    const event = withDb(
+      (db) =>
+        db
+          .prepare(
+            `select e.payload_json as payload
+               from events e join bookings b on b.id = e.subject_id
+              where e.action = 'booking.cancelled' and b.class_id = ? and b.member_id = ?
+              order by e.at desc limit 1`,
+          )
+          .get(klass.classId, login.memberId) as { payload: string },
+    );
+    expect((JSON.parse(event.payload) as { reason: string }).reason).toBe('member');
   });
 
   test('joins the waitlist when the class is full, and is promoted when a spot frees up', async ({

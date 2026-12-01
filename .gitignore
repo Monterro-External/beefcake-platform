@@ -6,6 +6,10 @@ coverage/
 playwright-report/
 blob-report/
 test-results/
+# Playwright MCP console logs: unignored, every log line triggers a dev rebuild
+.playwright-mcp/
+# Saved sign-in state (storageState) is never committed
+playwright/.auth/
 *.tsbuildinfo
 next-env.d.ts
 
@@ -15,6 +19,7 @@ data/*.db
 data/*.db-shm
 data/*.db-wal
 data/.last-seed.json
+data/*.log
 
 .env
 .env.local
@@ -22,3 +27,13 @@ data/.last-seed.json
 
 # Local Obsidian workspace
 .obsidian/
+
+# design-sync (Claude Design): staged scripts, build output, machine state
+.ds-sync/
+ds-bundle/
+.design-sync/.cache/
+.design-sync/learnings/
+.design-sync/node_modules
+
+# Aspire local state
+.aspire/

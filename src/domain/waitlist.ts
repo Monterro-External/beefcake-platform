@@ -62,6 +62,13 @@ export function renumberWaitlist(bookings: readonly BookingSnapshot[]): Array<{ 
   return waitlist(bookings).map((b, i) => ({ bookingId: b.id, position: i + 1 }));
 }
 
+export type CancelReason = 'member' | 'front_desk';
+
+/** Who cancelled a booking: the member in the member app, or staff on their behalf. */
+export function cancelReasonFor(actorRole: string): CancelReason {
+  return actorRole === 'member' ? 'member' : 'front_desk';
+}
+
 export function overlaps(a: ClassSnapshot, b: ClassSnapshot): boolean {
   return a.startsAt < b.endsAt && b.startsAt < a.endsAt;
 }

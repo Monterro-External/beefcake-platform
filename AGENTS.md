@@ -1,5 +1,8 @@
 # AGENTS.md
 
+Shared repository instructions for all coding assistants and contributors.
+Keep project rules here and in the linked docs, independent of the tool used.
+
 Be extremely concise.
 End each plan with the open questions.
 
@@ -10,8 +13,9 @@ adapters. A tenant is worth 30k SEK to 4 MSEK a year; ten key accounts are ~35%
 of ARR, so size every report, export and job against Nordic Fitness Group
 (15 sites, ~22,000 members).
 
-`CLAUDE.md` holds the rules that have caused incidents and the files to leave
-alone. Read it before the first change. This file is the map.
+Read `docs/agents/rules.md` before the first change: it holds the rules that
+have caused incidents and the files to leave alone. Before changing an area, read
+its section of `CODING_STANDARDS.md`. This file is the map.
 
 ## Stack
 
@@ -19,7 +23,7 @@ alone. Read it before the first change. This file is the map.
 - Drizzle ORM on better-sqlite3. Schema in `src/db/schema.ts`, SQL migrations in `src/db/migrations/`.
 - Tailwind 4; tokens in `tokens/tokens.json`; components in `src/components/ui`.
 - Vitest unit tests in `tests/unit/`, a handful of Playwright flows in `tests/e2e/`.
-- No queue, no auth in dev (persona switcher), no external services: fakes write to `outbox`.
+- No queue, no auth in dev (persona switcher), no external services by default: fakes write to `outbox`; the intent engine goes live only with `INTENT_ENGINE=live` (ADR-0010).
 - Ids are prefixed text (`ten_`, `sit_`, `mem_`, `sub_`, `chg_`), see `ID_PREFIXES` in `src/db/ids.ts`.
 
 ## Code by concept
@@ -27,7 +31,7 @@ alone. Read it before the first change. This file is the map.
 | Concept | Where | Symbols |
 |---|---|---|
 | Tenant isolation | `src/db/repositories/scope.ts` | `TenantScope`, `AdminScope`, `guard()`, `impersonate()` |
-| Data access | `src/db/repositories/` | `membersRepo`, `paymentsRepo`, ... via `index.ts` |
+| Data access | `src/db/repositories/` | `import * as membersRepo from '@/db/repositories/members'`; reports in `src/export/reports.ts` (ADR-0009) |
 | Money | `src/domain/money.ts` | `Money`, `Currency`, `Rounding`, `allocate()`, `prorate()` |
 | Calendar time | `src/domain/dates.ts` | `PlainDate`, `localDay()`, `addMonths()`, `BillingPeriod` |
 | Subscription state | `src/domain/subscriptions.ts` | `effectiveStatus()`, `isBillableIn()`, `canChangePlan()` |
@@ -41,6 +45,7 @@ alone. Read it before the first change. This file is the map.
 | Signal exports and reports | `src/export/` | `exportSignals()`, `tenantHealth()`, `churnWithPaymentLag()` |
 | Surfaces | `src/app/(tenant)`, `(member)`, `(admin)` | `/app`, `/me`, `/admin`; server actions in `src/app/actions/` |
 | Timezones | `src/domain/dates.ts` | `TIMEZONES`; `timezoneForCountry()` in `src/jobs/runner.ts` |
+| Acceptance specs and PR evidence | `specs/`, `tests/e2e/<feature>/`, `.github/scripts/` | `recordEvidence`, `@acceptance`, `// spec:` header, `parseGherkin()`, `resolveSpecs()` |
 
 ## Commands
 
@@ -52,6 +57,7 @@ npm run db:reset -- --today 2026-11-12 --seed my-experiment   # same story shift
 npm run dev                                # http://localhost:3000, persona switcher in the header
 npm run lint && npm run typecheck && npm test                 # what CI runs, with TZ=UTC
 npm run test:e2e                           # needs a seeded db; starts the dev server itself
+npm run aspire:start                       # the site under Aspire on :3000; /start-site also lists every link
 npm run jobs:payment-run -- --now 2026-09-25 --tenant ten_000000b --dry-run
 npm run export:signals -- --since 2026-01-01 --out ../beefcake-product/signals/platform/
 npm run db:studio                          # browse data/beefcake.db ($BEEFCAKE_DB to relocate)
@@ -60,6 +66,18 @@ npm run db:studio                          # browse data/beefcake.db ($BEEFCAKE_
 Start with tenant Puls Träning for ordinary work, Nordic Fitness Group for volume.
 
 ## Workflows
+
+### Gitflow
+
+- Start ordinary work from `origin/develop`; target PRs at `develop`.
+- Use `feature/<topic>`. Start `release/<version>` from `develop` and
+  `hotfix/<version>` from `main`.
+- If a tool requires a branch namespace, use `<tool>/feature/<topic>`,
+  `<tool>/release/<version>` or `<tool>/hotfix/<version>` with the same flow.
+- Use merge commits. Return releases and hotfixes to `develop`; also return
+  hotfixes to an active release branch. Tag releases on `main` as `vX.Y.Z`.
+- Follow `docs/gitflow.md`. Never push ordinary work directly to `main` or
+  `develop`.
 
 ### Change domain behaviour
 
@@ -86,11 +104,36 @@ Start with tenant Puls Träning for ordinary work, Nordic Fitness Group for volu
 4. Read the matching runbook in `docs/runbooks/` before changing anything.
 5. Fix in `src/domain/` with a unit test at the boundary, then re-run the same command. Identical seed and today give an identical database, so the diff is the fix.
 
+### Read the logs after a test run
+
+Every e2e run, and every manual check of a change in the browser, ends with
+reading what the server did, not only the test verdict.
+
+1. Read Playwright's output: the list reporter, then `test-results/` (error context, trace, video) for each failure.
+2. An e2e run starts its own server on :3100 and never reuses one (`playwright.config.ts`), so the server side of the run is in `data/e2e-dev.log`, rewritten on each run. `npm run dev` on its own logs to `data/dev.log`. An error or a 4xx/5xx there that no test asserted on gets reported too.
+3. A manual check against the site under Aspire (`npm run aspire:start`, :3000) is in Aspire: `aspire logs web --search <text>` (console), `aspire otel logs web` and `aspire otel traces web` (spans with status).
+4. CI has no AppHost: Playwright's output, plus the dev log the job prints when Playwright fails.
+
+### Product ticket to implementation tickets
+
+Run `git fetch origin` first, then read the glossary and ADRs from `origin/develop` and write doc changes in a worktree from it: the shared checkout may be on an older branch, and an unfetched `origin/develop` may be stale.
+
+1. `/grill-with-docs <BCPRO-id>`: settle the design; the glossary and ADRs are updated as terms land.
+2. `/to-spec`: publish the BCPLA Spec, its first line linking the BCPRO ticket.
+3. `/spec-to-scenarios <spec-id>`: add the criteria and the Gherkin to the Spec.
+4. `/to-tickets <spec-id>`: the implementation tickets, as vertical slices with blocking edges. Never create them by hand. A ticket that makes no acceptance scenario pass says `Covers: none`; one with no `Covers:` line claims every scenario.
+5. The Playwright planner runs once the feature's screens exist, not before.
+
+The skills that start each step are user-invoked: an agent finishing one step names the next and stops.
+
 Implementing a screen from a Figma URL follows `docs/agents/design-system.md`.
 
 ## Docs
 
-- `docs/domain-glossary.md`: canonical vocabulary with edge cases; the three layers, segments, plans, money, classes, access, signals. No root `CONTEXT.md`.
+- `docs/agents/rules.md`: shared engineering rules and files requiring discussion.
+- `CODING_STANDARDS.md`: coding standards per area, each rule with an example to copy. Why each rule exists is in `docs/coding-standards/decisions.md`; open questions and scan sessions live beside it.
+- `docs/gitflow.md`: branches, pull requests, releases, hotfixes and CI.
+- `docs/domain-glossary.md`: canonical vocabulary with edge cases; the three layers, segments, plans, money, classes, access, signals. No root `GLOSSARY.md`.
 - `docs/adr/0001-tenant-id-on-every-table.md`: isolation via `tenant_id` everywhere plus a repository layer.
 - `docs/adr/0002-money-as-minor-units.md`: integer minor units with explicit currency and rounding.
 - `docs/adr/0003-tenant-settings-as-kv.md`: one key-value table, defaults in one module.
@@ -99,6 +142,8 @@ Implementing a screen from a Figma URL follows `docs/agents/design-system.md`.
 - `docs/adr/0006-job-runner-without-a-queue.md`: jobs are idempotent scripts a scheduler runs.
 - `docs/adr/0007-sqlite-for-now.md`: one SQLite file, and the conditions for leaving it.
 - `docs/adr/0008-three-surfaces-one-application.md`: tenant, member and admin in one Next.js app.
+- `docs/adr/0009-report-queries-in-export.md`: cross-entity report queries live in `src/export/reports.ts`.
+- `docs/adr/0010-intent-engine-is-the-first-live-service.md`: the intent engine's live clients, its fake, route handlers and the breaker.
 - `docs/runbooks/payment-run-failed.md`: 07:00 and the run has not finished, or a double charge.
 - `docs/runbooks/access-sync-stuck.md`: a door on a stale allow-list, or the sync-lag alert.
 - `docs/runbooks/tenant-onboarding.md`: signed contract to a gym that charges and opens its door.
@@ -106,5 +151,21 @@ Implementing a screen from a Figma URL follows `docs/agents/design-system.md`.
 - `docs/agents/issue-tracker.md`: Linear via MCP; team `BCPLA`, product tickets in `BCPRO` read-only.
 - `docs/agents/triage-labels.md`: the five triage roles mapped to label strings.
 - `docs/agents/design-system.md`: implementing from Figma with `tokens/figma-map.json`.
+- `docs/testing/pr-evidence.md`: the BCPLA Spec issue holds the Gherkin, `specs/` the Playwright plans; agents and PR evidence.
+- `docs/test-tags.md`: the one list of test tags (ticket, area, type, run).
 - `docs/figma-design-system-plan.md`: the three Figma files and the plan for the library.
 - `docs/figma-design-system-step3.md`: the token decisions handed into the codebase.
+
+## Agent skills
+
+### Issue tracker
+
+Linear via MCP: team `BCPLA`, with Product Tickets in `BCPRO` (read-only). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels, in a Linear `triage` label group. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `docs/domain-glossary.md` and `docs/adr/`. See `docs/agents/domain.md`.
