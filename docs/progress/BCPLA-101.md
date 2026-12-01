@@ -14,7 +14,7 @@ Delete this file before the PR is merged.
 | Ticket | Title | Blocked by | State |
 |---|---|---|---|
 | 102 | Must-pass, margins of error, comparison | — | in progress |
-| 105 | Daily outcome report from events | — | in progress |
+| 105 | Daily outcome report from events | — | merged |
 | 106 | Outcome on the Langfuse trace | — | in progress |
 | 108 | One file per catalogue entry, view map | — | merged |
 | 118 | "AI features" standard | — | merged |
@@ -41,7 +41,10 @@ AS-1..AS-12: not yet written.
 - 2026-12-01: integration branch created; Per said go for all 18, write the phrases myself.
 - 118 merged (648a624); 108 merged (d433e37). "Test:" commits use --no-verify because the hook typechecks; later commits go through it.
 - 108 decisions: an intent's view is the page where the task is done (member page for freeze); views every role may open have permission null.
+- 105 merged (a428310). From now on "Test:" commits carry throwing stubs instead of --no-verify (one --no-verify was refused).
 
 ## Open questions
+
+- 105: the report counts how many fields were corrected, not which ones; `intent.confirmed` carries only a count and the Spec keeps the events' contract. Add field ids to the payload?
 
 - Live measurement needs Per's keys; tickets that "set from the measurement" (113, 119) use the fake unless keys are provided.
