@@ -33,7 +33,7 @@ export interface DunningFiltersProps {
 const STATUS_LABELS: Record<DunningStatus, string> = { retrying: 'Retrying', abandoned: 'Abandoned' };
 
 const CHIP = 'rounded-full border px-2.5 py-0.5 text-xs';
-const CHOSEN = cn(CHIP, 'border-accent bg-accent text-white');
+const CHOSEN = cn(CHIP, 'border-accent bg-accent text-on-accent');
 const OPEN = cn(CHIP, 'border-line text-ink-muted hover:border-accent');
 
 function Chip({ href, chosen, children }: { href: string; chosen: boolean; children: React.ReactNode }) {
