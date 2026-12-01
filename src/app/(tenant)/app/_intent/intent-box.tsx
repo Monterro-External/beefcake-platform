@@ -25,12 +25,18 @@
  *
  * A confirmed intent card, and intent cards that close without Confirm, are
  * each sent as a usage event (`usage-tracker.ts`); nothing else leaves the box.
+ *
+ * By screen width: from 1024 px the intent cards lie side by side. From 768 px
+ * (a tablet at the desk) they stack in one column, the first open and each
+ * other one a title row that opens on tap; controls are at least 44 px high and
+ * a tap on the completion accepts it. Below 768 px there is no box, so nothing
+ * is typed and nothing is asked.
  */
 
 import { useEffect, useRef, useState, useTransition } from 'react';
 import type { ActionResult } from '@/app/actions/subscriptions';
 import { acknowledgeIntentNotice } from '@/app/actions/intent-box';
-import { Button, Card, Completion, FocusRing, Input, Skeleton } from '@/components/ui';
+import { Button, Card, Completion, FOCUS_RING, FocusRing, Input, Skeleton } from '@/components/ui';
 import { subProcessorsWithCountries } from '@/domain/intent-opt-in';
 import { TYPING_PAUSE_MS } from '@/domain/intent-usage';
 import type { AskAnswer, IntentCard } from '@/domain/intents';
@@ -51,6 +57,13 @@ const REASK_MS = 60_000;
 /** What Enter moves to: the first control of the first intent card that staff can use. */
 const FIRST_CONTROL =
   'input:not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href]';
+
+/**
+ * A tablet at the desk is worked by touch: below 1024 px every control under the
+ * box is at least 44 px high. Set on the wrappers, so it holds for whatever
+ * control a field draws.
+ */
+const TOUCH_TARGETS = 'max-lg:[&_:is(button,input,select)]:min-h-11';
 
 const GAVE_UP_TEXT = 'No answer after 10 seconds, so this was given up. Type it again, or use the menu above.';
 
@@ -108,6 +121,8 @@ export function IntentBox({
       onLeave();
     };
   }, [usage]);
+  /** The intent cards opened by a tap on their title row, on a screen where they stack. */
+  const [opened, setOpened] = useState<readonly string[]>([]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
@@ -226,6 +241,7 @@ export function IntentBox({
       shownIds.current = [];
       setCards([]);
       setEdits({});
+      setOpened([]);
       setBusy(false);
     } else {
       showOrAsk(next.trim(), edits);
@@ -250,6 +266,12 @@ export function IntentBox({
       if (busy) actWhenAnswered.current = true;
       else focusFirstCard();
     }
+  }
+
+  /** A tap on the completion accepts it, as Tab does, and leaves the cursor in the box. */
+  function onAcceptCompletion(): void {
+    onType(text + completion);
+    input.current?.focus();
   }
 
   function onResult(card: IntentCard, result: ActionResult): void {
@@ -285,7 +307,7 @@ export function IntentBox({
   const completion = completionFor(text, [...cards.map((card) => card.name), ...intentNames]);
 
   return (
-    <div className="relative border-b border-line bg-surface-raised" aria-busy={busy}>
+    <div className="relative hidden border-b border-line bg-surface-raised md:block" aria-busy={busy}>
       <div className="mx-auto flex h-12 max-w-shell items-center gap-3 px-6">
         <FocusRing className="relative flex-1">
           <Input
@@ -302,7 +324,7 @@ export function IntentBox({
               if (!acknowledged) setNoticeOpen(true);
             }}
           />
-          <Completion typed={text} rest={completion} />
+          <Completion typed={text} rest={completion} onAccept={onAcceptCompletion} />
         </FocusRing>
         <span className="text-xs text-ink-muted" aria-hidden="true">
           ⌘K
@@ -311,7 +333,7 @@ export function IntentBox({
 
       {noticeOpen && !acknowledged && (
         <div className="absolute inset-x-0 top-full z-10">
-          <div className="mx-auto max-w-shell px-6 pt-2">
+          <div className={cn('mx-auto max-w-shell px-6 pt-2', TOUCH_TARGETS)}>
             <div role="note" aria-label="Before your first use" className="lg:w-1/2">
               <Card title="Before your first use">
                 <p>
@@ -335,7 +357,7 @@ export function IntentBox({
 
       {acknowledged && (shown.length > 0 || busy || gaveUp) && (
         <div className="absolute inset-x-0 top-full z-10">
-          <div className="mx-auto max-w-shell px-6 pt-2">
+          <div className={cn('mx-auto max-w-shell px-6 pt-2', TOUCH_TARGETS)}>
             {gaveUp ? (
               <div className="lg:w-1/2">
                 <Card>
@@ -354,20 +376,40 @@ export function IntentBox({
               </div>
             ) : (
               <div ref={cardsRegion} role="region" aria-label="Intent cards" className="flex flex-wrap items-start gap-3">
-                {shown.map((card, index) => (
-                  <div key={card.intentId} className={cn('w-full', index === 0 ? 'lg:w-1/2' : 'lg:w-1/4')}>
-                    <IntentCardView
-                      card={card}
-                      edits={edits[card.intentId] ?? {}}
-                      result={results[card.intentId] ?? null}
-                      settled={settled[card.intentId] !== undefined}
-                      onEdit={(fieldId, value) => onEdit(card.intentId, fieldId, value)}
-                      onResult={(result) => onResult(card, result)}
-                      // A link in an answer opens another page: the box empties, so no card lies over it.
-                      onLeave={() => onType('')}
-                    />
-                  </div>
-                ))}
+                {shown.map((card, index) => {
+                  // Where the cards stack, only the first is open until staff tap another's title row.
+                  const closed = index > 0 && !opened.includes(card.intentId);
+                  return (
+                    <div key={card.intentId} className={cn('w-full', index === 0 ? 'lg:w-1/2' : 'lg:w-1/4')}>
+                      {closed && (
+                        <button
+                          type="button"
+                          aria-expanded={false}
+                          className={cn(
+                            'flex w-full items-center justify-between gap-3 rounded border border-line bg-surface-raised px-4 text-left lg:hidden',
+                            FOCUS_RING,
+                          )}
+                          onClick={() => setOpened((current) => [...current, card.intentId])}
+                        >
+                          <span className="font-medium">{card.name}</span>
+                          <span className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{card.area}</span>
+                        </button>
+                      )}
+                      <div className={cn(closed && 'max-lg:hidden')}>
+                        <IntentCardView
+                          card={card}
+                          edits={edits[card.intentId] ?? {}}
+                          result={results[card.intentId] ?? null}
+                          settled={settled[card.intentId] !== undefined}
+                          onEdit={(fieldId, value) => onEdit(card.intentId, fieldId, value)}
+                          onResult={(result) => onResult(card, result)}
+                          // A link in an answer opens another page: the box empties, so no card lies over it.
+                          onLeave={() => onType('')}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

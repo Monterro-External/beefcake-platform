@@ -571,14 +571,19 @@ export function Chip({
  * typed. It lies over an Input inside a `relative` wrapper, with the Input's own
  * padding, so `rest` starts where the typed text ends. The typed text is there
  * for its width only. Decoration: accepting it (Tab, or a tap) is the box's job.
+ * With `onAccept`, the greyed rest takes a tap below 1024 px, where a tablet has
+ * no Tab key; from 1024 px a click goes through to the Input as before.
  */
 export function Completion({
   typed,
   rest,
+  onAccept,
   className,
 }: {
   typed: string;
   rest: string;
+  /** Called when the greyed rest is tapped on a screen narrower than 1024 px. */
+  onAccept?: () => void;
   className?: string;
 }) {
   if (rest === '') return null;
@@ -591,7 +596,14 @@ export function Completion({
       )}
     >
       <span className="invisible">{typed}</span>
-      <span className="text-ink-muted">{rest}</span>
+      <span
+        className={cn('text-ink-muted', onAccept !== undefined && 'max-lg:pointer-events-auto max-lg:cursor-pointer')}
+        // Keeps the cursor in the Input under it.
+        onMouseDown={onAccept === undefined ? undefined : (event) => event.preventDefault()}
+        onClick={onAccept}
+      >
+        {rest}
+      </span>
     </span>
   );
 }
