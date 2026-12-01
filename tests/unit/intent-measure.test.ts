@@ -17,7 +17,13 @@ import { PINNED_TODAY } from '@/db/seed/options';
 import type { PlainDate } from '@/domain/dates';
 import { type Phrase, phraseId } from '@/domain/intent-evals';
 import { INTENT_ASK_TRACE } from '@/domain/intent-log';
-import { type LangfuseAnswer, type LangfuseRequest, createFakeIntentEngine } from '@/integrations';
+import {
+  type IntentEngine,
+  type LangfuseAnswer,
+  type LangfuseRequest,
+  createFakeIntentEngine,
+  observeIntentEngine,
+} from '@/integrations';
 import { measuredAsk } from '@/intent-measure/ask';
 import { type CliDeps, latestMeasurement, main, parseArgs } from '@/intent-measure/cli';
 import { EXPERIMENT_TRACE, createMeasureLog, measureLog } from '@/intent-measure/log';
@@ -25,6 +31,7 @@ import {
   type AskResult,
   type ExperimentItem,
   type MeasureLog,
+  type MeasuredAsk,
   type MeasuredCall,
   measurementSummary,
   runMeasurement,
@@ -647,7 +654,17 @@ describe('npm run intent:measure', () => {
 
   it('shows time and cost columns for a run against the fake, and the last run’s figures beside them', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'beefcake-intent-measure-speed-'));
-    const run = deps({ env: {}, fake: () => createFakeIntentEngine() });
+    // Each phrase asked of the engine the command chose, so the fake's own token use reaches the summary.
+    const engineAsk = (engine: IntentEngine): { ask: MeasuredAsk } => ({
+      ask: async (text) => {
+        const calls: MeasuredCall[] = [];
+        const observed = observeIntentEngine(engine, ({ text: _text, ...call }) => void calls.push(call));
+        await observed.decide({ text, questions: { on_topic: { type: 'yes_no', instructions: 'Is this about the gym?' } } });
+        await observed.read({ text, details: { name: 'a name' } });
+        return { ok: true, answer: { firstCard: null, typed: [] }, cards: [], calls };
+      },
+    });
+    const run = deps({ env: {}, fake: () => createFakeIntentEngine(), ask: engineAsk });
     await main(['--fake', '--out', dir, '--runs', '1'], { ...run, today: () => '2026-12-04' as PlainDate });
     const first = readFileSync(join(dir, '2026-12-04-fake-fake.md'), 'utf8');
     expect(first).toContain('## Speed and cost');
