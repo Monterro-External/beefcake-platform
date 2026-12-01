@@ -170,7 +170,7 @@ The planner must not test the measurement, its comparison, cost, calibration, he
 - **Accounts:** personas through `openAs(page, context, role, tenantName)` in `tests/e2e/intent-box/intent-box.ts`, with front desk and owner for Puls Träning. Verified.
 - **Data:** Sara Lind and the `intent_box` flag come from the intent box's writable fixture (`arrange.flag`, as in BCPLA-85's tests), removed when the test ends. Verified for BCPLA-85.
 - **Outside services:** the intent engine is the deterministic fake (ADR-0010). Being told to take a text for a signpost, Something else, a view or no view is **missing**; it comes with BCPLA-109 and BCPLA-112. No test calls TypeSafe, Grunden or Langfuse.
-- **Tests:** one per scenario under `tests/e2e/intent-catalogue/`, tagged `@BCPLA-101 @intent-box @acceptance` plus the type tag, titled with the scenario name and id, and recorded with `recordEvidence`.
+- **Tests:** one per scenario under `tests/e2e/intent-catalogue/`, tagged `@BCPLA-101 @intent-box @acceptance` plus the type tag, and `@smoke` on AS-1, AS-4 and AS-11, titled with the scenario name and id, and recorded with `recordEvidence`.
 
 ## 7. Request for the planner (for later)
 
