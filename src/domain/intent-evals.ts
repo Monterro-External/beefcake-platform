@@ -74,10 +74,12 @@ export interface Answer {
   readonly typed: readonly TypedAnswer[];
   /** The signpost, or `something-else`, that ranked first; null when none did. Left out by older answers. */
   readonly signpost?: string | null;
+  /** The view the view link opens; null when none is offered. Left out by older answers. */
+  readonly view?: string | null;
 }
 
 /** The answer in an ask's intent cards: the first card and its typed-detail fields. */
-export function answerOf(cards: readonly IntentCard[], signpost: string | null = null): Answer {
+export function answerOf(cards: readonly IntentCard[], signpost: string | null = null, _view: string | null = null): Answer {
   const [first] = cards;
   if (first === undefined) return { firstCard: null, typed: [], signpost };
   return {
@@ -110,6 +112,7 @@ export interface Scores {
    * names none) ranked first. Not part of the bar and not of must-pass.
    */
   readonly rightSignpost?: number;
+  readonly rightView?: number;
 }
 
 export function scoreAnswer(phrase: Phrase, answer: Answer): Scores {
@@ -171,6 +174,14 @@ export function signpostsByLanguage(asks: readonly ScoredAsk[]): LanguageSignpos
     byLang.set(ask.lang, tally);
   }
   return [...byLang].map(([lang, tally]) => ({ lang, ...tally }));
+}
+
+export function expectedView(_phrase: Phrase): string {
+  throw new Error('not implemented');
+}
+
+export function viewLinksByLanguage(_asks: readonly ScoredAsk[]): LanguageSignposts[] {
+  throw new Error('not implemented');
 }
 
 /** A stable id for a phrase, so its dataset item survives reordering the file. */

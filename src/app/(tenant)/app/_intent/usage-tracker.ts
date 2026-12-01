@@ -47,6 +47,8 @@ export interface UsageTracker {
   confirmed(intentId: string, fieldsCorrected: number, traceId?: string): void;
   /** Staff pressed Wrong? on this intent's card: the intent cards close, reported. */
   reported(intentId: string): void;
+  /** Staff pressed Wrong? on the view link to this view, from the answer with this trace id. */
+  reportedView(viewId: string, traceId?: string): void;
   /** The page, or the box, is going away. */
   left(): void;
 }
@@ -107,6 +109,9 @@ export function createUsageTracker(
       const trace = shownTrace;
       closing(reported(usage, intentId, now()));
       if (trace !== undefined) reportedTraces.add(trace);
+    },
+    reportedView() {
+      throw new Error('not implemented');
     },
     left: () => closing(left(usage, now())),
   };

@@ -14,7 +14,7 @@
  * passed in.
  */
 
-import { CATALOGUE_INTENTS, NO_CARD_ENTRIES } from './intent-catalogue';
+import { CATALOGUE_INTENTS, NO_CARD_ENTRIES, VIEW_MAP } from './intent-catalogue';
 import type {
   CatalogueEntry,
   ChoiceField,
@@ -27,6 +27,8 @@ import type {
   IntentKind,
   NumberField,
   TextField,
+  ViewEntry,
+  ViewPermission,
 } from './intent-catalogue/entry';
 import { type PlainDate, isPlainDate } from './dates';
 import { datesTyped } from './typed-dates';
@@ -198,6 +200,10 @@ export const INTENT_QUESTION = 'intent';
 export const ON_TOPIC_QUESTION = 'on_topic';
 /** Whether the typed text holds personal data, for the per-card notice (user story 33). */
 export const PERSONAL_DATA_QUESTION = 'personal_data';
+/** Which view of the view map the text asks for: a question of its own, never options in the intent question. */
+export const VIEW_QUESTION = 'view';
+/** The view question's option for a text that asks for none of the views. */
+export const NO_VIEW = 'No page';
 
 export function fieldQuestion(intentId: string, fieldId: string): string {
   return `${intentId}.${fieldId}`;
@@ -328,7 +334,10 @@ function choiceOptions(field: ChoiceField, choices: FieldChoices): readonly Fiel
  * The view question (the view map, BCPLA-112) belongs here too, as a question
  * of its own beside the intent question, never as more options in it.
  */
-export function buildChooseQuestions(catalogue: readonly CatalogueEntry[]): DecisionQuestions {
+export function buildChooseQuestions(
+  catalogue: readonly CatalogueEntry[],
+  _views: readonly ViewEntry[] = [],
+): DecisionQuestions {
   return {
     [INTENT_QUESTION]: {
       type: 'choice',
@@ -470,6 +479,29 @@ export function rankIntents<I extends IntentDescription>(
     )
     .sort((a, b) => b.probability - a.probability)
     .slice(0, MAX_INTENT_CARDS);
+}
+
+/** One view link: "Open " plus the view's name, to the view's page. */
+export interface ViewLink {
+  readonly viewId: string;
+  /** As the nav shows it. */
+  readonly name: string;
+  readonly area: IntentArea;
+  readonly href: string;
+}
+
+export function rankViews<I extends IntentDescription>(
+  _intents: readonly I[],
+  _answers: DecisionAnswers,
+  _mayOpen: (permission: ViewPermission) => boolean,
+  _shown: readonly string[] = [],
+  _views: readonly ViewEntry[] = VIEW_MAP,
+): ViewEntry | null {
+  throw new Error('not implemented');
+}
+
+export function viewLink(_view: ViewEntry, _search: string): ViewLink {
+  throw new Error('not implemented');
 }
 
 export type FieldReading =
@@ -713,6 +745,7 @@ export type AskAnswer =
        * off-topic. BCPLA-112 turns a signpost into its view link.
        */
       readonly signpost?: string;
+      readonly view?: ViewLink;
     };
 
 export interface FieldContext {

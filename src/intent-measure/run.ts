@@ -209,6 +209,8 @@ export interface Measurement {
   readonly comparison: Comparison;
   /** Per language, the no intent asks that chose their signpost or Something else. Not part of the bar. */
   readonly signposts: readonly LanguageSignposts[];
+  /** Per language, the view asks whose view link opened the expected view. Not part of the bar. */
+  readonly viewLinks: readonly LanguageSignposts[];
   /** The bar met and every must-pass phrase right. */
   readonly passes: boolean;
   /** The prices the cost was worked out with. */
@@ -353,6 +355,7 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
     mustPass,
     comparison: compareMeasurements(results, previous),
     signposts: signpostsByLanguage(results),
+    viewLinks: [],
     passes: meetsBar && mustPass.failures.length === 0,
     prices,
     speed: speedAndCost(results, versions, prices),
