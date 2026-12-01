@@ -167,6 +167,22 @@ export type FreezeRejection =
 
 export type FreezeDecision = { readonly ok: true; readonly period: FreezePeriod } | FreezeRejection;
 
+/**
+ * What staff and the member read when a freeze is refused. One text per reason,
+ * here and nowhere else, so every screen that refuses a freeze says the same
+ * words.
+ */
+export const FREEZE_REFUSAL_TEXTS: Record<FreezeRejection['reason'], string> = {
+  starts_in_past: 'A freeze cannot start in the past.',
+  too_long: 'That is longer than this operator allows.',
+  annual_limit: 'That would break the annual freeze limit.',
+  overlaps_existing: 'The member already has a freeze covering those dates.',
+};
+
+export function freezeRefusalText(rejection: FreezeRejection): string {
+  return FREEZE_REFUSAL_TEXTS[rejection.reason];
+}
+
 export function decideFreeze(
   request: FreezeRequest,
   existing: readonly StoredFreeze[],

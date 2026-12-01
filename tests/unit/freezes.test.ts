@@ -8,6 +8,7 @@ import {
   decideFreeze,
   extendBinding,
   freezePeriod,
+  freezeRefusalText,
   frozenDaysInPeriod,
   isFrozenOn,
   releaseBinding,
@@ -233,5 +234,40 @@ describe('decideFreeze', () => {
     ];
     const decision = decideFreeze({ startsOn: plainDate(2026, 9, 1), months: 2 }, existing, rules, today);
     expect(decision).toMatchObject({ ok: false, reason: 'annual_limit' });
+  });
+});
+
+describe('freezeRefusalText', () => {
+  const rules = { maxFreezeMonths: 3, maxFreezeMonthsPerYear: 6 };
+  const today = plainDate(2026, 8, 26);
+  const refusal = (startsOn: ReturnType<typeof plainDate>, months: number, existing = [] as { startsOn: ReturnType<typeof plainDate>; endsOn: ReturnType<typeof plainDate> }[]) => {
+    const decision = decideFreeze({ startsOn, months }, existing, rules, today);
+    if (decision.ok) throw new Error('expected a refusal');
+    return freezeRefusalText(decision);
+  };
+
+  it('says a backdated freeze cannot start in the past', () => {
+    expect(refusal(plainDate(2026, 8, 1), 1)).toBe('A freeze cannot start in the past.');
+  });
+
+  it('says a freeze over the single-freeze limit is longer than the operator allows', () => {
+    expect(refusal(plainDate(2026, 9, 1), 4)).toBe('That is longer than this operator allows.');
+  });
+
+  it('says an overlapping freeze is already covered', () => {
+    const existing = [{ startsOn: plainDate(2026, 9, 15), endsOn: plainDate(2026, 10, 14) }];
+    expect(refusal(plainDate(2026, 9, 1), 1, existing)).toBe(
+      'The member already has a freeze covering those dates.',
+    );
+  });
+
+  it('says a freeze over the yearly allowance would break the annual limit', () => {
+    const existing = [
+      { startsOn: plainDate(2026, 2, 1), endsOn: plainDate(2026, 4, 30) },
+      { startsOn: plainDate(2026, 5, 1), endsOn: plainDate(2026, 6, 30) },
+    ];
+    expect(refusal(plainDate(2026, 9, 1), 2, existing)).toBe(
+      'That would break the annual freeze limit.',
+    );
   });
 });
