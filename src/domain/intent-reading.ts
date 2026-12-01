@@ -9,6 +9,7 @@
  * Pure: the asks, the scores and the seed are passed in.
  */
 
+import { unitFor } from '@/lib/rng';
 import type { PhraseKind } from './intent-evals';
 import type { IntentOutcome } from './intent-log';
 
@@ -79,7 +80,7 @@ export const MISSED_SCORE = 'missed';
 
 /** Whether a boolean score's value, as Langfuse lists it, is true: `1`, `True` or `true`. */
 export function isLabelled(value: string): boolean {
-  throw new Error(`not implemented: ${value}`);
+  return value === '1' || value.toLowerCase() === 'true';
 }
 
 /** One ask of the week as the queue sees it. */
@@ -108,7 +109,23 @@ export interface QueuedAsk {
  * past `size`: staff asked for it to be read.
  */
 export function readingSample(asks: readonly ReadableAsk[], size: number, seed: string): QueuedAsk[] {
-  throw new Error(`not implemented: ${asks.length} ${size} ${seed}`);
+  const oldestFirst = [...asks].sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.traceId.localeCompare(b.traceId));
+  const reasonOf = (ask: ReadableAsk): ReadingReason => {
+    if (ask.outcome === 'reported') return 'reported';
+    if (ask.missed) return 'missed';
+    if (ask.outcome === 'dismissed' || ask.outcome === 'corrected') return 'dismissed-or-corrected';
+    return 'sample';
+  };
+  const ofReason = (reason: ReadingReason): QueuedAsk[] =>
+    oldestFirst.filter((ask) => reasonOf(ask) === reason).map((ask) => ({ traceId: ask.traceId, reason }));
+
+  const reported = ofReason('reported');
+  const first = [...reported, ...ofReason('missed'), ...ofReason('dismissed-or-corrected')];
+  // A stable draw per ask: the same seed gives the same sample, whatever order the asks came in.
+  const rest = ofReason('sample').sort(
+    (a, b) => unitFor('reading', seed, a.traceId) - unitFor('reading', seed, b.traceId) || a.traceId.localeCompare(b.traceId),
+  );
+  return [...first, ...rest].slice(0, Math.max(size, reported.length));
 }
 
 /** The phrases of the set as the split needs them. */
@@ -125,7 +142,9 @@ export interface SplitPhrase {
  * the new one, rounded; tuning otherwise.
  */
 export function splitFor(phrases: readonly SplitPhrase[], lang: string, kind: PhraseKind): 'tuning' | 'held-out' {
-  throw new Error(`not implemented: ${phrases.length} ${lang} ${kind}`);
+  const cell = phrases.filter((phrase) => phrase.lang === lang && phrase.kind === kind);
+  const heldOut = cell.filter((phrase) => phrase.split === 'held-out').length;
+  return heldOut < Math.round((cell.length + 1) / 3) ? 'held-out' : 'tuning';
 }
 
 /** What the weekly note on the pilot ticket says. */
@@ -142,5 +161,29 @@ export interface WeeklyReading {
 
 /** The weekly note as Markdown, ready to paste on the pilot ticket. The phrases added are listed by `add`. */
 export function weeklyNote(reading: WeeklyReading): string {
-  throw new Error(`not implemented: ${reading.from}`);
+  const table = (head: string, rows: readonly (readonly [string, number])[]): string[] => [
+    `| ${head} | Asks |`,
+    '| --- | ---: |',
+    ...rows.map(([name, count]) => `| ${name} | ${count} |`),
+  ];
+  const missed = Object.entries(reading.missedByView).sort(([a, x], [b, y]) => y - x || a.localeCompare(b));
+  const outcomes = (['confirmed', 'corrected', 'dismissed', 'reported'] as const).map(
+    (outcome) => [outcome, reading.outcomes[outcome] ?? 0] as const,
+  );
+  return [
+    `## Intent box reading, ${reading.from} to ${reading.to}`,
+    '',
+    '### Mistakes by label',
+    '',
+    ...table('Label', MISTAKE_LABELS.map((label) => [label.label, reading.labels[label.name] ?? 0] as const)),
+    '',
+    '### Missed asks by view',
+    '',
+    ...(missed.length === 0 ? ['No missed asks.'] : table('View', missed)),
+    '',
+    '### Outcomes',
+    '',
+    ...table('Outcome', outcomes),
+    '',
+  ].join('\n');
 }

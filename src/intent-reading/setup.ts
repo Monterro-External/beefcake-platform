@@ -24,5 +24,43 @@ export type SetupOutcome =
   | { readonly ok: false; readonly message: string };
 
 export async function setUpReading(langfuse: ReadingLangfuse): Promise<SetupOutcome> {
-  throw new Error(`not implemented: ${typeof langfuse} ${MISTAKE_LABELS.length} ${READING_QUEUE}`);
+  const created: string[] = [];
+  const unchanged: string[] = [];
+  const problems: string[] = [];
+
+  const listed = await langfuse.scoreConfigs();
+  if (!listed.ok) return listed;
+  const configIds: string[] = [];
+  for (const label of MISTAKE_LABELS) {
+    // Langfuse never deletes a score config, it archives it: an archived one is as good as missing.
+    const kept = listed.value.find((config) => config.name === label.name && !config.isArchived);
+    if (kept === undefined) {
+      const made = await langfuse.createScoreConfig({ name: label.name, dataType: 'BOOLEAN', description: label.description });
+      if (!made.ok) return made;
+      created.push(`score config ${label.name}`);
+      configIds.push(made.value.id);
+      continue;
+    }
+    if (kept.dataType !== 'BOOLEAN') {
+      problems.push(`score config ${label.name} is ${kept.dataType}, not BOOLEAN: archive it in Langfuse and run this again.`);
+    }
+    unchanged.push(`score config ${label.name}`);
+    configIds.push(kept.id);
+  }
+
+  const queues = await langfuse.queues();
+  if (!queues.ok) return queues;
+  const queue = queues.value.find((kept) => kept.name === READING_QUEUE);
+  if (queue === undefined) {
+    const made = await langfuse.createQueue({ name: READING_QUEUE, description: READING_QUEUE_DESCRIPTION, scoreConfigIds: configIds });
+    if (!made.ok) return made;
+    created.push(`queue ${READING_QUEUE}`);
+  } else {
+    const missing = configIds.filter((id) => !queue.scoreConfigIds.includes(id));
+    if (missing.length > 0) {
+      problems.push(`queue ${READING_QUEUE} lacks ${missing.length} of the mistake labels: add them to the queue in Langfuse.`);
+    }
+    unchanged.push(`queue ${READING_QUEUE}`);
+  }
+  return { ok: true, created, unchanged, problems };
 }
