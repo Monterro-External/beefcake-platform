@@ -27,6 +27,14 @@ describe('reading the dates typed in the text', () => {
     expect(datesTyped('frys sara från 15 dec', day('2026-12-01'))).toEqual(['2026-12-15']);
   });
 
+  it('reads a day and a month with a year in the year typed', () => {
+    expect(datesTyped('freeze anna from 15 december 2027', day('2026-12-01'))).toEqual(['2027-12-15']);
+    expect(datesTyped('freeze anna from december 15, 2027', day('2026-12-01'))).toEqual(['2027-12-15']);
+    expect(datesTyped('frys anna från 15 dec 2028 2 months', day('2026-12-01'))).toEqual(['2028-12-15']);
+    expect(datesTyped('from 29 february 2027', day('2026-12-01'))).toEqual([]);
+    expect(datesTyped('from 29 february 2028', day('2026-12-01'))).toEqual(['2028-02-29']);
+  });
+
   it('reads the day a month ends, and no day a month does not have', () => {
     expect(datesTyped('from 31 january', day('2026-12-01'))).toEqual(['2027-01-31']);
     expect(datesTyped('from 30 november', day('2026-12-01'))).toEqual(['2027-11-30']);

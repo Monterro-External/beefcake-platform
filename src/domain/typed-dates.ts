@@ -4,8 +4,9 @@
  * A date is a typed detail: it is never picked or corrected by a model. What
  * stands in the text is read here, literally, in two forms: an ISO date
  * (`2026-12-15`) and a day with a month name (`15 december`, `december 15`,
- * `15 dec`), in English or the Scandinavian languages. A day and a month with
- * no year is the next such day from today, so a freeze typed as starting
+ * `15 dec`, `15 december 2027`), in English or the Scandinavian languages. A
+ * year typed after the month is the year read. A day and a month with no year
+ * is the next such day from today, so a freeze typed as starting
  * "15 december" on 20 December starts a year on. A day the month does not
  * have (31 November, 29 February outside a leap year) is no date.
  *
@@ -34,10 +35,11 @@ const MONTH = `(${Object.keys(MONTHS).sort((a, b) => b.length - a.length).join('
 const DAY = '(\\d{1,2})(?:st|nd|rd|th|e|\\.|:e)?';
 const NOT_INSIDE_BEFORE = '(?<![\\p{L}\\p{N}-])';
 const NOT_INSIDE_AFTER = '(?![\\p{L}\\p{N}])';
+const YEAR = '(?:,? (\\d{4}))?';
 
 const ISO = new RegExp(`${NOT_INSIDE_BEFORE}(\\d{4})-(\\d{2})-(\\d{2})${NOT_INSIDE_AFTER}`, 'gu');
-const DAY_MONTH = new RegExp(`${NOT_INSIDE_BEFORE}${DAY} ${MONTH}\\.?${NOT_INSIDE_AFTER}`, 'giu');
-const MONTH_DAY = new RegExp(`${NOT_INSIDE_BEFORE}${MONTH} ${DAY}${NOT_INSIDE_AFTER}`, 'giu');
+const DAY_MONTH = new RegExp(`${NOT_INSIDE_BEFORE}${DAY} ${MONTH}\\.?${YEAR}${NOT_INSIDE_AFTER}`, 'giu');
+const MONTH_DAY = new RegExp(`${NOT_INSIDE_BEFORE}${MONTH} ${DAY}${YEAR}${NOT_INSIDE_AFTER}`, 'giu');
 
 /** Years ahead a day and month without a year may land in: far enough for the next 29 February. */
 const YEARS_AHEAD = 4;
@@ -59,14 +61,24 @@ export function datesTyped(text: string, today: PlainDate): PlainDate[] {
     const value = `${match[1]}-${match[2]}-${match[3]}`;
     if (isPlainDate(value)) found.push({ at: match.index, date: value });
   }
-  const dayAndMonth = (at: number, day: string | undefined, month: string | undefined): void => {
+  const dayAndMonth = (
+    at: number,
+    day: string | undefined,
+    month: string | undefined,
+    year: string | undefined,
+  ): void => {
     const monthNumber = MONTHS[(month ?? '').toLowerCase()];
     if (monthNumber === undefined || day === undefined) return;
+    if (year !== undefined) {
+      const typed = plainDate(Number(year), monthNumber, Number(day));
+      if (isPlainDate(typed)) found.push({ at, date: typed });
+      return;
+    }
     const date = nextOccurrence(monthNumber, Number(day), today);
     if (date !== null) found.push({ at, date });
   };
-  for (const match of text.matchAll(DAY_MONTH)) dayAndMonth(match.index, match[1], match[2]);
-  for (const match of text.matchAll(MONTH_DAY)) dayAndMonth(match.index, match[2], match[1]);
+  for (const match of text.matchAll(DAY_MONTH)) dayAndMonth(match.index, match[1], match[2], match[3]);
+  for (const match of text.matchAll(MONTH_DAY)) dayAndMonth(match.index, match[2], match[1], match[3]);
   return [...new Set(found.sort((a, b) => a.at - b.at).map(({ date }) => date))];
 }
 
