@@ -49,7 +49,12 @@ export default async function TenantLayout({ children }: { children: ReactNode }
   }
 
   return (
-    <Shell session={session} nav={nav} surface="tenant" belowHeader={showsIntentBox(session) ? <IntentBox /> : null}>
+    <Shell session={session} nav={nav} surface="tenant" belowHeader={
+        showsIntentBox(session) ? (
+          <IntentBox intentNames={intentsFor(session.user.role).map((intent) => intent.name)} />
+        ) : null
+      }
+    >
       {children}
     </Shell>
   );
