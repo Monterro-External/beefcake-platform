@@ -18,7 +18,7 @@ Front desk, site managers and owners type the task they want done into an intent
 - **AC5** Each field shows one of four states: skeleton, candidates (at most 3 chips), suggested (with Accept) or filled. When more than 5 members match the typed name, the member field reads "N members match, type more of the name". A value set by hand stays when more text is typed. Confirm stays disabled until every required field is filled and never accepts a suggestion.
 - **AC6** A typed detail (name, email, phone, date) is filled only when the decision model's check reaches 0.85 and the value appears in the text as typed; otherwise it is at most a suggestion.
 - **AC7** The Freeze a subscription card has member, start date (default today, site-local), length in whole months and reason. Before Confirm it states the period ("Frozen from *a* to *b*") and the new binding date. A freeze the rules refuse shows the same refusal text as the member page and no Confirm. Confirm freezes exactly as the member page does and shows the result in the card.
-- **AC8** The End a freeze card ends the member's current freeze, else the next upcoming one, states that the binding period stays at its date, refuses a freeze that has already finished, and ends it on Confirm.
+- **AC8** The End a freeze card ends the member's current freeze, else the next upcoming one. Before Confirm it states what the member page's freeze removal does: a freeze that has started ends today, an upcoming one is removed, the binding date moves back by the freeze days no longer used, and, if notice has been given, the new end date. It refuses a freeze that has finished or ends today, as the member page does, and ends it on Confirm.
 - **AC9** The Register a new member card has name, email, home site and plan, with phone, birth year (prefilled) and issue an access card (Yes by default) behind More. Before Confirm it states the plan, the site, the start (today) and the first charge. Confirm creates the member exactly as the registration page does and links to the new member's page. The registration page's refusals (name under 2 characters, invalid or used email, missing site or plan) show in the card.
 - **AC10** The Find a member card shows up to 10 matches for the typed name, email, phone or card id, with the total. Each match opens that member's page, and "Show all in Members" opens the Members list with the same search.
 - **AC11** The Show a member's subscription card shows the member's plan, price, binding date, access card and status, as the member page shows them, and "Open member" opens the member's page.
@@ -134,13 +134,15 @@ Feature: Intent box on the tenant surface
   @happy
   Scenario: AS-8 Front desk ends a member's freeze from the intent box
     Given the intent box is on for Puls Träning
-    And Sara Lind of Puls Träning has a freeze that started this month
+    And Sara Lind of Puls Träning has a 2-month freeze that started 10 days ago
     And the front desk at Puls Träning is on the overview
     When the front desk types "end sara lind's freeze" in the intent box
     Then the first intent card is "End a freeze" under Members
-    And the card says the binding period stays at its date
+    And the card says the freeze ends today
+    And the card gives a binding date earlier than Sara Lind's member page shows
     When the front desk confirms the card
-    Then Sara Lind's member page shows no current freeze
+    Then Sara Lind's member page shows her freeze ending today
+    And Sara Lind's member page shows the binding date the card gave
 
   # Covers: AC6, AC9
   @happy
