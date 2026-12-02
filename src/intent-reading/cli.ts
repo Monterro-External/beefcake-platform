@@ -17,10 +17,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import type { PlainDate } from '@/domain/dates';
+import { type PlainDate, type Timezone, localDay } from '@/domain/dates';
 import { type Phrase, PHRASE_KINDS } from '@/domain/intent-evals';
 import { READING_QUEUE, READING_SAMPLE, weeklyNote } from '@/domain/intent-reading';
 import { INTENT_ROLES } from '@/domain/intents';
+import { wallClock } from '@/lib/clock';
 import { type IntentEnv, createLangfuseRequest, langfuseKeys } from '@/integrations';
 import { type ReadingLangfuse, createReadingLangfuse } from '@/integrations/langfuse/reading';
 import { type PhraseDraft, addDrafts, draftsFromLangfuse, phraseSetFile } from './drafts';
@@ -79,9 +80,12 @@ const draftSchema = z.object({
   reason: z.string().optional(),
 });
 
+/** The CSM reads in Stockholm: a drafts file is named by the day there. */
+const READING_TIMEZONE: Timezone = 'Europe/Stockholm';
+
 /** Where \`drafts\` writes when no --out is given: the file of the day it runs. */
-export function draftsFile(_now: Date): string {
-  throw new Error('not implemented');
+export function draftsFile(now: Date): string {
+  return `${DRAFTS_DIR}/${localDay(now, READING_TIMEZONE)}.json`;
 }
 
 export interface CliDeps {
@@ -97,7 +101,7 @@ export const DEFAULT_DEPS: CliDeps = {
   env: process.env,
   stdout: (text) => void process.stdout.write(text),
   stderr: (text) => void process.stderr.write(text),
-  now: () => new Date(),
+  now: wallClock,
   langfuse: (env) => {
     const keys = langfuseKeys(env);
     return keys === null ? null : createReadingLangfuse(createLangfuseRequest(keys));
@@ -215,7 +219,7 @@ export async function main(argv: readonly string[], deps: CliDeps = DEFAULT_DEPS
   }
 
   const lang = option(argv, '--lang') ?? null;
-  const out = option(argv, '--out') ?? `${DRAFTS_DIR}/${now.toISOString().slice(0, 10)}.json`;
+  const out = option(argv, '--out') ?? draftsFile(now);
   const outcome = await draftsFromLangfuse(langfuse, { now, lang, phrases: readPhraseSet().phrases });
   if (!outcome.ok) {
     deps.stderr(`${outcome.message}\n`);

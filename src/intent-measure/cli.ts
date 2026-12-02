@@ -39,7 +39,7 @@ import { fileURLToPath } from 'node:url';
 import { closeConnection, connection } from '@/db/client';
 import { adminScope, tenantScope } from '@/db/repositories/scope';
 import * as tenantsRepo from '@/db/repositories/tenants';
-import { type PlainDate, assertPlainDate } from '@/domain/dates';
+import { type PlainDate, type Timezone, localDay } from '@/domain/dates';
 import { type Candidate, candidateFileName, candidateVersions, isCandidateFileName, parseCandidate } from '@/domain/intent-candidate';
 import { type CatalogueEntry, INTENT_CATALOGUE, SOMETHING_ELSE } from '@/domain/intent-catalogue';
 import { type ModelVersions, type Phrase, type PreviousMeasurement, INTENT_BAR, resultFileName } from '@/domain/intent-evals';
@@ -53,6 +53,7 @@ import {
   liveIntentKeys,
 } from '@/integrations';
 import { seededToday } from '@/export/signals';
+import { wallClock } from '@/lib/clock';
 import { measuredAsk } from './ask';
 import { measureLog } from './log';
 import { type MeasureLog, type MeasuredAsk, type PinnedMeasurement, measurementSummary, mustPassCount, mustPassLine, runMeasurement } from './run';
@@ -195,9 +196,12 @@ export interface CliDeps {
   readonly candidate?: (keys: NonNullable<ReturnType<typeof liveIntentKeys>>, candidate: Candidate) => IntentEngine;
 }
 
+/** The team that reads the measurements works in Stockholm: a result is filed under its day there. */
+const MEASUREMENT_TIMEZONE: Timezone = 'Europe/Stockholm';
+
 /** The calendar day a measurement made at `at` is filed under. */
-export function measurementDay(_at: Date): PlainDate {
-  throw new Error('not implemented');
+export function measurementDay(at: Date): PlainDate {
+  return localDay(at, MEASUREMENT_TIMEZONE);
 }
 
 /** The generative model allows 60 requests a minute per key by default. */
@@ -227,7 +231,7 @@ export const DEFAULT_DEPS: CliDeps = {
   engine: (keys) => createLiveIntentEngine(keys),
   log: measureLog,
   ask: seededAsk,
-  today: () => assertPlainDate(new Date().toISOString().slice(0, 10)),
+  today: () => measurementDay(wallClock()),
   pause: () => new Promise((resolve) => setTimeout(resolve, READ_PAUSE_MS)),
 };
 
