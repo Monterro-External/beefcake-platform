@@ -51,8 +51,10 @@ import {
   calibratedAsk,
   calibrationByLanguage,
   heldOutByLanguage,
+  recommendCutOff,
+  viewCalibratedAsk,
 } from '@/domain/intent-calibration';
-import { calibrationLines, heldOutLines, heldOutNote } from './calibration-summary';
+import { calibrationLines, cutOffLines, heldOutLines, heldOutNote } from './calibration-summary';
 import { confusedPairs } from '@/domain/intent-descriptions';
 import type { IntentEngineCall } from '@/integrations';
 import type { IntentRole } from '@/domain/intents';
@@ -373,6 +375,7 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
         calls: asked.calls,
         traceId,
         pick: asked.ok ? (asked.pick ?? null) : null,
+        viewPick: asked.ok ? (asked.viewPick ?? null) : null,
       });
       options.onProgress?.(results.length, total);
       if (options.pause !== undefined && asked.calls.some((call) => call.model === 'read')) await options.pause();
@@ -384,6 +387,13 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
     const phrase = phrases[result.index];
     if (phrase === undefined || (result.ok && result.pick === null)) return [];
     return [calibratedAsk(phrase, result.pick, result.scores)];
+  });
+  // The view link's cut-off reads the view and no intent asks, by the view the link would open (BCPLA-119).
+  const viewCalibrated = results.flatMap((result) => {
+    const phrase = phrases[result.index];
+    if (phrase === undefined || (result.ok && (result.viewPick ?? null) === null)) return [];
+    const ask = viewCalibratedAsk(phrase, result.viewPick ?? null, result.scores);
+    return ask === null ? [] : [ask];
   });
   const bar = barByLanguage(results, runs);
   const meetsBar = bar.length > 0 && bar.every((language) => language.meets);
@@ -413,7 +423,7 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
     candidate: pinned === undefined ? null : { pinned: pinned.versions, against: withoutResults(pinned) },
     calibration: calibrationByLanguage(calibrated),
     heldOut: heldOutByLanguage(results),
-    cutOffs: [],
+    cutOffs: [recommendCutOff('appear', calibrated), recommendCutOff('viewLink', viewCalibrated)],
     results,
   };
 }
@@ -619,6 +629,7 @@ export function measurementSummary(measurement: Measurement, resultFile: string)
       measurement.calibration,
     ),
     ...heldOutLines(measurement.heldOut),
+    ...cutOffLines(measurement.cutOffs),
   );
 
   lines.push('', '## Signposts and Something else', '');

@@ -2,11 +2,12 @@
  * The summary's calibration and held-out sections (BCPLA-111): per language,
  * the reliability diagram and ECE, risk against coverage for `appear`, the
  * cut-off chosen on tuning phrases and checked on held-out ones, and the
- * held-out phrases as one number. Kept apart from `run.ts` so the summary's
+ * held-out phrases as one number; and the cut-offs to set, `appear` and the
+ * view link's, over every language (BCPLA-119). Kept apart from `run.ts` so the summary's
  * other sections change without touching these.
  */
 
-import { type CutOffRecommendation, type HeldOutScore, type LanguageCalibration, CUT_OFFS } from '@/domain/intent-calibration';
+import { type CutOffChoice, type CutOffRecommendation, type HeldOutScore, type LanguageCalibration, CUT_OFFS } from '@/domain/intent-calibration';
 import { INTENT_THRESHOLDS } from '@/domain/intents';
 
 function share(value: number | null): string {
@@ -96,7 +97,80 @@ export function heldOutNote(count: number, noun: 'phrases' | 'asks' = 'phrases')
   return count === 0 ? [] : [`- ${plural(count, `held-out ${noun.slice(0, -1)}`)} not listed.`];
 }
 
+const CONSTANTS: Readonly<Record<CutOffRecommendation['constant'], { readonly title: string; readonly reads: string }>> = {
+  appear: { title: 'intent cards', reads: 'Read over every phrase.' },
+  viewLink: {
+    title: 'view links',
+    reads: 'Read over the view and no intent phrases; a pick is the view the link would open, and no must-pass phrase checks a view link.',
+  },
+};
+
+function heldOutCell(choice: CutOffChoice): string {
+  if (choice.cutOff === null) return 'n/a';
+  if (choice.heldOut === null) return 'no held-out asks';
+  const mustPass = choice.heldOut.mustPassWrong === 0 ? '' : `, ${plural(choice.heldOut.mustPassWrong, 'must-pass phrase')} wrong`;
+  return `${share(choice.heldOut.wrongCards)} wrong${mustPass}`;
+}
+
+function choiceRow(label: string, choice: CutOffChoice): string {
+  const cutOff = choice.cutOff === null ? 'none' : choice.cutOff.toFixed(2);
+  const tuning = choice.tuning === null ? 'n/a' : share(choice.tuning.wrongCards);
+  return `| ${label} | ${cutOff} | ${tuning} | ${heldOutCell(choice)} | ${choice.accepted ? 'yes' : 'no'} |`;
+}
+
+/** What to do with the constant: the value to set it to, or why it stays. */
+function changeLine(recommendation: CutOffRecommendation): string {
+  const { constant, now, overall, change } = recommendation;
+  const name = `\`INTENT_THRESHOLDS.${constant}\``;
+  const prefix = `Now ${now.toFixed(2)}.`;
+  if (change !== null) return `${prefix} Set ${name} to ${change.toFixed(2)}.`;
+  const leave = `${prefix} Leave ${name} at ${now.toFixed(2)}`;
+  if (overall.cutOff === null) {
+    const [first = 0, last = 0] = [CUT_OFFS[0], CUT_OFFS[CUT_OFFS.length - 1]];
+    return `${leave}: no cut-off from ${first.toFixed(2)} to ${last.toFixed(2)} meets the bar on tuning phrases.`;
+  }
+  const cutOff = overall.cutOff.toFixed(2);
+  if (overall.heldOut === null) return `${leave}: no held-out asks to accept ${cutOff} on.`;
+  if (!overall.accepted) return `${leave}: the held-out asks do not meet the bar at ${cutOff}.`;
+  return `${leave}: the measurement names the value it has.`;
+}
+
 /** The cut-offs to set: each constant's recommendation over every language and per language, and what to change. */
-export function cutOffLines(_recommendations: readonly CutOffRecommendation[]): string[] {
-  throw new Error('not implemented');
+export function cutOffLines(recommendations: readonly CutOffRecommendation[]): string[] {
+  const bar = recommendations[0]?.overall.maxWrongCards;
+  const lines = [
+    '',
+    '## The cut-offs to set',
+    '',
+    `One constant each serves every language, so the "All languages" row is the one to set. Each is the lowest cut-off whose tuning asks keep wrong ones at or under ${share(bar ?? null)} of all asks with every must-pass phrase right, accepted when the held-out asks meet the same at that cut-off. Set them from a live measurement only, in a pull request that rewrites no description (ADR-0011), and measure again: no language's held-out score may drop.`,
+  ];
+  for (const recommendation of recommendations) {
+    const { title, reads } = CONSTANTS[recommendation.constant];
+    const view = recommendation.constant === 'viewLink';
+    lines.push(
+      '',
+      `### \`INTENT_THRESHOLDS.${recommendation.constant}\`: ${title}`,
+      '',
+      changeLine(recommendation),
+      '',
+      reads,
+      '',
+      '| Languages | Cut-off on tuning | Wrong on tuning | Held-out at the cut-off | Accepted |',
+      '|---|---|---|---|---|',
+      choiceRow('All languages', recommendation.overall),
+      ...recommendation.byLanguage.map(({ lang, choice }) => choiceRow(lang, choice)),
+      '',
+      'Risk against coverage, every language\'s tuning asks:',
+      '',
+      view
+        ? '| Cut-off | Shown (coverage) | Wrong of those (risk) | Wrong (of all asks) |'
+        : '| Cut-off | Shown (coverage) | Wrong of those (risk) | Wrong (of all asks) | Must-pass phrases wrong |',
+      view ? '|---|---|---|---|' : '|---|---|---|---|---|',
+    );
+    for (const row of recommendation.riskCoverage) {
+      const cells = [row.cutOff.toFixed(2), share(row.coverage), share(row.risk), share(row.wrongCards), ...(view ? [] : [String(row.mustPassWrong)])];
+      lines.push(`| ${cells.join(' | ')} |`);
+    }
+  }
+  return lines;
 }
