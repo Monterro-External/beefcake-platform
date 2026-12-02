@@ -19,6 +19,17 @@ export interface Clock {
   today(timezone: Timezone): PlainDate;
 }
 
+/**
+ * The real instant, for what happens outside the seeded story: the day a
+ * measurement of the live intent engine is filed under, the traces the weekly
+ * reading asks Langfuse for. `clock()` would pin those to the seeded day, and
+ * every weekly measurement in CI (seeded on \`PINNED_TODAY\`) would share one
+ * file name. Needs no database.
+ */
+export function wallClock(): Date {
+  return new Date();
+}
+
 export function clock(): Clock {
   const real = new Date();
   const meta = getDb().select().from(seedMeta).get();

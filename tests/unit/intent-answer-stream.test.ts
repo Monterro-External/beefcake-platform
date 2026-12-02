@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { answerLine, readAnswers } from '@/app/(tenant)/app/_intent/answer-stream';
+import { answerLine, readAnswers, tracedAnswer } from '@/app/(tenant)/app/_intent/answer-stream';
 import type { AskAnswer } from '@/domain/intents';
 
 const OPENED: AskAnswer = { available: true, cards: [] };
@@ -56,5 +56,19 @@ describe('the answers of one ask', () => {
 
   it('are none when nothing was sent', async () => {
     expect(await answersOf(responseOf([]))).toEqual([]);
+  });
+});
+
+describe('the trace id an answer carries to the box', () => {
+  const TRACE = '0b5c8f9e-3a1d-4c2b-9e7f-6d5a4b3c2d1e';
+
+  it('is on an available answer, as one body or as a line', async () => {
+    expect(tracedAnswer(OPENED, TRACE)).toEqual({ ...OPENED, traceId: TRACE });
+    expect(await answersOf(responseOf([answerLine(tracedAnswer(OPENED, TRACE))]))).toEqual([{ ...OPENED, traceId: TRACE }]);
+  });
+
+  it('is not on an unavailable answer: it can have no outcome', async () => {
+    expect(tracedAnswer(UNAVAILABLE, TRACE)).toEqual(UNAVAILABLE);
+    expect(await answersOf(responseOf([answerLine(tracedAnswer(UNAVAILABLE, TRACE))]))).toEqual([UNAVAILABLE]);
   });
 });

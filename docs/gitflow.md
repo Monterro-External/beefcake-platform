@@ -84,6 +84,22 @@ branches, including equivalents with a tool namespace. Every PR must pass:
 - **Playwright acceptance scenarios** (the linked Spec's scenarios, recorded and posted on the PR; see `docs/testing/pr-evidence.md`)
 - **End-to-end flows** (every other Playwright test)
 
+One more workflow, **Weekly intent measurement**
+(`.github/workflows/intent-measurement.yml`), is not a check and never runs on
+a PR or a push: it runs on `develop` every Monday at 05:00 UTC and by hand
+(Actions → Weekly intent measurement → Run workflow). It measures the intent
+engine against the live models (ADR-0010), uploads the summary as the
+`intent-measurement` artifact, commits nothing and blocks nothing. When a
+must-pass phrase is wrong or a language drops against the last committed
+result, it opens or updates one issue labelled `intent-measurement`; what to do
+then is in `docs/runbooks/intent-measurement-alert.md`. It is the only workflow
+holding the vendor and Langfuse keys, as repository secrets
+`TYPESAFE_API_KEY`, `GRUNDEN_API_KEY`, `LANGFUSE_PUBLIC_KEY`,
+`LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL`, added by a repository admin in
+Settings → Secrets and variables → Actions. Until both vendor keys are there it
+measures the fake and opens no issue; without the three Langfuse ones it
+measures without logging to Langfuse. Every other workflow runs the fake.
+
 The repository uses `develop` as its default branch and merge commits as its
 only PR merge method. Automatic branch deletion stays off: release and hotfix
 branches need more than one integration before removal.

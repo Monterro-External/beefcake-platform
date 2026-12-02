@@ -39,16 +39,18 @@ its section of `CODING_STANDARDS.md`. This file is the map.
 | Tenant settings and flags | `src/domain/tenant-settings.ts` | `readSettings()`, `DEFAULT_SETTINGS`, `FEATURE_FLAGS` |
 | Session, roles, permissions | `src/lib/session.ts` | `getSession()`, `scopeFor()`, `can()`, `PERMISSIONS` |
 | Jobs | `src/jobs/` | `runJob()`, `paymentRunJob`, `accessSyncJob`, `waitlistPromoteJob`; `runAsyncJob()` for `intentLogRetentionJob` and `intentLogEraseTenantJob` (by hand, `--tenant`) |
-| Intent box log | `src/domain/intent-log.ts`, `src/integrations/langfuse/` | `maskPersonalData()`, `askTrace()`, `TraceLog`; `recordAsk()` in `src/app/(tenant)/app/_intent/log.ts` |
+| Intent box log | `src/domain/intent-log.ts`, `src/integrations/langfuse/` | `maskPersonalData()`, `askTrace()`, `TraceLog`, `traceScore()`, `outcomeScore()`; `recordAsk()`, `sendScore()` in `src/app/(tenant)/app/_intent/log.ts` |
 | Integrations and fakes | `src/integrations/` | `createIntegrations()`, `PaymentProvider`, `AccessProvider.normalise` |
 | Door adapters | `src/integrations/access/` | `createAccessProviderA()` (ISO + offset), `createAccessProviderB()` (bare wall clock) |
 | Seed | `src/db/seed/` | `seedDatabase()`, `anchorsFor()`, `SCALES`; `createRng()`, `unitFor()` in `src/lib/rng.ts` |
-| Signal exports and reports | `src/export/` | `exportSignals()`, `tenantHealth()`, `churnWithPaymentLag()` |
+| Signal exports and reports | `src/export/` | `exportSignals()`, `tenantHealth()`, `churnWithPaymentLag()`, `intentOutcomesByDay()` (intent box outcome report, `tallyIntentOutcomes()` in `src/domain/intent-outcomes.ts`) |
 | Surfaces | `src/app/(tenant)`, `(member)`, `(admin)` | `/app`, `/me`, `/admin`; server actions in `src/app/actions/` |
-| Intent box | `src/domain/intents.ts`, `src/app/(tenant)/app/_intent/`, `src/integrations/intent/` | `INTENTS`, `buildQuestions()`, `askIntents()`, `INTENT_PREVIEWS`, `INTENT_CONFIRMS`, `createFakeIntentEngine()`; route `/app/intent/ask`; usage events: `src/domain/intent-usage.ts`, `recordUsage()`, route `/app/intent/usage` |
+| Intent catalogue and view map | `src/domain/intent-catalogue/` (one file per intent, signpost and view) | `INTENT_CATALOGUE`, `CATALOGUE_INTENTS`, `SIGNPOSTS`, `SOMETHING_ELSE`, `VIEW_MAP`, `viewById()`, `signpostById()`, `catalogueGaps()`, `chosenSignpost()`, `IntentDescription`, `SignpostEntry`, `ViewEntry` (ADR-0011) |
+| Intent box | `src/domain/intents.ts`, `src/app/(tenant)/app/_intent/`, `src/integrations/intent/` | `INTENTS`, `buildQuestions()` (step 1 `buildChooseQuestions()`, step 2 `buildFillQuestions()`, ADR-0011), `askIntents()`, `rankViews()` and `viewLink()` for the view link (cut-off `INTENT_THRESHOLDS.viewLink`), `INTENT_PREVIEWS`, `INTENT_CONFIRMS`, `createFakeIntentEngine()`; route `/app/intent/ask`; usage events: `src/domain/intent-usage.ts`, `recordUsage()`, route `/app/intent/usage` |
 | Intent box opt-in and first-use notice | `src/domain/intent-opt-in.ts`, `_intent/opt-in.ts`, `src/app/actions/intent-box.ts` | `INTENT_SUB_PROCESSORS`, `offersIntentBoxSwitch()`, `switchIntentBox()`, `askAfterNotice()`, `usersRepo.acknowledgeIntentNotice()` |
 | Live intent engine, breaker, daily cap | `src/integrations/intent/`, `src/domain/intent-limits.ts`, `_intent/ask-cap.ts` | `createLiveIntentEngine()`, `liveIntentKeys()`, `withBreaker()`, `countAsk()`, `JEV_MODEL`, `GRUNDEN_MODEL` |
-| Intent eval | `src/domain/intent-evals.ts`, `src/intent-measure/`, `tests/intent-phrases/` | `scoreAnswer()`, `barByLanguage()`, `INTENT_BAR`, `runMeasurement()`, `MeasureLog`, `measuredAsk()`; phrase set `phrases.json`, committed results in `results/` |
+| Intent eval | `src/domain/intent-evals.ts`, `src/domain/intent-speed-cost.ts`, `src/domain/intent-calibration.ts`, `src/domain/intent-descriptions.ts`, `src/intent-measure/`, `tests/intent-phrases/` | `scoreAnswer()`, `barByLanguage()`, `INTENT_BAR`, `speedAndCost()`, `INTENT_MODEL_PRICES`, `calibrationByLanguage()`, `chooseCutOff()`, `recommendCutOff()` (the cut-offs to set), `descriptionProblems()`, `confusedPairs()`, `runMeasurement()`, `MeasureLog`, `measuredAsk()`; phrase set `phrases.json`, committed results in `results/` |
+| Weekly reading of traces | `src/domain/intent-reading.ts`, `src/intent-reading/`, `src/integrations/langfuse/reading.ts` | `MISTAKE_LABELS`, `readingWeek()`, `readingSample()`, `splitFor()`, `weeklyNote()`, `setUpReading()`, `fillReadingQueue()`, `draftsFromLangfuse()`, `addDrafts()`; client `createIntegrations().reading`; `npm run intent:reading` |
 | Timezones | `src/domain/dates.ts` | `TIMEZONES`; `timezoneForCountry()` in `src/jobs/runner.ts` |
 | Acceptance specs and PR evidence | `specs/`, `tests/e2e/<feature>/`, `.github/scripts/` | `recordEvidence`, `@acceptance`, `// spec:` header, `parseGherkin()`, `resolveSpecs()` |
 
@@ -64,10 +66,14 @@ npm run lint && npm run typecheck && npm test                 # what CI runs, wi
 npm run test:e2e                           # needs a seeded db; starts the dev server itself
 npm run aspire:start                       # the site under Aspire on :3000, local Langfuse on :3300; /start-site also lists every link
 INTENT_ENGINE=live npm run aspire:start    # live intent engine; asks for the two keys as secret parameters (ADR-0010)
-INTENT_ENGINE=live npm run intent:measure  # the phrase set against the live models, your own keys; never in CI (a weekly scheduled run comes with BCPLA-115, ADR-0010)
+INTENT_ENGINE=live npm run intent:measure  # the phrase set against the live models, your own keys; in CI only the weekly scheduled run (`.github/workflows/intent-measurement.yml`, ADR-0010)
+npm run intent:measure -- --fake           # the same runner against the deterministic fake: no keys, nothing sent; writes to data/intent-measure-fake/
+INTENT_ENGINE=live npm run intent:measure -- --candidate decide=jev-1.15.0   # a candidate version (or read=) for this run only, beside the last pinned measurement; the intent box never uses it
+npm run intent:reading -- queue            # the weekly reading of intent box traces (setup, queue, note, drafts, add); needs the LANGFUSE_* settings, see its runbook
 npm run langfuse -- api traces list --limit 10   # the local Langfuse (:3300) from the AppHost; also the `langfuse` MCP server and skill
 npm run jobs:payment-run -- --now 2026-09-25 --tenant ten_000000b --dry-run
 npm run export:signals -- --since 2026-01-01 --out ../beefcake-product/signals/platform/
+npm run report:intent-outcomes -- --since 2026-11-01 --tenant 'Puls Träning'   # intent cards confirmed, corrected, dismissed per day; every tenant without --tenant
 npm run db:studio                          # browse data/beefcake.db ($BEEFCAKE_DB to relocate)
 ```
 
@@ -147,7 +153,7 @@ Implementing a screen from a Figma URL follows `docs/agents/design-system.md`.
 ## Docs
 
 - `docs/agents/rules.md`: shared engineering rules and files requiring discussion.
-- `CODING_STANDARDS.md`: coding standards per area, each rule with an example to copy. Why each rule exists is in `docs/coding-standards/decisions.md`; open questions and scan sessions live beside it.
+- `CODING_STANDARDS.md`: coding standards per area, each rule with an example to copy. Why each rule exists is in `docs/coding-standards/decisions.md`; open questions and scan sessions live beside it. Its [AI features](CODING_STANDARDS.md#ai-features) section is the standard for any feature that asks an outside model.
 - `docs/gitflow.md`: branches, pull requests, releases, hotfixes and CI.
 - `docs/domain-glossary.md`: canonical vocabulary with edge cases; the three layers, segments, plans, money, classes, access, signals. No root `GLOSSARY.md`.
 - `docs/adr/0001-tenant-id-on-every-table.md`: isolation via `tenant_id` everywhere plus a repository layer.
@@ -165,6 +171,8 @@ Implementing a screen from a Figma URL follows `docs/agents/design-system.md`.
 - `docs/runbooks/payment-run-failed.md`: 07:00 and the run has not finished, or a double charge.
 - `docs/runbooks/access-sync-stuck.md`: a door on a stale allow-list, or the sync-lag alert.
 - `docs/runbooks/tenant-onboarding.md`: signed contract to a gym that charges and opens its door.
+- `docs/runbooks/intent-measurement-alert.md`: the weekly intent measurement opened or updated its issue.
+- `docs/runbooks/intent-box-weekly-reading.md`: the CSM's weekly reading of intent box traces, and real use into the phrase set within 30 days.
 - `docs/agents/domain.md`: how skills consume the glossary and ADRs.
 - `docs/agents/issue-tracker.md`: Linear via MCP; team `BCPLA`, product tickets in `BCPRO` read-only.
 - `docs/agents/triage-labels.md`: the five triage roles mapped to label strings.

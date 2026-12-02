@@ -8,8 +8,9 @@
  * drops. What Langfuse said goes no further than the HTTP status, and a key is
  * never part of an outcome.
  *
- * Three endpoints: `POST /api/public/ingestion` (one batch: the trace and a
- * generation per model call), `GET /api/public/traces` (by name and
+ * Four endpoints: `POST /api/public/ingestion` (one batch: the trace and a
+ * generation per model call), `POST /api/public/scores` (a score on a trace,
+ * such as an intent card's outcome), `GET /api/public/traces` (by name and
  * `toTimestamp`, or by `userId` for a tenant's traces, paged) and
  * `DELETE /api/public/traces` (`{ traceIds }`).
  * Langfuse deletes asynchronously, so a deleted trace may be listed once more.
@@ -178,6 +179,18 @@ export function createLiveTraceLog(options: LiveTraceLogOptions): TraceLog {
     tracesBefore: (query) => listTraces({ name: query.name, toTimestamp: query.before.toISOString() }),
 
     deleteTraces,
+
+    // One categorical score through `POST /api/public/scores`. Its id makes a repeat an update, not a second score.
+    async score(score): Promise<TraceLogOutcome> {
+      const answer = await request('POST', '/api/public/scores', {
+        id: score.id,
+        traceId: score.traceId,
+        name: score.name,
+        value: score.value,
+        dataType: 'CATEGORICAL',
+      });
+      return answer.ok ? { ok: true } : { ok: false, message: answer.message };
+    },
 
     // Langfuse has no delete by user: list the tenant's traces, then delete them by id. A tenant with
     // more than a listing's worth is erased by running it again; Langfuse deletes asynchronously.

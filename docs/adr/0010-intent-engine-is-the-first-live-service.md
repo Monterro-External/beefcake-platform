@@ -62,6 +62,12 @@ fast typist would wait behind answers to text that is already gone.
   consequences and know answers are not sent at all. The trace's `userId` is
   the tenant id, so one tenant's traces can be deleted in one call. The staff
   user id, the intent, the field states and the model versions are metadata.
+- Each answer carries its ask's trace id to the browser, and the usage event
+  brings it back. The server then adds a categorical score `outcome`
+  (confirmed, corrected or dismissed) to that trace, after the response and
+  with a failed write dropped, as for the trace itself. The score's id is the
+  trace id and the score name, so a repeated beacon writes once. The events in
+  `events` are unchanged; the trace id is not stored there (BCPLA-106).
 - The trace log is an interface (`TraceLog`) with an in-memory fake as the
   default. Langfuse is used whenever `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY`
   and `LANGFUSE_SECRET_KEY` are all set, with the fake engine as well as the
@@ -100,14 +106,25 @@ The fake shows that a card is built correctly, not that the models rank well.
 That is measured against the live models on a fixed phrase set whenever a pinned
 version, an intent's wording, a threshold or the list of intents changes:
 `npm run intent:measure`, run by a person with their own keys before such a
-change. Amended 2026-12-01 (BCPLA-101), decided but not built yet: once
-BCPLA-115 lands it also runs once a week on `develop` from its own scheduled
-workflow, the only CI job holding the vendor keys and the only one that calls
-the live models. It will never run on a pull request and blocks nothing; a drop
-against the last committed result alerts, because a vendor can change a model
-behind a pinned version name. Once BCPLA-114 lands, a **candidate version** can
-be measured beside the pinned one without the intent box ever using it. Until
-then CI never calls the live models.
+change. Amended 2026-12-01 (BCPLA-101, built in BCPLA-115): it also runs once
+a week on `develop` from its own scheduled workflow,
+`.github/workflows/intent-measurement.yml`, the only CI job holding the vendor
+and Langfuse keys and the only one that calls the live models. It never runs on
+a pull request or a push, commits nothing and blocks nothing; a must-pass
+phrase wrong or a drop against the last committed result opens or updates one
+issue labelled `intent-measurement`, because a vendor can change a model behind
+a pinned version name. Until the keys are repository secrets it measures the
+fake and opens no issue. A **candidate version** is measured beside the
+pinned one by a person with their own keys (built in BCPLA-114):
+`npm run intent:measure -- --candidate decide=<version>` and/or
+`--candidate read=<version>` asks for it in that run only and sets the result
+beside the latest measurement of the pinned versions. Only the measurement can
+build an engine that asks for a candidate (`createCandidateIntentEngine()`);
+`createIntegrations()`, and so the intent box, has no option or setting for
+one. A candidate's result is committed with "candidate" and both versions in
+its file name and is never the result a later measurement compares with.
+Switching stays a pull request that pins the new version with a fresh
+measurement. No CI job measures a candidate version.
 It asks through the intent box's own ask, logs each run to Langfuse as an
 experiment, and the result file is committed under
 `tests/intent-phrases/results/`, named by the day and the model versions.
