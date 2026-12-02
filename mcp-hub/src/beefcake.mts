@@ -19,6 +19,7 @@ import * as membersRepo from '../../src/db/repositories/members.ts';
 import { tenantScope } from '../../src/db/repositories/scope.ts';
 import * as subscriptionsRepo from '../../src/db/repositories/subscriptions.ts';
 import * as tenantsRepo from '../../src/db/repositories/tenants.ts';
+import { planCancellation } from '../../src/domain/cancellation.ts';
 import { effectiveStatus } from '../../src/domain/subscriptions.ts';
 import { timezoneForCountry } from '../../src/jobs/runner.ts';
 import { clock } from '../../src/lib/clock.ts';
@@ -87,7 +88,7 @@ function build(): McpServer {
         {
             title: 'Subscription',
             description:
-                "A member's current subscription: plan, price, status (pending, active, frozen, cancelling or ended) and the days that matter: started, binding until, notice ends.",
+                "A member's current subscription: plan, price, status (pending, active, frozen, cancelling or ended) and the days that matter: started, binding until, and either the notice period with the last day if notice were given today, or, once notice is given, when it ends.",
             inputSchema: z.object({ memberId }),
             annotations: { readOnlyHint: true },
         },
@@ -100,6 +101,13 @@ function build(): McpServer {
             const plan = subscriptionsRepo.getPlan(scope, subscription.planId);
             // The site's day, pinned to the seeded date locally: the same "today" the pages use.
             const today = clock().today(timezone);
+            // What giving notice today would mean, worked out as the cancel action works it out.
+            const settings = tenantsRepo.getSettings(scope);
+            const ifNoticeToday = planCancellation({
+                requestedOn: today,
+                bindingUntil: subscription.bindingUntil,
+                rules: { noticePeriodDays: settings.noticePeriodDays, billToEndOfPeriod: settings.billToEndOfPeriod },
+            });
             const subscriptions = [
                 {
                     plan: plan?.name ?? 'Unknown plan',
@@ -107,7 +115,9 @@ function build(): McpServer {
                     status: effectiveStatus(subscription, subscriptionsRepo.freezeRecords(scope, subscription.id), today),
                     started: subscription.startedOn,
                     bindingUntil: subscription.bindingUntil ?? 'No binding',
-                    noticeEnds: subscription.noticeEndsOn ?? '',
+                    ...(subscription.cancelledOn === null
+                        ? { noticePeriod: `${settings.noticePeriodDays} days`, lastDayIfNoticeToday: ifNoticeToday.endsOn }
+                        : { noticeGiven: subscription.cancelledOn, noticeEnds: subscription.noticeEndsOn ?? '', lastDay: subscription.endsOn ?? '' }),
                 },
             ];
             return { content: [{ type: 'text', text: JSON.stringify({ subscriptions }) }], structuredContent: { subscriptions } };

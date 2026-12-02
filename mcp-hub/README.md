@@ -11,14 +11,21 @@ own package; nothing in the site depends on it.
   member, show a subscription, and one skill. It reads through the site's
   repositories with a `TenantScope`, bound to one tenant by `BEEFCAKE_TENANT`.
 - `src/mock-sats.mts`: Sats, a mock add-on in harvest mode. Two read-only tools
-  over `systems/sats/data.json` and one skill.
+  over `systems/sats/data.json`, two writes (book a session, cancel a booking,
+  kept in memory until the mock restarts) and one skill.
+- `views/member-overview.html`: the hub's view, in Beefcake's design tokens and
+  component styles. `http://localhost:3400/preview/member-overview` shows it
+  without a chat; its buttons change nothing there.
+- `src/pages.mts`: the hub's own pages in the same look. On the page at `/`,
+  each skill and the view is a link that opens it as a chat gets it: a skill
+  with its name and description, the text it reads and its files.
 - `src/check.mts`: connects to the hub as a chat host would and asserts on all
   of the above, tenant isolation included.
 
 ## Run
 
 ```bash
-npm run db:reset -- --scale small    # in the repo root: the check names seeded members
+npm run db:reset -- --scale small --today "$(date +%F)"    # in the repo root: the check names seeded members; today, so Beefcake's days match the mock's
 npm ci                               # here
 BEEFCAKE_TENANT=ten_0000007 npm run system:beefcake    # :3402, Puls Träning
 npm run mock:sats                    # :3401
@@ -30,8 +37,40 @@ The hub and the mock in containers: `docker compose -p beefcake-mcp-hub up --bui
 (`compose.yaml` says how Beefcake is started next to them). With the site under
 Aspire: `MCP_HUB=on npm run aspire:start` from the repo root.
 
+## In Claude Desktop
+
+Claude Desktop starts a local server itself and talks to it over stdio, so no
+tunnel is needed. Start Beefcake and the mock first (the two lines above), then
+add this to `~/Library/Application Support/Claude/claude_desktop_config.json`
+under `mcpServers`, with the absolute path of this folder, and restart Claude:
+
+```json
+"beefcake-hub": {
+  "command": "/usr/local/bin/node",
+  "args": ["<this folder>/node_modules/tsx/dist/cli.mjs", "<this folder>/src/hub.mts", "--stdio"]
+}
+```
+
+`npm run check -- stdio` runs the same command and the same checks. Over stdio
+the tools are those of the systems that answered when the hub started: after
+starting a system late, restart the hub in Claude.
+
 `fixtures/id-map.json` links two members of Puls Träning to Sats customers. The
 member ids are the small seed's; another scale gives other ids.
+
+## Changing something
+
+A tool without `readOnlyHint` is not offered to the model. The hub marks it for
+the view only, and gives the model `prepare_<tool>` in its place: that changes
+nothing, it opens the overview with the change filled in as a card, and staff
+press its button. As the intent box works: typed words to a filled-in card,
+never to a write.
+
+A tool that needs only the member and a row's identifier is also a button on
+each row (Cancel booking needs `bookingNo`, so it sits on each booking), with a
+confirm step in the row. Either way the view tells the chat what was done.
+Whether a host really keeps a view-only tool from the model is the host's to
+honour: check it in the chat you use.
 
 ## Add a system
 

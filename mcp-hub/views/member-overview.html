@@ -5,30 +5,113 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Member overview</title>
 <style>
-  :root { color-scheme: light dark; font: 14px/1.45 system-ui, sans-serif; }
-  body { margin: 0; padding: 12px 16px; }
-  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-  h1 { font-size: 16px; margin: 0; }
-  h2 { font-size: 14px; margin: 16px 0 4px; }
-  .from { font-weight: 400; opacity: 0.7; }
-  table { border-collapse: collapse; width: 100%; }
-  th, td { text-align: left; padding: 4px 12px 4px 0; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
-  th { font-weight: 600; }
-  .note { opacity: 0.7; margin: 4px 0; }
-  button { font: inherit; padding: 4px 10px; }
+  /*
+   * Beefcake's tokens, copied from src/app/globals.css: this document is drawn
+   * in a chat's sandbox and can load no stylesheet. Light only, as the design
+   * system is. The rules below are the site's Card, Table, DefinitionList,
+   * Badge, Button and Callout from src/components/ui, in plain CSS.
+   */
+  :root {
+    color-scheme: light;
+    --ink: oklch(0.22 0.01 250);
+    --ink-muted: oklch(0.48 0.012 250);
+    --line: oklch(0.9 0.005 250);
+    --line-soft: oklch(0.945 0.003 250);
+    --surface: oklch(0.99 0.002 250);
+    --surface-raised: oklch(1 0 0);
+    --accent: oklch(0.52 0.14 250);
+    --accent-soft: oklch(0.95 0.03 250);
+    --accent-line: oklch(0.846 0.044 243.1);
+    --on-accent: oklch(1 0 0);
+    --good: oklch(0.55 0.13 150);
+    --good-soft: oklch(0.937 0.016 162.5);
+    --warn: oklch(0.68 0.14 75);
+    --warn-soft: oklch(0.941 0.025 84.4);
+    --warn-subtle: oklch(0.964 0.012 85.4);
+    --warn-line: oklch(0.861 0.068 83.4);
+    --good-subtle: oklch(0.964 0.008 170.1);
+    --good-line: oklch(0.857 0.039 157.5);
+    --bad: oklch(0.55 0.18 25);
+    --bad-subtle: oklch(0.961 0.008 6.1);
+    --bad-line-strong: oklch(0.799 0.066 17.3);
+    --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { background: var(--surface); color: var(--ink); }
+  body { margin: 0; padding: 12px 16px 16px; font: 14px/1.5 var(--font-sans); -webkit-font-smoothing: antialiased; }
+  h1, h2, p, dl, dd { margin: 0; }
+
+  .brand { font-weight: 600; letter-spacing: -0.025em; }
+  .bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  .member { margin: 16px 0; }
+  .member h1 { font-size: 20px; line-height: 28px; font-weight: 600; }
+  .muted { color: var(--ink-muted); }
+
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+  .card { border: 1px solid var(--line); border-radius: 4px; background: var(--surface-raised); min-width: 0; }
+  .card.wide { grid-column: 1 / -1; }
+  .card > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  .label { font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.025em; color: var(--ink-muted); }
+  .card > .body { padding: 12px 16px; }
+  .card > .body.flush { padding: 0; overflow-x: auto; }
+
+  dl { display: grid; grid-template-columns: auto 1fr; column-gap: 24px; row-gap: 6px; }
+  dt { color: var(--ink-muted); }
+  dd { text-align: right; font-variant-numeric: tabular-nums; }
+
+  table { border-collapse: collapse; width: 100%; text-align: left; }
+  thead { border-bottom: 1px solid var(--line); font-size: 12px; line-height: 16px; text-transform: uppercase; letter-spacing: 0.025em; color: var(--ink-muted); }
+  /* The site's cells are 16px each side. A chat is narrower than a page, so here only the outer edges are, in line with the card's header. */
+  th, td { padding: 8px; }
+  th:first-child, td:first-child { padding-left: 16px; }
+  th:last-child, td:last-child { padding-right: 16px; }
+  th { font-weight: 500; white-space: nowrap; }
+  td { font-variant-numeric: tabular-nums; }
+  .nowrap { white-space: nowrap; }
+  tbody tr { border-bottom: 1px solid var(--line-soft); }
+  tbody tr:last-child { border-bottom: 0; }
+
+  .badge { display: inline-flex; align-items: center; border-radius: 4px; padding: 2px 6px; font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; background: var(--line-soft); color: var(--ink); }
+  .badge.good { background: var(--good-soft); color: var(--good); }
+  .badge.warn { background: var(--warn-soft); color: var(--warn); }
+  .badge.info { background: var(--accent-soft); color: var(--accent); }
+
+  button { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px; background: var(--surface-raised); color: inherit; font: inherit; font-weight: 500; cursor: pointer; }
+  button:hover { background: var(--accent-soft); }
+  button:disabled { cursor: not-allowed; opacity: 0.5; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button.danger { border-color: var(--bad-line-strong); color: var(--bad); }
+  button.danger:hover { background: var(--bad-subtle); }
+  button.primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+  button.primary:hover { background: var(--accent); opacity: 0.9; }
+
+  /* A change the chat filled in: the one accent border in the view, as the first intent card has. */
+  .card.proposal { margin-bottom: 16px; border-color: var(--accent); }
+  .card.proposal h2 { font-size: 20px; line-height: 28px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--ink); }
+  .consequence { margin-top: 12px; border: 1px solid var(--accent-line); border-radius: 4px; padding: 8px 12px; background: var(--accent-soft); }
+  .card > footer { display: flex; justify-content: flex-end; gap: 8px; padding: 8px 16px; border-top: 1px solid var(--line); }
+  td.actions { text-align: right; white-space: nowrap; }
+  .confirm td { background: var(--surface); }
+  /* Fills its cell without widening the table: the sentence wraps to the width the columns already have. */
+  .confirm .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; width: 0; min-width: 100%; }
+  .confirm .buttons { display: flex; gap: 8px; }
+
+  .callout { margin-top: 16px; border: 1px solid var(--warn-line); border-radius: 4px; padding: 8px 12px; background: var(--warn-subtle); }
+  .callout.done { margin: 0 0 16px; border-color: var(--good-line); background: var(--good-subtle); }
+  .callout.failed { margin: 0 0 16px; }
+  .empty { padding: 32px 0; text-align: center; }
 </style>
 </head>
 <body>
-<header>
-  <h1 id="title">Member overview</h1>
+<div class="bar">
+  <span class="brand">Beefcake</span>
   <button id="refresh" type="button" hidden>Refresh</button>
-</header>
-<main id="main"><p class="note">Waiting for the member…</p></main>
+</div>
+<main id="main"><p class="empty muted">Waiting for the member.</p></main>
 <script type="module">
 /*__SDK__*/
 
 const main = document.getElementById('main');
-const title = document.getElementById('title');
 const refresh = document.getElementById('refresh');
 let memberId;
 
@@ -39,57 +122,221 @@ function element(tag, text, className) {
   return node;
 }
 
-function table(rows) {
-  const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
-  const node = element('table');
-  const head = node.createTHead().insertRow();
-  for (const column of columns) head.append(element('th', column));
-  const body = node.createTBody();
-  for (const row of rows) {
-    const line = body.insertRow();
-    for (const column of columns) line.append(element('td', row[column] === undefined ? '' : String(row[column])));
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+// The site's tones for a subscription status (members page).
+const STATUS_TONES = { active: 'good', frozen: 'info', cancelling: 'warn' };
+
+/** `bindingUntil` reads "Binding until". */
+function label(key) {
+  const words = key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * A plain date reads "22 Jul 2024"; an instant "Thu 3 Dec 2026, 17:00", the
+ * wall clock the system wrote, never moved to the reader's own timezone.
+ */
+function display(value) {
+  if (typeof value !== 'string') return String(value);
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})\S*)?$/.exec(value);
+  if (match === null) return value;
+  const [, year, month, day, hour, minute] = match;
+  const date = `${Number(day)} ${MONTHS[Number(month) - 1]} ${year}`;
+  if (hour === undefined) return date;
+  const weekday = DAYS[new Date(Date.UTC(Number(year), Number(month) - 1, Number(day))).getUTCDay()];
+  return `${weekday} ${date}, ${hour}:${minute}`;
+}
+
+/** A cell's content: a status is a badge, anything else its text. Written with textContent, so nothing a system sends is parsed as HTML. */
+function value(column, raw) {
+  if (column === 'status' && typeof raw === 'string') return element('span', label(raw), `badge ${STATUS_TONES[raw] ?? ''}`);
+  const text = display(raw);
+  if (text === raw && /\s/.test(text)) return document.createTextNode(text);
+  // A date or a number stays on one line; an instant may break between its day and its time, a name anywhere.
+  const parts = document.createDocumentFragment();
+  for (const part of text.split(/(?<=,) /)) parts.append(element('span', part, 'nowrap'), ' ');
+  return parts;
+}
+
+const filled = (raw) => raw !== undefined && raw !== null && raw !== '';
+
+/** Where the view lives: a chat host, or the hub's own preview page. Set at the bottom. */
+let host;
+/** What the last button press did, shown above the cards until the next one, and whether it went through. */
+let done;
+let failed = false;
+
+/** Sends a confirmed change, says how it went, and reads the overview again. */
+async function perform(action, args, buttons) {
+  for (const button of buttons) button.disabled = true;
+  const result = await host.call(action.tool, { memberId, ...args });
+  failed = result.isError === true;
+  done = (result.content ?? []).map((part) => part.text ?? '').join(' ').trim() || 'Saved.';
+  // The chat is told too, so what it says next matches what is now true.
+  await host.tell(failed ? `In the member overview, staff pressed "${action.label}", and it did not go through: ${done}` : `In the member overview, staff pressed "${action.label}". ${done}`);
+  await reload();
+}
+
+/**
+ * A button that changes something asks first, in the row it belongs to: the
+ * confirm button repeats the job, and nothing is sent before it is pressed.
+ */
+function askThenDo(action, row, line, columns) {
+  const confirm = line.parentNode.insertRow(line.sectionRowIndex + 1);
+  confirm.className = 'confirm';
+  const cell = confirm.insertCell();
+  cell.colSpan = columns;
+  const strip = element('div', undefined, 'row');
+  const buttons = element('div', undefined, 'buttons');
+  const go = element('button', action.label, action.destructive ? 'danger' : 'primary');
+  const keep = element('button', action.destructive ? 'Keep it' : 'Not now');
+  go.type = keep.type = 'button';
+  buttons.append(keep, go);
+  strip.append(element('span', action.description), buttons);
+  cell.append(strip);
+  keep.addEventListener('click', () => confirm.remove());
+  go.addEventListener('click', () => {
+    const args = {};
+    for (const param of action.params) args[param] = row[param];
+    void perform(action, args, [go, keep]);
+  });
+  keep.focus({ preventScroll: true });
+}
+
+function card(source, table, title) {
+  const node = element('section', undefined, 'card');
+  const header = element('header');
+  header.append(element('h2', title, 'label'), element('span', source.system, 'badge'));
+  const body = element('div', undefined, 'body');
+  node.append(header, body);
+
+  const actions = table?.actions ?? [];
+  if (source.linked === false) {
+    body.append(element('p', `Not linked to ${source.system}.`, 'muted'));
+  } else if (table === undefined || table.rows.length === 0) {
+    body.append(element('p', 'Nothing here.', 'muted'));
+  } else if (table.rows.length === 1 && actions.length === 0) {
+    // One of something reads as label and value, not as a table of one row.
+    const list = element('dl');
+    for (const column of table.columns) {
+      if (!filled(table.rows[0][column])) continue;
+      const detail = element('dd');
+      detail.append(value(column, table.rows[0][column]));
+      list.append(element('dt', label(column)), detail);
+    }
+    body.append(list);
+  } else {
+    node.classList.add('wide');
+    body.classList.add('flush');
+    const grid = element('table');
+    const head = grid.createTHead().insertRow();
+    for (const column of table.columns) head.append(element('th', label(column)));
+    if (actions.length > 0) head.append(element('th'));
+    const rows = grid.createTBody();
+    for (const row of table.rows) {
+      const line = rows.insertRow();
+      for (const column of table.columns) line.insertCell().append(filled(row[column]) ? value(column, row[column]) : '');
+      if (actions.length === 0) continue;
+      const cell = line.insertCell();
+      cell.className = 'actions';
+      for (const action of actions) {
+        const button = element('button', action.label);
+        button.type = 'button';
+        button.addEventListener('click', () => {
+          if (line.nextSibling?.className !== 'confirm') askThenDo(action, row, line, table.columns.length + 1);
+        });
+        cell.append(button);
+      }
+    }
+    body.append(grid);
   }
   return node;
 }
 
-// Everything is written with textContent: nothing a system sends is parsed as HTML.
+/** What the chat filled in, as one card: the job, its values, what it does, and the button that does it. */
+function proposalCard(overview) {
+  const { action, args } = overview.proposal;
+  const node = element('section', undefined, 'card proposal');
+  const header = element('header');
+  header.append(element('h2', action.label), element('span', action.system, 'badge'));
+  const body = element('div', undefined, 'body');
+  const list = element('dl');
+  for (const [name, raw] of Object.entries(args)) {
+    if (!filled(raw)) continue;
+    const detail = element('dd');
+    detail.append(value(name, raw));
+    list.append(element('dt', label(name)), detail);
+  }
+  body.append(list, element('p', action.description, 'consequence'));
+  const footer = element('footer');
+  const go = element('button', action.label, action.destructive ? 'danger' : 'primary');
+  const drop = element('button', 'Not now');
+  go.type = drop.type = 'button';
+  footer.append(drop, go);
+  drop.addEventListener('click', () => render({ ...overview, proposal: undefined }));
+  go.addEventListener('click', () => void perform(action, args, [go, drop]));
+  node.append(header, body, footer);
+  return node;
+}
+
 function render(overview) {
   if (overview === undefined || overview === null) return;
   memberId = overview.memberId;
-  title.textContent = `Member ${overview.memberId}`;
   refresh.hidden = false;
-  main.replaceChildren();
+
+  const member = element('div', undefined, 'member');
+  member.append(element('h1', overview.name ?? overview.memberId));
+  if (overview.name !== undefined) member.append(element('p', overview.memberId, 'muted'));
+
+  const cards = element('div', undefined, 'cards');
   for (const source of overview.sources ?? []) {
-    const heading = element('h2', source.what);
-    heading.append(element('span', ` · from ${source.system}`, 'from'));
-    main.append(heading);
-    if (source.linked === false) {
-      main.append(element('p', `Not linked to ${source.system}.`, 'note'));
-      continue;
-    }
-    const lists = Object.entries(source.data ?? {}).filter(([, value]) => Array.isArray(value));
-    if (lists.length === 0) main.append(element('p', JSON.stringify(source.data), 'note'));
-    for (const [name, rows] of lists) {
-      main.append(rows.length === 0 ? element('p', `No ${name}.`, 'note') : table(rows));
-    }
+    const tables = source.tables ?? [];
+    if (tables.length === 0) cards.append(card(source, undefined, source.what));
+    // A tool that answers with one list is named by the tool; with several, each by its own name.
+    for (const table of tables) cards.append(card(source, table, tables.length > 1 ? label(table.name) : source.what));
   }
+  main.replaceChildren(member, cards);
+  if (overview.proposal !== undefined) cards.before(proposalCard(overview));
+  if (done !== undefined) member.before(element('p', done, failed ? 'callout failed' : 'callout done'));
+
   for (const system of overview.unavailable ?? []) {
-    main.append(element('p', `${system} is not answering, so its part is missing.`, 'note'));
+    main.append(element('p', `${system} is not answering, so its part is missing.`, 'callout'));
   }
 }
 
-const app = new __App({ name: 'beefcake-member-overview', version: '0.0.0' });
-app.ontoolresult = (result) => render(result.structuredContent);
-refresh.addEventListener('click', async () => {
+async function reload() {
   refresh.disabled = true;
   try {
-    const result = await app.callServerTool({ name: 'member_overview', arguments: { memberId } });
-    render(result.structuredContent);
+    const result = await host.call('member_overview', { memberId });
+    if (result.structuredContent !== undefined) render(result.structuredContent);
   } finally {
     refresh.disabled = false;
   }
+}
+
+refresh.addEventListener('click', () => {
+  done = undefined;
+  void reload();
 });
-await app.connect();
+
+if (window.__PREVIEW__ !== undefined) {
+  // The hub's own preview page: the overview is handed in, and the buttons change nothing.
+  host = {
+    call: async (name) => (name === 'member_overview' ? { structuredContent: window.__PREVIEW__ } : { content: [{ type: 'text', text: 'Preview only: nothing was changed.' }] }),
+    tell: async () => undefined,
+  };
+  render(window.__PREVIEW__);
+} else {
+  const app = new __App({ name: 'beefcake-member-overview', version: '0.0.0' });
+  host = {
+    call: (name, args) => app.callServerTool({ name, arguments: args }).catch((error) => ({ content: [{ type: 'text', text: `That did not go through: ${error.message}` }], isError: true })),
+    // A host without this still shows the change in the view; the chat just does not hear of it.
+    tell: (text) => app.updateModelContext({ content: [{ type: 'text', text }] }).catch(() => undefined),
+  };
+  app.ontoolresult = (result) => render(result.structuredContent);
+  await app.connect();
+}
 </script>
 </body>
 </html>

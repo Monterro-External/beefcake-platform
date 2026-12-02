@@ -29,8 +29,13 @@ dates that matter. The status is one of:
 - **ended**: over.
 
 **Binding until** is the last day of the binding period; before it the member
-cannot leave without paying it out. **Notice ends** is the last day of a
-cancelled subscription.
+cannot leave without paying it out.
+
+Before notice is given, **notice period** is the gym's own, and **last day if
+notice today** is when the subscription would end if staff gave notice now:
+the later of the notice period and the binding period, to the end of the month
+where the gym bills that way. Quote that day; do not work one out yourself.
+Once notice is given, **notice ends** and **last day** are the stored ones.
 
 ## The whole picture
 

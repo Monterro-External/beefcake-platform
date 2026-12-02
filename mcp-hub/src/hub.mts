@@ -14,9 +14,11 @@ import { Client, StreamableHTTPClientTransport, type CallToolResult, type Tool }
 import { SkillsClient } from '@modelcontextprotocol/client/ext/skills';
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { fromJsonSchema, McpServer } from '@modelcontextprotocol/server';
+import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { SkillsExtension, type SkillReadResult, type SkillSource } from '@modelcontextprotocol/server/ext/skills';
 import { z } from 'zod';
 
+import { escapeHtml, pageShell, skillPage } from './pages.mts';
 import { portFrom, serveMcp } from './serve.mts';
 
 // ---------------------------------------------------------------------------
@@ -224,6 +226,8 @@ const skills = new SkillsExtension({ source: skillSource });
 // The hub's own view: what every system says about one member
 
 const VIEW_URI = 'ui://hub/member-overview.html';
+/** Whom the page's preview shows unless told otherwise: the first member with a link to an add-on. */
+const PREVIEW_MEMBER = Object.keys(idMap)[0] ?? '';
 
 /** The view as one self-contained document: a host renders it in a sandbox that loads nothing from elsewhere. */
 async function buildView(): Promise<string> {
@@ -238,30 +242,131 @@ async function buildView(): Promise<string> {
 
 const viewHtml = await buildView();
 
+/** Something staff can do by a button in the view. */
+interface OverviewAction {
+    /** The hub's name for the tool the button calls. */
+    tool: string;
+    system: string;
+    label: string;
+    description: string;
+    /** What the tool needs besides the member. On a row, that is the row's identifier. */
+    params: string[];
+    /** Takes something away: the confirm button is the danger one. */
+    destructive: boolean;
+}
+
+/** A change the chat has filled in for staff: shown first in the view, done only when staff press its button. */
+interface OverviewProposal {
+    action: OverviewAction;
+    args: Record<string, unknown>;
+}
+
+interface OverviewTable {
+    name: string;
+    /** In the order the system gave them: a host may reorder an object's keys, never a list. */
+    columns: string[];
+    rows: Record<string, unknown>[];
+    actions: OverviewAction[];
+}
+
 interface OverviewSource {
     system: string;
     what: string;
     linked: boolean;
-    data?: unknown;
+    tables: OverviewTable[];
 }
 
-async function memberOverview(memberId: string): Promise<{ memberId: string; sources: OverviewSource[]; unavailable: string[] }> {
+interface Overview {
+    memberId: string;
+    /** The member's name, from Beefcake. */
+    name?: string;
+    sources: OverviewSource[];
+    unavailable: string[];
+    proposal?: OverviewProposal;
+}
+
+const isReadOnly = (tool: Tool): boolean => tool.annotations?.readOnlyHint === true;
+const hubName = (upstream: Upstream, tool: Tool): string => `${upstream.config.name}_${tool.name}`;
+const isRow = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function actionOf(upstream: Upstream, tool: Tool): OverviewAction {
+    const identity = upstream.config.identity?.param;
+    return {
+        tool: hubName(upstream, tool),
+        system: upstream.config.title,
+        label: tool.title ?? tool.name,
+        description: tool.description ?? '',
+        params: ((tool.inputSchema as JsonSchema).required ?? []).filter((name) => name !== identity),
+        destructive: tool.annotations?.destructiveHint === true,
+    };
+}
+
+/** A system's tools that change something about a member, as buttons. */
+const actionsOf = (upstream: Upstream): OverviewAction[] =>
+    upstream.tools.filter((tool) => !isReadOnly(tool) && takesIdentity(upstream, tool)).map((tool) => actionOf(upstream, tool));
+
+/**
+ * Every list of rows in a tool's answer, with the buttons that act on one of its rows: the tools
+ * that need nothing besides the member and the row's identifier, its first column. (Cancel booking
+ * needs `bookingNo`. Book session needs a time: bookings have one, but that is not which booking.)
+ */
+function tablesOf(structured: unknown, actions: OverviewAction[]): OverviewTable[] {
+    if (!isRow(structured)) return [];
+    return Object.entries(structured).flatMap(([name, value]) => {
+        if (!Array.isArray(value) || !value.every(isRow)) return [];
+        const columns = [...new Set(value.flatMap((row) => Object.keys(row)))];
+        return [{ name, columns, rows: value, actions: actions.filter((action) => action.params.length === 1 && action.params[0] === columns[0]) }];
+    });
+}
+
+async function memberOverview(memberId: string): Promise<Overview> {
     const sources: OverviewSource[] = [];
+    let name: string | undefined;
     // A part that could not be read is named: an empty overview must mean the member has nothing.
     const unavailable = new Set<string>();
     for (const upstream of upstreams) {
+        const actions = actionsOf(upstream);
         // Every read-only tool about a member: a new system shows up here without a change to the hub.
-        const about = upstream.tools.filter((tool) => takesIdentity(upstream, tool) && tool.annotations?.readOnlyHint === true);
+        const about = upstream.tools.filter((tool) => takesIdentity(upstream, tool) && isReadOnly(tool));
         for (const tool of about) {
             const { result, linked } = await callUpstream(upstream, tool, { memberId });
             const what = tool.title ?? tool.name;
-            if (!linked) sources.push({ system: upstream.config.title, what, linked: false });
+            if (!linked) sources.push({ system: upstream.config.title, what, linked: false, tables: [] });
             else if (result.isError === true) unavailable.add(upstream.config.title);
-            else sources.push({ system: upstream.config.title, what, linked: true, data: result.structuredContent ?? result.content });
+            else {
+                const tables = tablesOf(result.structuredContent, actions);
+                sources.push({ system: upstream.config.title, what, linked: true, tables });
+                const named = upstream.config.identity?.native === true ? tables.flatMap((table) => table.rows).find((row) => typeof row.name === 'string') : undefined;
+                if (typeof named?.name === 'string') name ??= named.name;
+            }
         }
         if (upstream.error !== undefined) unavailable.add(upstream.config.title);
     }
-    return { memberId, sources, unavailable: [...unavailable] };
+    return { memberId, ...(name === undefined ? {} : { name }), sources, unavailable: [...unavailable] };
+}
+
+/**
+ * The overview as the model reads it: the facts, and what its own part is. The
+ * view's wiring (which tool a button calls) is left out, since a model that
+ * sees a tool name offers to call it.
+ */
+function forModel(overview: Overview): string {
+    const parts = overview.sources.map((source) => ({
+        system: source.system,
+        what: source.what,
+        ...(source.linked ? Object.fromEntries(source.tables.map((table) => [table.name, table.rows])) : { linked: false }),
+    }));
+    const prepared = overview.proposal;
+    return JSON.stringify({
+        memberId: overview.memberId,
+        ...(overview.name === undefined ? {} : { name: overview.name }),
+        parts,
+        unavailable: overview.unavailable,
+        ...(prepared === undefined
+            ? {}
+            : { prepared: `"${prepared.action.label}" in ${prepared.action.system} is filled in at the top of the view with ${JSON.stringify(prepared.args)}. It is NOT done: staff press "${prepared.action.label}" there, or "Not now".` }),
+        note: 'Staff see this as a view. You cannot change anything yourself: to set a change up for staff to confirm in the view, call the matching prepare_ tool.',
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -272,16 +377,39 @@ function build(): McpServer {
 
     for (const upstream of upstreams) {
         for (const tool of upstream.tools) {
-            mcp.registerTool(
-                `${upstream.config.name}_${tool.name}`,
-                {
-                    title: tool.title,
-                    description: `In ${upstream.config.title}: ${tool.description ?? tool.name}`,
-                    inputSchema: fromJsonSchema<Record<string, unknown>>(hubInputSchema(upstream, tool) as Parameters<typeof fromJsonSchema>[0]),
-                    annotations: tool.annotations,
-                },
-                async (args) => (await callUpstream(upstream, tool, args)).result,
-            );
+            const config = {
+                title: tool.title,
+                description: `In ${upstream.config.title}: ${tool.description ?? tool.name}`,
+                inputSchema: fromJsonSchema<Record<string, unknown>>(hubInputSchema(upstream, tool) as Parameters<typeof fromJsonSchema>[0]),
+                annotations: tool.annotations,
+            };
+            const run = async (args: Record<string, unknown>): Promise<CallToolResult> => (await callUpstream(upstream, tool, args)).result;
+            if (isReadOnly(tool)) mcp.registerTool(hubName(upstream, tool), config, run);
+            // A tool that changes something is offered to the view only: staff press the button and
+            // confirm there. It is not among the tools the model is given.
+            else {
+                registerAppTool(mcp, hubName(upstream, tool), { ...config, _meta: { ui: { resourceUri: VIEW_URI, visibility: ['app'] } } }, run);
+                if (!takesIdentity(upstream, tool)) continue;
+                // What the model gets in its place: it fills the change in, and the overview opens with it
+                // for staff to confirm. As the intent box works: typed words to a filled-in card, never to a write.
+                const action = actionOf(upstream, tool);
+                registerAppTool(
+                    mcp,
+                    `prepare_${action.tool}`,
+                    {
+                        title: `Prepare: ${action.label}`,
+                        description: `Prepares "${action.label}" in ${upstream.config.title} for staff to confirm. ${action.description} Changes nothing by itself: the member overview opens with this filled in, and staff press the button there.`,
+                        inputSchema: config.inputSchema,
+                        annotations: { readOnlyHint: true },
+                        _meta: { ui: { resourceUri: VIEW_URI } },
+                    },
+                    async (args: Record<string, unknown>) => {
+                        const { memberId, ...rest } = args;
+                        const overview: Overview = { ...(await memberOverview(String(memberId))), proposal: { action, args: rest } };
+                        return { content: [{ type: 'text', text: forModel(overview) }], structuredContent: { ...overview } };
+                    },
+                );
+            }
         }
     }
 
@@ -298,7 +426,7 @@ function build(): McpServer {
         },
         async ({ memberId }) => {
             const overview = await memberOverview(memberId);
-            return { content: [{ type: 'text', text: JSON.stringify(overview) }], structuredContent: overview };
+            return { content: [{ type: 'text', text: forModel(overview) }], structuredContent: { ...overview } };
         },
     );
     registerAppResource(mcp, 'Member overview', VIEW_URI, { description: 'One member across Beefcake and its add-ons.' }, () => ({
@@ -312,50 +440,87 @@ function build(): McpServer {
 // ---------------------------------------------------------------------------
 // The page: what is connected, what each system contributes, the latest calls
 
-const escapeHtml = (text: string): string =>
-    text.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char);
-
 const stamp = (at: Date | undefined): string => (at === undefined ? 'never' : `${at.toISOString().slice(0, 19).replace('T', ' ')} UTC`);
 
 function statusPage(): string {
     const cell = (text: string): string => `<td>${escapeHtml(text)}</td>`;
-    const list = (items: string[]): string => (items.length === 0 ? '<td>none</td>' : `<td>${items.map((item) => `<code>${escapeHtml(item)}</code>`).join('<br>')}</td>`);
+    const list = (items: string[], link?: (item: string) => string): string =>
+        items.length === 0
+            ? '<td class="muted">None</td>'
+            : `<td>${items.map((item) => (link === undefined ? `<code>${escapeHtml(item)}</code>` : `<a href="${escapeHtml(link(item))}"><code>${escapeHtml(item)}</code></a>`)).join('<br>')}</td>`;
     const systems = upstreams
         .map(
             (upstream) =>
                 `<tr>${cell(upstream.config.title)}${cell(upstream.error === undefined ? 'Connected' : `Not answering: ${upstream.error}`)}` +
-                `${list(upstream.tools.map((tool) => `${upstream.config.name}_${tool.name}`))}${list(upstream.skillUris)}${cell(stamp(upstream.checkedAt))}</tr>`,
+                `<td>${upstream.tools.length === 0 ? '<span class="muted">None</span>' : upstream.tools.map((tool) => `<code>${escapeHtml(hubName(upstream, tool))}</code>${isReadOnly(tool) ? '' : ' <span class="badge">View only</span>'}`).join('<br>')}</td>` +
+                `${list(upstream.skillUris, (uri) => `/preview/skill?uri=${encodeURIComponent(uri)}`)}${cell(stamp(upstream.checkedAt))}</tr>`,
         )
         .join('');
     const log = calls
         .map((call) => `<tr>${cell(stamp(call.at))}${cell(call.system)}${cell(call.tool)}${cell(call.outcome)}${cell(`${call.ms} ms`)}</tr>`)
         .join('');
-    return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Beefcake MCP hub</title>
-<style>
-  :root { color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; }
-  body { margin: 0 auto; padding: 24px 16px; max-width: 960px; }
-  h1 { font-size: 20px; } h2 { font-size: 16px; margin-top: 28px; }
-  table { border-collapse: collapse; width: 100%; }
-  th, td { text-align: left; vertical-align: top; padding: 6px 16px 6px 0; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
-  code { font-size: 13px; }
-  .wide { overflow-x: auto; }
-</style></head><body>
-<h1>Beefcake MCP hub</h1>
-<p>One endpoint for Beefcake and its add-ons: <code>/mcp</code>. Spike for BCPRO-160: no sign-in, loopback only.</p>
-<h2>Systems</h2>
-<div class="wide"><table><thead><tr><th>System</th><th>State</th><th>Tools</th><th>Skills</th><th>Last checked</th></tr></thead><tbody>${systems}</tbody></table></div>
-<h2>The hub's own</h2>
-<div class="wide"><table><thead><tr><th>Tool</th><th>View</th></tr></thead><tbody><tr><td><code>member_overview</code></td><td><code>${escapeHtml(VIEW_URI)}</code></td></tr></tbody></table></div>
-<h2>Latest calls</h2>
-${log === '' ? '<p>No calls yet.</p>' : `<div class="wide"><table><thead><tr><th>When</th><th>System</th><th>Tool</th><th>Outcome</th><th>Took</th></tr></thead><tbody>${log}</tbody></table></div>`}
-</body></html>`;
+    const view = `<td><a href="/preview/member-overview"><code>${escapeHtml(VIEW_URI)}</code></a></td>`;
+    // A tool marked View only is pressed by staff in the view; the model gets the prepare_ tool that fills it in.
+    const prepared = upstreams.flatMap(actionsOf).map((action) => `<tr><td><code>prepare_${escapeHtml(action.tool)}</code></td>${cell(`Fills in "${action.label}" in ${action.system} for staff to confirm`)}${view}</tr>`);
+    const own = `<tr><td><code>member_overview</code></td>${cell('One member across every system')}${view}</tr>${prepared.join('')}`;
+    const card = (title: string, content: string): string => `<section class="card"><header><h2 class="label">${title}</h2></header>${content}</section>`;
+    const table = (head: string[], rows: string): string =>
+        `<div class="flush"><table><thead><tr>${head.map((name) => `<th>${name}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+    return pageShell(
+        'Beefcake MCP hub',
+        `<h1>One endpoint for Beefcake and its add-ons</h1>
+<p class="muted">The endpoint is <code>/mcp</code>. Spike for BCPRO-160: no sign-in, loopback only. A skill or a view opens as a chat gets it.</p>
+${card('Systems', table(['System', 'State', 'Tools', 'Skills', 'Last checked'], systems))}
+${card("The hub's own", table(['Tool', 'What it does', 'View'], own))}
+${card('Latest calls', log === '' ? '<div class="body muted">No calls yet.</div>' : table(['When', 'System', 'Tool', 'Outcome', 'Took'], log))}`,
+    );
 }
 
-function page(req: IncomingMessage, res: ServerResponse): boolean {
-    if (req.method !== 'GET' || new URL(req.url ?? '/', 'http://localhost').pathname !== '/') return false;
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(statusPage());
+/** One skill as a chat gets it, read through the hub from the system that publishes it. `undefined` for a URI no connected system lists. */
+async function previewSkill(uri: string): Promise<string | undefined> {
+    const owner = ownerOf(uri);
+    // Only what the page itself lists: the route is not a way to read any resource of a system.
+    if (owner?.skills === undefined || owner.client === undefined || !owner.skillUris.includes(uri)) return undefined;
+    const { skill } = await owner.skills.get(uri);
+    const manifest = await owner.skills.read(skill);
+    const frontmatter = skill.frontmatter as Record<string, unknown>;
+    const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+    return skillPage({
+        system: owner.config.title,
+        uri,
+        name: text(frontmatter.name) || uri,
+        description: text(frontmatter.description),
+        files: Array.isArray(skill.resources) ? skill.resources.map((file) => ({ uri: file.uri, size: file.size })) : [{ uri }],
+        body: manifest.body ?? manifest.text ?? '',
+    });
+}
+
+/** The view as a plain page, fed one member's overview: how it looks without a chat around it. Its buttons change nothing. */
+async function previewPage(query: URLSearchParams): Promise<string> {
+    const overviewOf: Overview = await memberOverview(query.get('memberId') ?? PREVIEW_MEMBER);
+    // `?propose=<tool>&<parameter>=<value>` shows it as the chat would have filled it in.
+    const proposed = upstreams.flatMap(actionsOf).find((action) => action.tool === query.get('propose'));
+    if (proposed !== undefined) {
+        overviewOf.proposal = { action: proposed, args: Object.fromEntries([...query].filter(([name]) => name !== 'memberId' && name !== 'propose')) };
+    }
+    // `<` is escaped so that no value can end the script element it is written into.
+    const overview = JSON.stringify(overviewOf).replaceAll('<', '\\u003c');
+    return viewHtml.replace('<script type="module">', () => `<script>window.__PREVIEW__ = ${overview};</script>\n<script type="module">`);
+}
+
+async function page(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    if (req.method !== 'GET') return false;
+    const html =
+        url.pathname === '/'
+            ? statusPage()
+            : url.pathname === '/preview/member-overview'
+              ? await previewPage(url.searchParams)
+              : url.pathname === '/preview/skill'
+                ? await previewSkill(url.searchParams.get('uri') ?? '')
+                : undefined;
+    if (html === undefined) return false;
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(html);
     return true;
 }
 
@@ -363,8 +528,28 @@ function page(req: IncomingMessage, res: ServerResponse): boolean {
 
 await refresh();
 // A system that was down at start, or went down since, is picked up again here.
-setInterval(() => void refresh(), 15_000).unref();
+const checking = setInterval(() => void refresh(), 15_000);
 
 const port = portFrom(3400);
-await serveMcp({ port, factory: build, page });
-process.stdout.write(`Beefcake MCP hub: http://127.0.0.1:${port}/ (page), http://127.0.0.1:${port}/mcp (endpoint)\n`);
+const where = `http://127.0.0.1:${port}/ (page), http://127.0.0.1:${port}/mcp (endpoint)`;
+
+if (process.argv.includes('--stdio')) {
+    // Started by a desktop chat app, which speaks MCP over this process's stdin
+    // and stdout: nothing else may be written to stdout. The page is still
+    // served, unless another hub already has the port.
+    //
+    // One server is built for the whole connection, so the tools are those of
+    // the systems that answered at start; restart the hub in the app after
+    // starting a system late.
+    await serveMcp({ port, factory: build, page }).then(
+        () => process.stderr.write(`Beefcake MCP hub on stdio; ${where}\n`),
+        (error: unknown) => process.stderr.write(`Beefcake MCP hub on stdio; no page, port ${port} is taken (${reason(error)})\n`),
+    );
+    serveStdio(build, { onerror: (error) => process.stderr.write(`stdio: ${error.message}\n`) });
+    // The app closes stdin when it is done with the hub.
+    process.stdin.on('close', () => process.exit(0));
+} else {
+    checking.unref();
+    await serveMcp({ port, factory: build, page });
+    process.stdout.write(`Beefcake MCP hub: ${where}\n`);
+}
