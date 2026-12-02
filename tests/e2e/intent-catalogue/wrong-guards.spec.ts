@@ -76,6 +76,28 @@ test.describe('What Wrong? closes stays closed', { tag: ['@intent-box'] }, () =>
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 
+  test('a reported view link is gone at once when staff type on, long before the ask is given up', { tag: '@negative' }, async ({
+    page,
+    context,
+  }) => {
+    await openAs(page, context, 'front_desk', 'Puls Träning');
+    await typeInIntentBox(page, BOOK);
+    const viewLink = page.getByRole('region', { name: 'View link' });
+    await viewLink.getByRole('button', { name: 'Wrong?' }).click();
+    await expect(page.getByText(THANKS)).toBeVisible();
+
+    // The next ask never answers; after 10 seconds the box gives it up, which would also close the link.
+    await page.route(ASK, () => {});
+    const sent = page.waitForRequest(ASK);
+    await intentBox(page).press('End');
+    await intentBox(page).pressSequentially(' at 18');
+    await sent;
+
+    await expect(viewLink).toHaveCount(0, { timeout: 2_000 });
+    await expect(page.getByText(/No answer after 10 seconds/)).toHaveCount(0);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+
   test('Wrong? cannot be pressed while the intent card is being confirmed', { tag: '@negative' }, async ({
     page,
     context,
