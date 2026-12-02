@@ -147,3 +147,12 @@ decisions:
     reason: tests/unit/intent-reading-add.test.ts runs the add command on drafts with source 2026-13-45 and 2026-02-29 and expects exit 1 with 'not a real day'; it failed before the transform (commit bdcfa9c). The LLM reviewer skipped the file for its prompt budget.
     ref: BCPLA-107
     decided_on: 2026-12-02
+  - id: D-0017
+    action: false-positive
+    match:
+      rule: llm:committed-local-settings
+      fingerprint: c6149d36a9d12773d8a25c3e88265a2009cc468b83a34c8c500a59758c759ea0
+      paths:
+        - .claude/settings.local.json
+    reason: .claude/settings.local.json is a local file the repo's .gitignore excludes and not in this PR; the reviewer read it from the working tree.
+    decided_on: 2026-12-02

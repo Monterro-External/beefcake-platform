@@ -70,6 +70,7 @@ INTENT_ENGINE=live npm run intent:measure  # the phrase set against the live mod
 npm run intent:measure -- --fake           # the same runner against the deterministic fake: no keys, nothing sent; writes to data/intent-measure-fake/
 INTENT_ENGINE=live npm run intent:measure -- --candidate decide=jev-1.15.0   # a candidate version (or read=) for this run only, beside the last pinned measurement; the intent box never uses it
 npm run intent:reading -- queue            # the weekly reading of intent box traces (setup, queue, note, drafts, add); needs the LANGFUSE_* settings, see its runbook
+npm run langfuse -- api traces list --limit 10   # the local Langfuse (:3300) from the AppHost; also the `langfuse` MCP server and skill
 npm run jobs:payment-run -- --now 2026-09-25 --tenant ten_000000b --dry-run
 npm run export:signals -- --since 2026-01-01 --out ../beefcake-product/signals/platform/
 npm run report:intent-outcomes -- --since 2026-11-01 --tenant 'Puls Träning'   # intent cards confirmed, corrected, dismissed per day; every tenant without --tenant
@@ -126,6 +127,14 @@ reading what the server did, not only the test verdict.
 2. An e2e run starts its own server on :3100 and never reuses one (`playwright.config.ts`), so the server side of the run is in `data/e2e-dev.log`, rewritten on each run. `npm run dev` on its own logs to `data/dev.log`. An error or a 4xx/5xx there that no test asserted on gets reported too.
 3. A manual check against the site under Aspire (`npm run aspire:start`, :3000) is in Aspire: `aspire logs web --search <text>` (console), `aspire otel logs web` and `aspire otel traces web` (spans with status).
 4. CI has no AppHost: Playwright's output, plus the dev log the job prints when Playwright fails.
+
+### Query the local Langfuse
+
+The `langfuse` skill is vendored unchanged and assumes Langfuse Cloud (v4). The AppHost runs self-hosted v3 on :3300, so here:
+
+1. Run every CLI call the skill shows as `npx @langfuse/cli ...` through `npm run langfuse -- ...`: it carries the local keys and `--api-version auto`. The shell has no `LANGFUSE_*` of its own.
+2. Query with the v3 resources: `traces list|get`, `observations list|get`, `scores list`. The skill's advice to prefer `observations` v2 and `metrics` v2 over `traces` does not hold here: both v2 APIs need v4 and answer 404.
+3. The `langfuse` MCP server reaches the same instance while the AppHost runs.
 
 ### Product ticket to implementation tickets
 

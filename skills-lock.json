@@ -85,6 +85,13 @@
       "computedHash": "f0820b18426a7d9a6c823a890988ba0ac70bf0fd596d30d7ef07c88558728c23",
       "commit": "fe3b143d813e0d9f0b22531e4e4c5f239745d643"
     },
+    "langfuse": {
+      "source": "langfuse/skills",
+      "sourceType": "github",
+      "skillPath": "skills/langfuse/SKILL.md",
+      "computedHash": "7dc451e36ca8d76a49a28a7aa6d44c90d1ffa376a887fd9ee10ea8b440240e4d",
+      "commit": "efd9779f40348acdf6e38b1631ddfa3c48c9d5d2"
+    },
     "pr": {
       "source": "mattpocock/skills",
       "sourceType": "github",
