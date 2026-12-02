@@ -127,3 +127,13 @@ decisions:
     reason: The GitHub issue client is CI-only tooling for the weekly measurement workflow, not an app integration; it has an injectable tracker and an in-memory fake in its tests.
     ref: BCPLA-115
     decided_on: 2026-12-02
+  - id: D-0015
+    action: false-positive
+    match:
+      rule: llm:intent-contradicted
+      fingerprint: fcc92ccf0a23d446dacc727b5aeef4c2d7638d9d84c6b399717867c8f77f62db
+      paths:
+        - .github/workflows/intent-measurement.yml
+    reason: The step passes --live only when ENGINE is live; without --live alert-cli.ts only prints the alert it would raise and never touches GitHub issues (tested in intent-measurement-alert.test.ts). A fake run therefore opens no issue, as ADR-0010 says.
+    ref: BCPLA-115
+    decided_on: 2026-12-02
