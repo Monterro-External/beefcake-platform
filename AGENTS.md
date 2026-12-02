@@ -122,6 +122,14 @@ reading what the server did, not only the test verdict.
 3. A manual check against the site under Aspire (`npm run aspire:start`, :3000) is in Aspire: `aspire logs web --search <text>` (console), `aspire otel logs web` and `aspire otel traces web` (spans with status).
 4. CI has no AppHost: Playwright's output, plus the dev log the job prints when Playwright fails.
 
+### Query the local Langfuse
+
+The `langfuse` skill is vendored unchanged and assumes Langfuse Cloud (v4). The AppHost runs self-hosted v3 on :3300, so here:
+
+1. Run every CLI call the skill shows as `npx @langfuse/cli ...` through `npm run langfuse -- ...`: it carries the local keys and `--api-version auto`. The shell has no `LANGFUSE_*` of its own.
+2. Query with the v3 resources: `traces list|get`, `observations list|get`, `scores list`. The skill's advice to prefer `observations` v2 and `metrics` v2 over `traces` does not hold here: both v2 APIs need v4 and answer 404.
+3. The `langfuse` MCP server reaches the same instance while the AppHost runs.
+
 ### Product ticket to implementation tickets
 
 Run `git fetch origin` first, then read the glossary and ADRs from `origin/develop` and write doc changes in a worktree from it: the shared checkout may be on an older branch, and an unfetched `origin/develop` may be stale.
