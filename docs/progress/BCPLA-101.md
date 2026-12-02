@@ -27,14 +27,14 @@ Delete this file before the PR is merged.
 | 111 | Calibration, held-out phrases | 102, 104 | merged |
 | 112 | View map: one Open link | 109, 110 | merged |
 | 114 | Candidate model version | 103 | merged |
-| 117 | Missed asks on the trace | 106, 112 | in progress |
+| 117 | Missed asks on the trace | 106, 112 | merged |
 | 107 | Weekly reading, real use into phrase set | 104, 106 | merged |
 | 113 | Description template, measured | 109, 111 | in progress |
 | 119 | Cut-offs from the measurement | 112, 113 | todo |
 
 ## Scenarios
 
-Plan `specs/BCPLA-101-intent-catalogue.md`, seed `tests/e2e/intent-catalogue/seed.spec.ts`, tests `tests/e2e/intent-catalogue/as-*.spec.ts` (commit d5c238f, generator output unchanged). AS-1..AS-10 and AS-12 pass; AS-11 fails: expects the text "frozen for 2 months", the card keeps BCPLA-85's "Frozen from X to Y. Back on Z." (AC7). Waiting on Per.
+Plan `specs/BCPLA-101-intent-catalogue.md`, seed `tests/e2e/intent-catalogue/seed.spec.ts`, tests `tests/e2e/intent-catalogue/as-*.spec.ts` (commit d5c238f, generator output unchanged). AS-1..AS-10 and AS-12 pass; AS-11 was changed after commit, by Per's decision (2026-12-02): its Then is read by meaning (card text "Frozen from X to Y. Back on Z." + stored freeze of 2 months), commit 7c1a958. All 12 pass.
 The integration branch is checked out in the main repo checkout (the Playwright MCP runs there); switch it back to feature/local-langfuse when done.
 
 ## Log
@@ -55,6 +55,8 @@ The integration branch is checked out in the main repo checkout (the Playwright 
 - 107 merged: `npm run intent:reading -- setup|queue|drafts|add|note`, runbook docs/runbooks/intent-box-weekly-reading.md. Langfuse reading client unverified against a real Langfuse.
 - 111 merged: chooseCutOff() in src/domain/intent-calibration.ts (tuning picks, held-out accepts; AC20 wrong cards of all asks).
 - 112 merged: view link (region "View link", link "Open <view>", Wrong?). Script the fake: signpost `decide: { on_topic: 0.95, intent: { 'Book a class': 0.8 } }`; view `decide: { on_topic: 0.95, intent: { 'Something else': 0.8 }, view: { Payments: 0.8 } }`; no view `view: { 'No page': 0.8 }`. Edited existing tests intent-two-steps and intent-signposts for the view question, and after merging 111 its own summary test uses a tuning phrase (111 hides held-out names). Disclose.
+- 117 merged: missed asks scored on the trace (`missedAsk()` in src/domain/intent-missed.ts).
+- Per, 2026-12-02: take the recommended answer, don't ask. 113: keep 108's byte-for-byte guard and regenerate its fixture for the rewritten descriptions.
 - Fake measurement: `npm run intent:measure -- --fake` (no keys).
 
 ## Open questions

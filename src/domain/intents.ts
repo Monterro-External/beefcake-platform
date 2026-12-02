@@ -439,6 +439,11 @@ function choiceProbabilities(answers: DecisionAnswers, name: string): Readonly<R
   return answer?.type === 'choice' ? answer.probabilities : {};
 }
 
+/** The on-topic check said yes: the text is a task on the tenant surface. */
+export function isOnTopic(answers: DecisionAnswers): boolean {
+  return yesProbability(answers, ON_TOPIC_QUESTION) >= INTENT_THRESHOLDS.onTopic;
+}
+
 /** The text holds personal data, by the decision model's answer: every intent card then says so. */
 export function holdsPersonalData(answers: DecisionAnswers): boolean {
   return yesProbability(answers, PERSONAL_DATA_QUESTION) >= INTENT_THRESHOLDS.personalData;
@@ -816,6 +821,12 @@ export type AskAnswer =
        */
       readonly signpost?: string;
       readonly view?: ViewLink;
+      /**
+       * The on-topic check said yes, yet no intent card opened. Left out when
+       * an intent card opened or the text is off-topic. A page opened by hand
+       * soon after such an answer marks a missed ask (BCPLA-117).
+       */
+      readonly onTopic?: true;
     };
 
 export interface FieldContext {
