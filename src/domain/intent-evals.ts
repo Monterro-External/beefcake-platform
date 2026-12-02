@@ -171,12 +171,21 @@ export interface LanguageSignposts {
  * ask counts, as not right.
  */
 export function signpostsByLanguage(asks: readonly ScoredAsk[]): LanguageSignposts[] {
+  return rightByLanguage(asks, 'no-intent', 'rightSignpost');
+}
+
+/** Per language, in the order the languages first appear: the asks of one kind and how many scored 1 on `score`. */
+function rightByLanguage(
+  asks: readonly ScoredAsk[],
+  kind: PhraseKind,
+  score: 'rightSignpost' | 'rightView',
+): LanguageSignposts[] {
   const byLang = new Map<string, { asks: number; right: number }>();
   for (const ask of asks) {
-    if (ask.kind !== 'no-intent') continue;
+    if (ask.kind !== kind) continue;
     const tally = byLang.get(ask.lang) ?? { asks: 0, right: 0 };
     tally.asks += 1;
-    if (ask.scores?.rightSignpost === 1) tally.right += 1;
+    if (ask.scores?.[score] === 1) tally.right += 1;
     byLang.set(ask.lang, tally);
   }
   return [...byLang].map(([lang, tally]) => ({ lang, ...tally }));
@@ -199,15 +208,7 @@ export function expectedView(phrase: Phrase): string {
  * not right.
  */
 export function viewLinksByLanguage(asks: readonly ScoredAsk[]): LanguageSignposts[] {
-  const byLang = new Map<string, { asks: number; right: number }>();
-  for (const ask of asks) {
-    if (ask.kind !== 'view') continue;
-    const tally = byLang.get(ask.lang) ?? { asks: 0, right: 0 };
-    tally.asks += 1;
-    if (ask.scores?.rightView === 1) tally.right += 1;
-    byLang.set(ask.lang, tally);
-  }
-  return [...byLang].map(([lang, tally]) => ({ lang, ...tally }));
+  return rightByLanguage(asks, 'view', 'rightView');
 }
 
 /** A stable id for a phrase, so its dataset item survives reordering the file. */
@@ -274,7 +275,8 @@ function percent(share: number): string {
   return `${Math.round(share * 1000) / 10}%`;
 }
 
-function sum(values: readonly number[]): number {
+/** The total of some numbers; 0 for none. Shared with `intent-calibration.ts`. */
+export function sum(values: readonly number[]): number {
   return values.reduce((total, value) => total + value, 0);
 }
 
