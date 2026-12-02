@@ -20,14 +20,20 @@
  * Wrong? on a view link (BCPLA-112) records no event: a view link is not an
  * intent card. It is `view-reported`, with the view and the ask's trace id, and
  * its only effect is the score `reported` on that trace.
+ *
+ * A missed ask (BCPLA-117) records no event either: `missed`, with the view
+ * staff opened by hand and the ask's trace id, adds the score `missed` valued
+ * with that view id. The browser applies the rule (`missedAsk()`); this checks
+ * that the view is one the role may open.
  */
 
 import { z } from 'zod';
 import * as observabilityRepo from '@/db/repositories/observability';
 import type { TenantScope } from '@/db/repositories/scope';
 import * as tenantsRepo from '@/db/repositories/tenants';
-import { viewById } from '@/domain/intent-catalogue';
+import { type ViewEntry, viewById } from '@/domain/intent-catalogue';
 import { TRACE_ID, type TraceScore, outcomeOf, outcomeScore } from '@/domain/intent-log';
+import { missedScore } from '@/domain/intent-missed';
 import { MAX_USAGE_COUNT, MAX_USAGE_MS } from '@/domain/intent-usage';
 import { intentsFor } from '@/domain/intents';
 import { PERMISSIONS, type Role } from '@/lib/session';
@@ -54,7 +60,14 @@ const usageSchema = z.discriminatedUnion('event', [
   z.object({ event: z.literal('dismissed'), intentId, msShown: ms, reported, traceId }),
   // Wrong? on a view link: no event, only the outcome on the trace, so the trace is required.
   z.object({ event: z.literal('view-reported'), viewId: z.string().min(1).max(100), traceId: z.string().regex(TRACE_ID) }),
+  // A missed ask: no event, only the score on the trace, so the trace is required.
+  z.object({ event: z.literal('missed'), viewId: z.string().min(1).max(100), traceId: z.string().regex(TRACE_ID) }),
 ]);
+
+/** A view in the view map that this role may open, as the nav decides. */
+function mayOpenView(view: ViewEntry | undefined, role: Role): view is ViewEntry {
+  return view !== undefined && (view.permission === null || (PERMISSIONS[view.permission] as readonly Role[]).includes(role));
+}
 
 export interface UsageInput {
   /** The role of the user whose box measured it. */
@@ -73,14 +86,14 @@ export function recordUsage(scope: TenantScope, input: UsageInput): UsageOutcome
   if (!parsed.success) return { ok: false, reason: 'malformed' };
   const usage = parsed.data;
 
-  if (usage.event === 'view-reported') {
-    const view = viewById(usage.viewId);
-    // Only a view this role could have been offered a view link to.
-    if (view === undefined || (view.permission !== null && !(PERMISSIONS[view.permission] as readonly Role[]).includes(input.role))) {
-      return { ok: false, reason: 'not_for_role' };
-    }
+  if (usage.event === 'view-reported' || usage.event === 'missed') {
+    // Only a view this role could have been offered a view link to, or could have opened.
+    if (!mayOpenView(viewById(usage.viewId), input.role)) return { ok: false, reason: 'not_for_role' };
     if (!tenantsRepo.getSettings(scope).flags.intent_box) return { ok: false, reason: 'off' };
-    return { ok: true, score: outcomeScore(usage.traceId, 'reported') };
+    return {
+      ok: true,
+      score: usage.event === 'missed' ? missedScore(usage.traceId, usage.viewId) : outcomeScore(usage.traceId, 'reported'),
+    };
   }
 
   if (!intentsFor(input.role).some((intent) => intent.id === usage.intentId)) return { ok: false, reason: 'not_for_role' };

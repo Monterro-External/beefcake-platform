@@ -34,6 +34,12 @@
  * follows it, and its Wrong? puts the outcome reported on the ask's trace with
  * no usage event. Following it records nothing.
  *
+ * An on-topic answer with no intent card and no view link, followed by the
+ * same staff user opening a tenant page by hand within 10 seconds, is a missed
+ * ask (BCPLA-117): the box sends the ask's trace id and the view id of that page
+ * (`missedAsk()`), never the path, and the server marks the trace. Like every
+ * usage send it is a beacon, so the navigation never waits on it.
+ *
  * By screen width: from 1024 px the intent cards lie side by side. From 768 px
  * (a tablet at the desk) they stack in one column, the first open and each
  * other one a title row that opens on tap; controls are at least 44 px high and
@@ -41,7 +47,7 @@
  * is typed and nothing is asked.
  */
 
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { acknowledgeIntentNotice } from '@/app/actions/intent-box';
 import { Button, Card, Completion, FOCUS_RING, FocusRing, Input, Skeleton } from '@/components/ui';
@@ -50,11 +56,12 @@ import { type FieldSetBy, TYPING_PAUSE_MS, fieldsCorrectedByHand } from '@/domai
 import type { AskAnswer, IntentCard, ViewLink } from '@/domain/intents';
 import { cn } from '@/lib/cn';
 import { createAnswerMemory } from './answer-memory';
-import { readAnswers } from './answer-stream';
+import { type TracedAnswer, readAnswers } from './answer-stream';
 import { type Settled, withSettled } from './settled';
 import { completionFor, predictedIntent } from './completion';
 import type { ConfirmResult } from './confirm';
 import { IntentCardView } from './intent-card';
+import { createMissedWatch } from './missed-watch';
 import { isAcceptKey, isActKey, isFocusShortcut } from './keys';
 import { createUsageTracker } from './usage-tracker';
 import { ViewLinkView } from './view-link';
@@ -88,11 +95,14 @@ const NOTICE_UNACKNOWLEDGED = 409;
 export function IntentBox({
   intents = [],
   noticeAcknowledged,
+  userId,
 }: {
   /** The intents this user's role may do, by name and area: the completion, and the waiting card's area. */
   intents?: readonly { readonly name: string; readonly area: string }[];
   /** Whether this staff user has acknowledged the first-use notice. Until then nothing is asked. */
   noticeAcknowledged: boolean;
+  /** The staff user typing: only their own page opened by hand can make their ask a missed ask. */
+  userId: string;
 }) {
   const [text, setText] = useState('');
   /** This staff user has acknowledged the first-use notice. Until then nothing is asked. */
@@ -108,6 +118,10 @@ export function IntentBox({
   const [view, setView] = useState<ViewLink | null>(null);
   /** The view link of each remembered answer, by its cards, as `traceOf`. */
   const [viewOf] = useState(() => new WeakMap<readonly IntentCard[], ViewLink>());
+  /** Each remembered answer in full, by its cards, as `traceOf`: whether it was on-topic with nothing shown. */
+  const [answerOf] = useState(() => new WeakMap<readonly IntentCard[], TracedAnswer>());
+  const pathname = usePathname();
+  const lastPath = useRef(pathname);
   const router = useRouter();
   /** Typed or edited, and the answer for it is not in yet. */
   const [busy, setBusy] = useState(false);
@@ -149,6 +163,16 @@ export function IntentBox({
       onLeave();
     };
   }, [usage]);
+
+  /** The last answer shown, until a page is opened: it may turn out a missed ask (BCPLA-117). */
+  const [missed] = useState(() => createMissedWatch((viewId, trace) => usage.missed(viewId, trace)));
+
+  // A page opened by hand: a missed ask if the last answer was on-topic and showed nothing.
+  useEffect(() => {
+    if (pathname === lastPath.current) return;
+    lastPath.current = pathname;
+    missed.opened(pathname, userId);
+  }, [pathname, userId, missed]);
   /** The intent cards opened by a tap on their title row, on a screen where they stack. */
   const [opened, setOpened] = useState<readonly string[]>([]);
 
@@ -223,6 +247,8 @@ export function IntentBox({
           if (abort.signal.aborted) return;
           if (last === null) throw new Error('ask answered nothing');
           memory.remember(typed, edits, last.cards);
+          answerOf.set(last.cards, last);
+          missed.answered(last, userId);
           setBusy(false);
           // Back from hidden: a give-up while it was away is not what staff come back to.
           setGaveUp(false);
@@ -241,7 +267,7 @@ export function IntentBox({
       clearTimeout(giveUp);
       abort.abort();
     };
-  }, [text, edits, round, reask, memory, acknowledged, traceOf, viewOf]);
+  }, [text, edits, round, reask, memory, acknowledged, traceOf, viewOf, answerOf, missed, userId]);
 
   /** Enter: the first intent card's first control, or, with no intent card, follow the view link. */
   function act(): void {
@@ -273,6 +299,7 @@ export function IntentBox({
     setCards(remembered);
     setView(viewOf.get(remembered) ?? null);
     setTraceId(traceOf.get(remembered));
+    missed.answered(answerOf.get(remembered), userId);
     setBusy(false);
   }
 

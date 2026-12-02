@@ -406,6 +406,8 @@ measurement and wrong in others.
 **Missed ask** is an on-topic ask that opened no intent card and no view link,
 after which the same staff user opened a tenant page by hand within 10 seconds.
 It is the one sign in real use of an intent card that should have opened.
+It is marked on the ask's trace as the score *missed*, valued with the id of
+the view opened; no event is recorded and no path leaves the browser.
 
 **Candidate version** is a model version measured beside the pinned one, to see
 whether switching would be better, faster or cheaper. The intent box never uses

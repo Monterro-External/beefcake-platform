@@ -55,6 +55,7 @@ import {
   filledValues,
   holdsPersonalData,
   intentsFor,
+  isOnTopic,
   rankIntents,
   rankViews,
   shownIntents,
@@ -167,6 +168,8 @@ export async function askIntents(
       cards: [],
       ...(signpost === null ? {} : { signpost }),
       ...(view === null ? {} : { view: viewLink(view, lookup.search) }),
+      // On-topic and nothing opened: a page opened by hand next is a missed ask (BCPLA-117).
+      ...(isOnTopic(chosen.answers) ? { onTopic: true as const } : {}),
     };
   }
   const personalDataNotice = holdsPersonalData(chosen.answers) ? PERSONAL_DATA_NOTICE : null;

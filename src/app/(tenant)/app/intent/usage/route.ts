@@ -14,6 +14,7 @@
  * When the event names its ask's trace, the intent card's outcome is added to
  * that trace as a Langfuse score after the response (`sendScore()`). With
  * Langfuse off it goes to the in-memory fake; a failed write is dropped.
+ * Wrong? on a view link and a missed ask (BCPLA-117) only add a score.
  */
 
 import { NextResponse, after } from 'next/server';
@@ -57,7 +58,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json(
       {
         error: 'Malformed usage event',
-        hint: 'Send { event: "confirmed", intentId, msToConfirm, pauses, fieldsCorrected } or { event: "dismissed", intentId, msShown } as JSON, with whole numbers; or { event: "view-reported", viewId, traceId }.',
+        hint: 'Send { event: "confirmed", intentId, msToConfirm, pauses, fieldsCorrected } or { event: "dismissed", intentId, msShown } as JSON, with whole numbers; or { event: "view-reported" | "missed", viewId, traceId }.',
       },
       { status: 400, headers: NO_STORE },
     );
