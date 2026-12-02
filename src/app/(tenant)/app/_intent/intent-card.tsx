@@ -12,6 +12,9 @@
  *
  * Confirm calls the intent's own server action (`confirm.ts`) and shows what it
  * answered, as the page does, with a link to what it made when it made something.
+ *
+ * At its foot, until it is confirmed, the quiet "Wrong?" (`wrong.tsx`, BCPLA-116),
+ * disabled while Confirm is on its way.
  */
 
 import { type ReactNode, useState, useTransition } from 'react';
@@ -22,6 +25,7 @@ import { cn } from '@/lib/cn';
 import { AnswerView } from './answer';
 import { type ConfirmFunction, type ConfirmResult, INTENT_CONFIRMS } from './confirm';
 import { FieldCaption, FieldStateFrame } from './field-states';
+import { WrongButton } from './wrong';
 
 export function IntentCardView({
   card,
@@ -32,6 +36,7 @@ export function IntentCardView({
   onEdit,
   onResult,
   onLeave,
+  onReport,
 }: {
   card: IntentCard;
   /** Values staff set by hand on this intent card, as typed, by field id. */
@@ -50,6 +55,8 @@ export function IntentCardView({
   onResult: (result: ConfirmResult) => void;
   /** Staff followed a link in the intent card's answer to another page. */
   onLeave: () => void;
+  /** Staff pressed Wrong? on the intent card. */
+  onReport: () => void;
 }) {
   const [pending, startTransition] = useTransition();
   const [moreAsked, setMoreAsked] = useState(false);
@@ -81,7 +88,7 @@ export function IntentCardView({
 
   return (
     <div role="group" aria-labelledby={headingId} className="transition-opacity duration-motion-base ease-out">
-      <Card title={card.area} floating>
+      <Card title={card.area} floating footer={settled ? undefined : <WrongButton onReport={onReport} disabled={pending} />}>
         <h3 id={headingId} className="mb-3 font-medium">
           {card.name}
         </h3>

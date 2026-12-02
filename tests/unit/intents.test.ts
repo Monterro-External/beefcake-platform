@@ -275,6 +275,7 @@ describe('the deterministic fake intent engine', () => {
     expect(await engine.read({ text: TEXT, details: { email: 'an email address' } })).toEqual({
       ok: true,
       values: { email: null },
+      tokens: 50,
     });
     const readDown = createFakeIntentEngine({ script: { unavailable: ['read'] } });
     expect(await readDown.read({ text: TEXT, details: {} })).toMatchObject({ ok: false, reason: 'unavailable' });

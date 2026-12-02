@@ -1,0 +1,385 @@
+{
+  "owner": {
+    "intent": {
+      "type": "choice",
+      "instructions": "Which task is the text asking for?",
+      "options": {
+        "Freeze a subscription": "Staff want to freeze a member’s subscription: pause it for a whole number of months, for example for travel, an injury, parental leave or work. A frozen subscription is not billed and its binding period is pushed out. Staff may write: sv \"frys\", \"uppehåll\", \"skada\"; no \"frys\", \"pause\", \"skade\"; fi \"jäädytä\", \"tauko\", \"loukkaantuminen\"; da \"frys\", \"pause\", \"skade\"; en \"freeze\", \"on hold\", \"injury\".",
+        "Change a setting": "The owner wants to change one of the gym’s numeric settings: the notice period in days, the number of payment retry attempts, the days between retries, the access grace in hours, the longest single period a subscription may be frozen in months, or the frozen months allowed per year. It changes the setting for the gym, not for one member. Staff may write: sv \"uppsägningstid\", \"betalningsförsök\", \"respittiden\", \"per tillfälle\"; no \"oppsigelsestid\", \"betalingsforsøk\", \"karenstid\", \"per gang\"; fi \"irtisanomisaika\", \"maksuyritysten\", \"armonaika\", \"kerrallaan\"; da \"opsigelsesperiode\", \"betalingsforsøg\", \"henstand\", \"ad gangen\"; en \"notice period\", \"retry attempts\", \"access grace\".",
+        "Register a new member": "Staff want to register a new member: sign up somebody who is joining the gym today, with their name, email address, home site and plan. The person is not a member yet. Staff may write: sv \"registrera\", \"ny medlem\", \"skriv in\"; no \"registrer\", \"nytt medlem\", \"meld inn\"; fi \"rekisteröi\", \"uusi jäsen\", \"uudeksi jäseneksi\"; da \"opret\", \"nyt medlem\", \"indmeld\"; en \"register\", \"new member\", \"sign up\", \"enrol\". Not this task: Give notice on a subscription.",
+        "Find a member": "Staff want to find or look up a member, or typed only a person’s name, an email, a phone number or a card id. The answer is the Members list, searched for those words. Staff may write: sv \"hitta\", \"sök\", \"leta upp\", \"telefonnummer\"; no \"finn\", \"søk\", \"slå opp\", \"telefonnummer\"; fi \"etsi\", \"hae\", \"puhelinnumero\"; da \"find\", \"søg\", \"slå\", \"telefonnummer\"; en \"find\", \"look up\", \"phone number\".",
+        "Show a member's subscription": "Staff want to see, show or look at a member’s subscription: its plan, price, binding period, access card and status. Showing or looking at a subscription is this task, not cancelling it. Staff may write: sv \"visa\", \"medlemskap\", \"abonnemang\", \"bindningstid\"; no \"vis\", \"medlemskapet\", \"abonnementet\", \"bindingstid\"; fi \"näytä\", \"jäsenyys\", \"sopimus\", \"sitoutumisaika\"; da \"vis\", \"medlemskab\", \"abonnement\", \"bindingsperiode\"; en \"show\", \"subscription\", \"plan\", \"binding\". Not this task: Give notice on a subscription.",
+        "End a freeze": "Staff want to end a member’s freeze early, or remove one that is booked, so the subscription runs again. The member is back before the freeze is over. Staff may write: sv \"avsluta frys\", \"ta bort uppehållet\", \"börja träna igen\", \"unfreeze\"; no \"avslutt frys\", \"fjern pausen\", \"begynne å trene igjen\", \"unfreeze\"; fi \"lopeta\", \"poista tauko\", \"aloittaa\", \"unfreeze\"; da \"afslut frys\", \"fjern pausen\", \"træne igen\", \"unfreeze\"; en \"end\", \"remove his freeze\", \"start again\", \"reactivate\"."
+      }
+    },
+    "on_topic": {
+      "type": "yes_no",
+      "instructions": "Is the text asking for a task in a gym’s staff system: a member, a subscription, a freeze, a class, a booking, a payment, door access, a report, or a setting (notice period, payment retries, freeze limits, access grace)?"
+    },
+    "personal_data": {
+      "type": "yes_no",
+      "instructions": "Does the text hold personal data about a person: a name, an email address, a phone number or an access card id?"
+    },
+    "freeze-subscription.member": {
+      "type": "choice",
+      "instructions": "If the task is \"Freeze a subscription\": which member does the text give?",
+      "options": {
+        "Sara Lind, Solna, joined 2024": "The text names this member.",
+        "Sara Lindqvist, Kista, joined 2021": "The text names this member."
+      }
+    },
+    "freeze-subscription.member.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text name the member whose subscription is to be frozen?"
+    },
+    "freeze-subscription.startsOn.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text give the date the freeze starts?"
+    },
+    "freeze-subscription.months": {
+      "type": "choice",
+      "instructions": "If the task is \"Freeze a subscription\": which length does the text give?",
+      "options": {
+        "1 month": "The text says 1 month.",
+        "2 months": "The text says 2 months.",
+        "3 months": "The text says 3 months.",
+        "4 months": "The text says 4 months.",
+        "5 months": "The text says 5 months.",
+        "6 months": "The text says 6 months.",
+        "7 months": "The text says 7 months.",
+        "8 months": "The text says 8 months.",
+        "9 months": "The text says 9 months.",
+        "10 months": "The text says 10 months.",
+        "11 months": "The text says 11 months.",
+        "12 months": "The text says 12 months."
+      }
+    },
+    "freeze-subscription.months.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text say how long the freeze is, as a number of months?"
+    },
+    "freeze-subscription.reason": {
+      "type": "choice",
+      "instructions": "If the task is \"Freeze a subscription\": which reason does the text give?",
+      "options": {
+        "Travel": "The member is travelling or away.",
+        "Injury": "The member is injured or ill.",
+        "Parental leave": "The member is pregnant or on parental leave.",
+        "Work": "The member’s job keeps them away.",
+        "Other": "A reason is stated and it is none of the others."
+      }
+    },
+    "freeze-subscription.reason.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text say why the member wants the freeze?"
+    },
+    "change-setting.setting": {
+      "type": "choice",
+      "instructions": "If the task is \"Change a setting\": which setting does the text give?",
+      "options": {
+        "Retry attempts": "How many times a failed charge is attempted in total, the first attempt included.",
+        "Days between retries": "How many days pass between two attempts at a failed charge.",
+        "Notice period": "How many days a subscription runs on after the member gives notice.",
+        "Access grace": "How many hours the access card keeps working when a freeze starts.",
+        "Longest single freeze": "The most months one freeze may last.",
+        "Frozen months allowed per year": "The most months a subscription may be frozen within twelve months."
+      }
+    },
+    "change-setting.setting.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text name the setting to change?"
+    },
+    "change-setting.value.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text give the new value as a number, for example a number of days, hours, months or attempts?"
+    },
+    "register-member.site": {
+      "type": "choice",
+      "instructions": "If the task is \"Register a new member\": which home site does the text give?",
+      "options": {
+        "Solna": "The text names the site Solna."
+      }
+    },
+    "register-member.site.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text name the site the new member will train at?"
+    },
+    "register-member.plan": {
+      "type": "choice",
+      "instructions": "If the task is \"Register a new member\": which plan does the text give?",
+      "options": {
+        "Gold": "The text names the plan Gold."
+      }
+    },
+    "register-member.plan.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text name the plan the new member is joining on?"
+    },
+    "show-subscription.member": {
+      "type": "choice",
+      "instructions": "If the task is \"Show a member's subscription\": which member does the text give?",
+      "options": {
+        "Sara Lind, Solna, joined 2024": "The text names this member.",
+        "Sara Lindqvist, Kista, joined 2021": "The text names this member."
+      }
+    },
+    "show-subscription.member.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text name the member whose subscription is to be shown?"
+    },
+    "end-freeze.member": {
+      "type": "choice",
+      "instructions": "If the task is \"End a freeze\": which member does the text give?",
+      "options": {
+        "Sara Lind, Solna, joined 2024": "The text names this member.",
+        "Sara Lindqvist, Kista, joined 2021": "The text names this member."
+      }
+    },
+    "end-freeze.member.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text name the member whose freeze is to end?"
+    }
+  },
+  "site_manager": {
+    "intent": {
+      "type": "choice",
+      "instructions": "Which task is the text asking for?",
+      "options": {
+        "Freeze a subscription": "Staff want to freeze a member’s subscription: pause it for a whole number of months, for example for travel, an injury, parental leave or work. A frozen subscription is not billed and its binding period is pushed out. Staff may write: sv \"frys\", \"uppehåll\", \"skada\"; no \"frys\", \"pause\", \"skade\"; fi \"jäädytä\", \"tauko\", \"loukkaantuminen\"; da \"frys\", \"pause\", \"skade\"; en \"freeze\", \"on hold\", \"injury\".",
+        "Change a setting": "The owner wants to change one of the gym’s numeric settings: the notice period in days, the number of payment retry attempts, the days between retries, the access grace in hours, the longest single period a subscription may be frozen in months, or the frozen months allowed per year. It changes the setting for the gym, not for one member. Staff may write: sv \"uppsägningstid\", \"betalningsförsök\", \"respittiden\", \"per tillfälle\"; no \"oppsigelsestid\", \"betalingsforsøk\", \"karenstid\", \"per gang\"; fi \"irtisanomisaika\", \"maksuyritysten\", \"armonaika\", \"kerrallaan\"; da \"opsigelsesperiode\", \"betalingsforsøg\", \"henstand\", \"ad gangen\"; en \"notice period\", \"retry attempts\", \"access grace\".",
+        "Register a new member": "Staff want to register a new member: sign up somebody who is joining the gym today, with their name, email address, home site and plan. The person is not a member yet. Staff may write: sv \"registrera\", \"ny medlem\", \"skriv in\"; no \"registrer\", \"nytt medlem\", \"meld inn\"; fi \"rekisteröi\", \"uusi jäsen\", \"uudeksi jäseneksi\"; da \"opret\", \"nyt medlem\", \"indmeld\"; en \"register\", \"new member\", \"sign up\", \"enrol\". Not this task: Give notice on a subscription.",
+        "Find a member": "Staff want to find or look up a member, or typed only a person’s name, an email, a phone number or a card id. The answer is the Members list, searched for those words. Staff may write: sv \"hitta\", \"sök\", \"leta upp\", \"telefonnummer\"; no \"finn\", \"søk\", \"slå opp\", \"telefonnummer\"; fi \"etsi\", \"hae\", \"puhelinnumero\"; da \"find\", \"søg\", \"slå\", \"telefonnummer\"; en \"find\", \"look up\", \"phone number\".",
+        "Show a member's subscription": "Staff want to see, show or look at a member’s subscription: its plan, price, binding period, access card and status. Showing or looking at a subscription is this task, not cancelling it. Staff may write: sv \"visa\", \"medlemskap\", \"abonnemang\", \"bindningstid\"; no \"vis\", \"medlemskapet\", \"abonnementet\", \"bindingstid\"; fi \"näytä\", \"jäsenyys\", \"sopimus\", \"sitoutumisaika\"; da \"vis\", \"medlemskab\", \"abonnement\", \"bindingsperiode\"; en \"show\", \"subscription\", \"plan\", \"binding\". Not this task: Give notice on a subscription.",
+        "End a freeze": "Staff want to end a member’s freeze early, or remove one that is booked, so the subscription runs again. The member is back before the freeze is over. Staff may write: sv \"avsluta frys\", \"ta bort uppehållet\", \"börja träna igen\", \"unfreeze\"; no \"avslutt frys\", \"fjern pausen\", \"begynne å trene igjen\", \"unfreeze\"; fi \"lopeta\", \"poista tauko\", \"aloittaa\", \"unfreeze\"; da \"afslut frys\", \"fjern pausen\", \"træne igen\", \"unfreeze\"; en \"end\", \"remove his freeze\", \"start again\", \"reactivate\"."
+      }
+    },
+    "on_topic": {
+      "type": "yes_no",
+      "instructions": "Is the text asking for a task in a gym’s staff system: a member, a subscription, a freeze, a class, a booking, a payment, door access, a report, or a setting (notice period, payment retries, freeze limits, access grace)?"
+    },
+    "personal_data": {
+      "type": "yes_no",
+      "instructions": "Does the text hold personal data about a person: a name, an email address, a phone number or an access card id?"
+    },
+    "freeze-subscription.member": {
+      "type": "choice",
+      "instructions": "If the task is \"Freeze a subscription\": which member does the text give?",
+      "options": {
+        "Sara Lind, Solna, joined 2024": "The text names this member.",
+        "Sara Lindqvist, Kista, joined 2021": "The text names this member."
+      }
+    },
+    "freeze-subscription.member.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text name the member whose subscription is to be frozen?"
+    },
+    "freeze-subscription.startsOn.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text give the date the freeze starts?"
+    },
+    "freeze-subscription.months": {
+      "type": "choice",
+      "instructions": "If the task is \"Freeze a subscription\": which length does the text give?",
+      "options": {
+        "1 month": "The text says 1 month.",
+        "2 months": "The text says 2 months.",
+        "3 months": "The text says 3 months.",
+        "4 months": "The text says 4 months.",
+        "5 months": "The text says 5 months.",
+        "6 months": "The text says 6 months.",
+        "7 months": "The text says 7 months.",
+        "8 months": "The text says 8 months.",
+        "9 months": "The text says 9 months.",
+        "10 months": "The text says 10 months.",
+        "11 months": "The text says 11 months.",
+        "12 months": "The text says 12 months."
+      }
+    },
+    "freeze-subscription.months.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text say how long the freeze is, as a number of months?"
+    },
+    "freeze-subscription.reason": {
+      "type": "choice",
+      "instructions": "If the task is \"Freeze a subscription\": which reason does the text give?",
+      "options": {
+        "Travel": "The member is travelling or away.",
+        "Injury": "The member is injured or ill.",
+        "Parental leave": "The member is pregnant or on parental leave.",
+        "Work": "The member’s job keeps them away.",
+        "Other": "A reason is stated and it is none of the others."
+      }
+    },
+    "freeze-subscription.reason.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text say why the member wants the freeze?"
+    },
+    "register-member.site": {
+      "type": "choice",
+      "instructions": "If the task is \"Register a new member\": which home site does the text give?",
+      "options": {
+        "Solna": "The text names the site Solna."
+      }
+    },
+    "register-member.site.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text name the site the new member will train at?"
+    },
+    "register-member.plan": {
+      "type": "choice",
+      "instructions": "If the task is \"Register a new member\": which plan does the text give?",
+      "options": {
+        "Gold": "The text names the plan Gold."
+      }
+    },
+    "register-member.plan.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text name the plan the new member is joining on?"
+    },
+    "show-subscription.member": {
+      "type": "choice",
+      "instructions": "If the task is \"Show a member's subscription\": which member does the text give?",
+      "options": {
+        "Sara Lind, Solna, joined 2024": "The text names this member.",
+        "Sara Lindqvist, Kista, joined 2021": "The text names this member."
+      }
+    },
+    "show-subscription.member.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text name the member whose subscription is to be shown?"
+    },
+    "end-freeze.member": {
+      "type": "choice",
+      "instructions": "If the task is \"End a freeze\": which member does the text give?",
+      "options": {
+        "Sara Lind, Solna, joined 2024": "The text names this member.",
+        "Sara Lindqvist, Kista, joined 2021": "The text names this member."
+      }
+    },
+    "end-freeze.member.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text name the member whose freeze is to end?"
+    }
+  },
+  "front_desk": {
+    "intent": {
+      "type": "choice",
+      "instructions": "Which task is the text asking for?",
+      "options": {
+        "Freeze a subscription": "Staff want to freeze a member’s subscription: pause it for a whole number of months, for example for travel, an injury, parental leave or work. A frozen subscription is not billed and its binding period is pushed out. Staff may write: sv \"frys\", \"uppehåll\", \"skada\"; no \"frys\", \"pause\", \"skade\"; fi \"jäädytä\", \"tauko\", \"loukkaantuminen\"; da \"frys\", \"pause\", \"skade\"; en \"freeze\", \"on hold\", \"injury\".",
+        "Change a setting": "The owner wants to change one of the gym’s numeric settings: the notice period in days, the number of payment retry attempts, the days between retries, the access grace in hours, the longest single period a subscription may be frozen in months, or the frozen months allowed per year. It changes the setting for the gym, not for one member. Staff may write: sv \"uppsägningstid\", \"betalningsförsök\", \"respittiden\", \"per tillfälle\"; no \"oppsigelsestid\", \"betalingsforsøk\", \"karenstid\", \"per gang\"; fi \"irtisanomisaika\", \"maksuyritysten\", \"armonaika\", \"kerrallaan\"; da \"opsigelsesperiode\", \"betalingsforsøg\", \"henstand\", \"ad gangen\"; en \"notice period\", \"retry attempts\", \"access grace\".",
+        "Register a new member": "Staff want to register a new member: sign up somebody who is joining the gym today, with their name, email address, home site and plan. The person is not a member yet. Staff may write: sv \"registrera\", \"ny medlem\", \"skriv in\"; no \"registrer\", \"nytt medlem\", \"meld inn\"; fi \"rekisteröi\", \"uusi jäsen\", \"uudeksi jäseneksi\"; da \"opret\", \"nyt medlem\", \"indmeld\"; en \"register\", \"new member\", \"sign up\", \"enrol\". Not this task: Give notice on a subscription.",
+        "Find a member": "Staff want to find or look up a member, or typed only a person’s name, an email, a phone number or a card id. The answer is the Members list, searched for those words. Staff may write: sv \"hitta\", \"sök\", \"leta upp\", \"telefonnummer\"; no \"finn\", \"søk\", \"slå opp\", \"telefonnummer\"; fi \"etsi\", \"hae\", \"puhelinnumero\"; da \"find\", \"søg\", \"slå\", \"telefonnummer\"; en \"find\", \"look up\", \"phone number\".",
+        "Show a member's subscription": "Staff want to see, show or look at a member’s subscription: its plan, price, binding period, access card and status. Showing or looking at a subscription is this task, not cancelling it. Staff may write: sv \"visa\", \"medlemskap\", \"abonnemang\", \"bindningstid\"; no \"vis\", \"medlemskapet\", \"abonnementet\", \"bindingstid\"; fi \"näytä\", \"jäsenyys\", \"sopimus\", \"sitoutumisaika\"; da \"vis\", \"medlemskab\", \"abonnement\", \"bindingsperiode\"; en \"show\", \"subscription\", \"plan\", \"binding\". Not this task: Give notice on a subscription.",
+        "End a freeze": "Staff want to end a member’s freeze early, or remove one that is booked, so the subscription runs again. The member is back before the freeze is over. Staff may write: sv \"avsluta frys\", \"ta bort uppehållet\", \"börja träna igen\", \"unfreeze\"; no \"avslutt frys\", \"fjern pausen\", \"begynne å trene igjen\", \"unfreeze\"; fi \"lopeta\", \"poista tauko\", \"aloittaa\", \"unfreeze\"; da \"afslut frys\", \"fjern pausen\", \"træne igen\", \"unfreeze\"; en \"end\", \"remove his freeze\", \"start again\", \"reactivate\"."
+      }
+    },
+    "on_topic": {
+      "type": "yes_no",
+      "instructions": "Is the text asking for a task in a gym’s staff system: a member, a subscription, a freeze, a class, a booking, a payment, door access, a report, or a setting (notice period, payment retries, freeze limits, access grace)?"
+    },
+    "personal_data": {
+      "type": "yes_no",
+      "instructions": "Does the text hold personal data about a person: a name, an email address, a phone number or an access card id?"
+    },
+    "freeze-subscription.member": {
+      "type": "choice",
+      "instructions": "If the task is \"Freeze a subscription\": which member does the text give?",
+      "options": {
+        "Sara Lind, Solna, joined 2024": "The text names this member.",
+        "Sara Lindqvist, Kista, joined 2021": "The text names this member."
+      }
+    },
+    "freeze-subscription.member.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text name the member whose subscription is to be frozen?"
+    },
+    "freeze-subscription.startsOn.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text give the date the freeze starts?"
+    },
+    "freeze-subscription.months": {
+      "type": "choice",
+      "instructions": "If the task is \"Freeze a subscription\": which length does the text give?",
+      "options": {
+        "1 month": "The text says 1 month.",
+        "2 months": "The text says 2 months.",
+        "3 months": "The text says 3 months.",
+        "4 months": "The text says 4 months.",
+        "5 months": "The text says 5 months.",
+        "6 months": "The text says 6 months.",
+        "7 months": "The text says 7 months.",
+        "8 months": "The text says 8 months.",
+        "9 months": "The text says 9 months.",
+        "10 months": "The text says 10 months.",
+        "11 months": "The text says 11 months.",
+        "12 months": "The text says 12 months."
+      }
+    },
+    "freeze-subscription.months.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text say how long the freeze is, as a number of months?"
+    },
+    "freeze-subscription.reason": {
+      "type": "choice",
+      "instructions": "If the task is \"Freeze a subscription\": which reason does the text give?",
+      "options": {
+        "Travel": "The member is travelling or away.",
+        "Injury": "The member is injured or ill.",
+        "Parental leave": "The member is pregnant or on parental leave.",
+        "Work": "The member’s job keeps them away.",
+        "Other": "A reason is stated and it is none of the others."
+      }
+    },
+    "freeze-subscription.reason.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text say why the member wants the freeze?"
+    },
+    "register-member.site": {
+      "type": "choice",
+      "instructions": "If the task is \"Register a new member\": which home site does the text give?",
+      "options": {
+        "Solna": "The text names the site Solna."
+      }
+    },
+    "register-member.site.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text name the site the new member will train at?"
+    },
+    "register-member.plan": {
+      "type": "choice",
+      "instructions": "If the task is \"Register a new member\": which plan does the text give?",
+      "options": {
+        "Gold": "The text names the plan Gold."
+      }
+    },
+    "register-member.plan.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text name the plan the new member is joining on?"
+    },
+    "show-subscription.member": {
+      "type": "choice",
+      "instructions": "If the task is \"Show a member's subscription\": which member does the text give?",
+      "options": {
+        "Sara Lind, Solna, joined 2024": "The text names this member.",
+        "Sara Lindqvist, Kista, joined 2021": "The text names this member."
+      }
+    },
+    "show-subscription.member.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text name the member whose subscription is to be shown?"
+    },
+    "end-freeze.member": {
+      "type": "choice",
+      "instructions": "If the task is \"End a freeze\": which member does the text give?",
+      "options": {
+        "Sara Lind, Solna, joined 2024": "The text names this member.",
+        "Sara Lindqvist, Kista, joined 2021": "The text names this member."
+      }
+    },
+    "end-freeze.member.mentioned": {
+      "type": "yes_no",
+      "instructions": "Does the text name the member whose freeze is to end?"
+    }
+  }
+}

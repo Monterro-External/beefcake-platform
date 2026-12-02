@@ -5,7 +5,8 @@
  *
  * Deterministic, from the words alone:
  *  - a choice is ranked by word overlap between the text and each option's
- *    label (for the intent question, the when-sentence too). A typed word that
+ *    label (for the intent question and the view question, the description
+ *    too). A typed word that
  *    equals a word of the label counts double one that only starts it, so
  *    "sara lind" picks Sara Lind over Sara Lindqvist, and a label typed in full
  *    gets one point more, so "alla gym" picks Alla Gym over Alla Gym 12;
@@ -14,7 +15,10 @@
  *    with the question; the on-topic check also when it shares one with the
  *    name of an intent ("find", "show", "freeze");
  *  - "does the text hold personal data" is yes when it holds an email, a phone
- *    number, a card id, or a word of a looked-up member's name (a member option);
+ *    number, a card id, or a word of a looked-up member's name (a member option).
+ *    Step 1 of an ask offers no member (ADR-0011): a request without a member
+ *    option reads two words in a row that nothing in the request uses as a
+ *    name ("sara lind"), the way the live model knows a name when it sees one;
  *  - "does the text give the date" is yes only when a date stands in the text
  *    (`2026-12-15`, `15 december`), as `datesTyped()` reads it;
  *  - typed details are read only where they stand literally in the text: an
@@ -34,6 +38,7 @@ import {
   MEMBER_OPTION_CRITERIA,
   ON_TOPIC_QUESTION,
   PERSONAL_DATA_QUESTION,
+  VIEW_QUESTION,
   lookupIdentifiers,
   lookupWords,
   wordsMatching,
@@ -110,6 +115,11 @@ const SHARPNESS = 16;
 const YES = 0.95;
 const NO = 0.05;
 
+/** The token use the fake reports for every decision call: fixed, so a measurement of the fake shows a cost. */
+export const FAKE_DECIDE_TOKENS = 200;
+/** The token use the fake reports for every generative call. */
+export const FAKE_READ_TOKENS = 50;
+
 /** Words of letters and digits. An underscore keeps a word whole: "card_00a4" is a card id, not the word "card". */
 function tokens(text: string): string[] {
   return text
@@ -159,7 +169,8 @@ function choiceScores(name: string, question: Extract<DecisionQuestion, { type: 
   return Object.entries(question.options).map(([label, criteria]) => ({
     label,
     score:
-      overlap(typed, name === INTENT_QUESTION ? `${label} ${criteria}` : label) + (typedInFull(typed, label) ? 1 : 0),
+      overlap(typed, name === INTENT_QUESTION || name === VIEW_QUESTION ? `${label} ${criteria}` : label) +
+      (typedInFull(typed, label) ? 1 : 0),
   }));
 }
 
@@ -195,19 +206,36 @@ function answerFromWords(
   return { type: 'yes_no', probability: mentioned ? YES : NO };
 }
 
-/** An email, a phone number or a card id typed, or a word of a member the lookup offered. */
+/**
+ * An email, a phone number or a card id typed, or a word of a member the lookup
+ * offered. Without a member option, two unknown words in a row: a name.
+ */
 function holdsPersonalData(questions: DecideRequest['questions'], text: string): boolean {
   const { emails, phones, cardIds } = lookupIdentifiers(text);
   if (emails.length + phones.length + cardIds.length > 0) return true;
   const words = lookupWords(text);
-  return Object.values(questions).some(
-    (question) =>
-      question.type === 'choice' &&
-      Object.entries(question.options).some(
-        // A member option is "Name, Site, joined Year": the name is before the first comma.
-        ([label, criteria]) => criteria === MEMBER_OPTION_CRITERIA && wordsMatching(label.split(',')[0] ?? '', words) > 0,
-      ),
+  const memberOptions = Object.values(questions).flatMap((question) =>
+    question.type === 'choice'
+      ? Object.entries(question.options).filter(([, criteria]) => criteria === MEMBER_OPTION_CRITERIA)
+      : [],
   );
+  if (memberOptions.length === 0) return namesSomeone(questions, text);
+  // A member option is "Name, Site, joined Year": the name is before the first comma.
+  return memberOptions.some(([label]) => wordsMatching(label.split(',')[0] ?? '', words) > 0);
+}
+
+/** Two words in a row, of letters only, that no question, option or criteria of the request uses. */
+function namesSomeone(questions: DecideRequest['questions'], text: string): boolean {
+  const known = new Set(
+    Object.values(questions).flatMap((question) => [
+      ...tokens(question.instructions),
+      ...(question.type === 'choice' ? Object.entries(question.options).flatMap(([l, c]) => tokens(`${l} ${c}`)) : []),
+    ]),
+  );
+  const unknown = (word: string): boolean =>
+    /^\p{L}{2,}$/u.test(word) && !STOPWORDS.has(word) && ![...known].some((k) => k === word || (word.length >= 3 && k.startsWith(word)));
+  const typed = text.toLowerCase().split(/[^\p{L}\p{N}_]+/u).filter((word) => word.length > 0);
+  return typed.some((word, i) => unknown(word) && unknown(typed[i + 1] ?? ''));
 }
 
 /**
@@ -293,7 +321,7 @@ export function createFakeIntentEngine(options: FakeIntentEngineOptions = {}): F
         const override = scripted[name] === undefined ? undefined : scriptedAnswer(question, scripted[name]);
         answers[name] = override ?? answerFromWords(name, request.questions, typed, request.text);
       }
-      return { ok: true, answers };
+      return { ok: true, answers, tokens: FAKE_DECIDE_TOKENS };
     },
 
     async read(request: ReadRequest, signal?: AbortSignal): Promise<ReadOutcome> {
@@ -310,6 +338,7 @@ export function createFakeIntentEngine(options: FakeIntentEngineOptions = {}): F
             scripted[id] === undefined ? readLiterally(id, request.text) : scripted[id],
           ]),
         ),
+        tokens: FAKE_READ_TOKENS,
       };
     },
   };

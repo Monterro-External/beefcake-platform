@@ -6,8 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { createAnswerMemory } from '@/app/(tenant)/app/_intent/answer-memory';
-import { createUsageTracker } from '@/app/(tenant)/app/_intent/usage-tracker';
-import type { UsageEvent } from '@/domain/intent-usage';
+import { type SentUsage, type ViewReported, createUsageTracker } from '@/app/(tenant)/app/_intent/usage-tracker';
 import type { IntentCard } from '@/domain/intents';
 
 const cards = (name: string): readonly IntentCard[] => [{ intentId: name } as unknown as IntentCard];
@@ -49,7 +48,7 @@ describe('the intent box remembering its answers', () => {
 
 describe('the usage tracker', () => {
   function tracker() {
-    const sent: UsageEvent[] = [];
+    const sent: (SentUsage | ViewReported)[] = [];
     let at = 0;
     const usage = createUsageTracker((event) => sent.push(event), () => at);
     return { usage, sent, advance: (ms: number) => (at += ms) };

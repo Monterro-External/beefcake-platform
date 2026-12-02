@@ -10,12 +10,19 @@
  * Whose event it is comes from the session alone; the body is checked in
  * `recordUsage()`. Confirming an intent card is still the page's own server
  * action, which records its own event as before.
+ *
+ * When the event names its ask's trace, the intent card's outcome is added to
+ * that trace as a Langfuse score after the response (`sendScore()`). With
+ * Langfuse off it goes to the in-memory fake; a failed write is dropped.
+ * Wrong? on a view link and a missed ask (BCPLA-117) only add a score.
  */
 
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
+import { createIntegrations } from '@/integrations';
 import { clock } from '@/lib/clock';
 import { isCrossSite } from '@/lib/same-origin';
 import { can, getSession, tenantScopeFor } from '@/lib/session';
+import { sendScore } from '../../_intent/log';
 import { recordUsage } from '../../_intent/usage';
 
 export const dynamic = 'force-dynamic';
@@ -38,18 +45,26 @@ export async function POST(request: Request): Promise<NextResponse> {
     at: clock().now.toISOString(),
   });
 
-  if (outcome.ok) return new NextResponse(null, { status: 204, headers: NO_STORE });
+  if (outcome.ok) {
+    // The intent card's outcome on its ask's trace, after the response; a failed write is dropped (BCPLA-106).
+    const score = outcome.score;
+    if (score !== undefined) {
+      const { traceLog } = createIntegrations({ salt: 'beefcake' });
+      after(() => sendScore(traceLog, score));
+    }
+    return new NextResponse(null, { status: 204, headers: NO_STORE });
+  }
   if (outcome.reason === 'malformed') {
     return NextResponse.json(
       {
         error: 'Malformed usage event',
-        hint: 'Send { event: "confirmed", intentId, msToConfirm, pauses, fieldsCorrected } or { event: "dismissed", intentId, msShown } as JSON, with whole numbers.',
+        hint: 'Send { event: "confirmed", intentId, msToConfirm, pauses, fieldsCorrected } or { event: "dismissed", intentId, msShown } as JSON, with whole numbers; or { event: "view-reported" | "missed", viewId, traceId }.',
       },
       { status: 400, headers: NO_STORE },
     );
   }
   return NextResponse.json(
-    { error: outcome.reason === 'off' ? 'The intent box is off for this tenant' : 'No such intent for this role' },
+    { error: outcome.reason === 'off' ? 'The intent box is off for this tenant' : 'No such intent or view for this role' },
     { status: 403, headers: NO_STORE },
   );
 }

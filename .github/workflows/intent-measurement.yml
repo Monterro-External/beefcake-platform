@@ -1,0 +1,129 @@
+name: Weekly intent measurement
+
+# The phrase set against the live models once a week, on develop, so a vendor
+# changing a model behind a pinned version name is noticed within a week
+# (BCPLA-115, ADR-0010). The only workflow holding the vendor and Langfuse keys;
+# every other workflow runs the fake. Never run by a pull request or a push: it
+# commits nothing and blocks nothing. A must-pass phrase wrong or a language
+# dropping against the last committed result opens or updates one issue
+# labelled intent-measurement. What to do then: docs/runbooks/intent-measurement-alert.md.
+#
+# Until both vendor keys are repository secrets it measures the fake, uploads
+# the summary and opens no issue.
+
+on:
+  schedule:
+    # Monday 05:00 UTC.
+    - cron: '0 5 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: intent-measurement
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+env:
+  TZ: UTC
+
+jobs:
+  measure:
+    name: Measure the intent engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: develop
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Seed
+        run: npm run db:reset -- --scale small --quiet
+
+      # Exit 2 is the measurement failing (bar missed or a must-pass phrase
+      # wrong): that is reported by the alert step, not by failing the job.
+      # Any other non-zero exit means nothing was measured, and fails the job.
+      - name: Measure
+        id: measure
+        shell: bash
+        env:
+          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+          GRUNDEN_API_KEY: ${{ secrets.GRUNDEN_API_KEY }}
+          LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
+          LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
+          LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}
+        run: |
+          if [ -n "$TYPESAFE_API_KEY" ] && [ -n "$GRUNDEN_API_KEY" ]; then
+            engine=live
+            out=tests/intent-phrases/results
+            args=(--label weekly)
+            if [ -z "$LANGFUSE_PUBLIC_KEY" ] || [ -z "$LANGFUSE_SECRET_KEY" ] || [ -z "$LANGFUSE_BASE_URL" ]; then
+              echo "::warning::No Langfuse keys: measuring without logging the experiments to Langfuse."
+              args+=(--no-langfuse)
+            fi
+            set +e
+            INTENT_ENGINE=live npm run intent:measure -- "${args[@]}"
+            code=$?
+            set -e
+          else
+            echo "::notice::No vendor keys among the repository secrets: measuring the fake engine. No issue is opened."
+            engine=fake
+            out=data/intent-measure-fake
+            set +e
+            npm run intent:measure -- --fake
+            code=$?
+            set -e
+          fi
+          # The new result file: the one in the results folder that is not committed.
+          result=$(git ls-files --others -- "$out" | grep '\.json$' | head -n 1 || true)
+          {
+            echo "engine=$engine"
+            echo "code=$code"
+            echo "result=$result"
+            echo "summary=${result:+${result%.json}.md}"
+          } >> "$GITHUB_OUTPUT"
+          if [ -n "$result" ]; then
+            {
+              echo "Measured the **$engine** engine (exit $code)."
+              echo
+              cat "${result%.json}.md"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "$code" -ne 0 ] && [ "$code" -ne 2 ]; then exit "$code"; fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ !cancelled() && steps.measure.outputs.result != '' }}
+        with:
+          name: intent-measurement
+          path: |
+            ${{ steps.measure.outputs.result }}
+            ${{ steps.measure.outputs.summary }}
+          retention-days: 90
+
+      - name: Make sure the label exists
+        if: ${{ steps.measure.outputs.engine == 'live' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh label create intent-measurement --repo "$GITHUB_REPOSITORY" --color B60205 --description "The weekly intent measurement found a must-pass failure or a drop" --force
+
+      - name: Open or update the alert issue
+        if: ${{ steps.measure.outputs.result != '' }}
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RESULT: ${{ steps.measure.outputs.result }}
+          ENGINE: ${{ steps.measure.outputs.engine }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          live=()
+          if [ "$ENGINE" = live ]; then live=(--live); fi
+          npx tsx src/intent-measure/alert-cli.ts --result "$RESULT" --run-url "$RUN_URL" "${live[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

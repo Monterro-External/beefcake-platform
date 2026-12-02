@@ -24,7 +24,9 @@
     "jobs:intent-log-retention": "tsx src/jobs/cli.ts intent-log-retention",
     "jobs:intent-log-erase-tenant": "tsx src/jobs/cli.ts intent-log-erase-tenant",
     "export:signals": "tsx src/export/cli.ts",
+    "report:intent-outcomes": "tsx src/export/intent-outcomes-cli.ts",
     "intent:measure": "tsx src/intent-measure/cli.ts",
+    "intent:reading": "tsx src/intent-reading/cli.ts",
     "spec:check": "node .github/scripts/spec-check.cjs",
     "aspire:start": "npm --prefix aspire-apphost run aspire:start",
     "aspire:build": "npm --prefix aspire-apphost run aspire:build",
@@ -67,7 +69,8 @@
     "postcss": "^8.5.34",
     "tailwindcss": "^4.3.3",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "yaml": "^2.9.1"
   },
   "overrides": {
     "next": {

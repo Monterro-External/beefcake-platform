@@ -17,14 +17,21 @@ import { PINNED_TODAY } from '@/db/seed/options';
 import type { PlainDate } from '@/domain/dates';
 import { type Phrase, phraseId } from '@/domain/intent-evals';
 import { INTENT_ASK_TRACE } from '@/domain/intent-log';
-import { type LangfuseAnswer, type LangfuseRequest, createFakeIntentEngine } from '@/integrations';
+import {
+  type IntentEngine,
+  type LangfuseAnswer,
+  type LangfuseRequest,
+  createFakeIntentEngine,
+  observeIntentEngine,
+} from '@/integrations';
 import { measuredAsk } from '@/intent-measure/ask';
-import { type CliDeps, main } from '@/intent-measure/cli';
+import { type CliDeps, PHRASES_FILE, latestMeasurement, main, parseArgs } from '@/intent-measure/cli';
 import { EXPERIMENT_TRACE, createMeasureLog, measureLog } from '@/intent-measure/log';
 import {
   type AskResult,
   type ExperimentItem,
   type MeasureLog,
+  type MeasuredAsk,
   type MeasuredCall,
   measurementSummary,
   runMeasurement,
@@ -33,15 +40,25 @@ import {
 const DAY = '2026-12-02' as PlainDate;
 const VERSIONS = { decide: 'jev-1.14.0', read: 'deepseek-v4.1-flash-1017' };
 
-const freeze: Phrase = { lang: 'en', kind: 'full', text: 'freeze anna lind 2 months injury', expect: 'freeze-subscription' };
+const WRITTEN = { source: 'written', split: 'tuning' } as const;
+const freeze: Phrase = {
+  lang: 'en',
+  kind: 'full',
+  text: 'freeze anna lind 2 months injury',
+  expect: 'freeze-subscription',
+  mustPass: true,
+  ...WRITTEN,
+};
 const register: Phrase = {
   lang: 'sv',
   kind: 'full',
   text: 'ny medlem Sara Ek 0701234567',
   expect: 'register-member',
   typed: { name: 'Sara Ek', phone: '0701234567' },
+  mustPass: false,
+  ...WRITTEN,
 };
-const pizza: Phrase = { lang: 'en', kind: 'offtopic', text: 'order pizza for the office', expect: null };
+const pizza: Phrase = { lang: 'en', kind: 'off-topic', text: 'order pizza for the office', expect: null, mustPass: true, ...WRITTEN };
 const PHRASES = [freeze, register, pizza];
 
 const decide = (elapsedMs: number): MeasuredCall => ({
@@ -186,6 +203,98 @@ describe('a measurement', () => {
   });
 });
 
+describe('must-pass phrases and the comparison in a measurement', () => {
+  it('fails on a must-pass phrase wrong in one run of three, and names it', async () => {
+    let asks = 0;
+    const measurement = await runMeasurement({
+      phrases: [register, pizza],
+      ask: (text) => {
+        asks += 1;
+        // The fourth ask is the off-topic phrase in run 2.
+        if (asks === 4) return Promise.resolve({ ok: true, answer: { firstCard: 'find-member', typed: [] }, cards: [], calls: [] });
+        return rightAsk(text);
+      },
+      log: null,
+      versions: VERSIONS,
+      day: DAY,
+    });
+    expect(measurement.mustPass).toEqual({
+      phrases: 1,
+      failures: [{ lang: 'en', kind: 'off-topic', text: pizza.text, check: 'no-card', wrongRuns: [2] }],
+    });
+    expect(measurement.passes).toBe(false);
+  });
+
+  it('passes only when the bar is met and every must-pass phrase is right', async () => {
+    const measurement = await runMeasurement({ phrases: [register], ask: rightAsk, log: null, versions: VERSIONS, day: DAY });
+    expect(measurement).toMatchObject({ meetsBar: true, mustPass: { phrases: 0, failures: [] }, passes: true });
+  });
+
+  it('compares itself with the previous measurement it is given, phrase by phrase', async () => {
+    const before = await runMeasurement({ phrases: [freeze], ask: rightAsk, log: null, versions: VERSIONS, day: DAY });
+    const measurement = await runMeasurement({
+      phrases: [freeze, pizza],
+      ask: async (text) =>
+        text === freeze.text ? { ok: true, answer: { firstCard: null, typed: [] }, cards: [], calls: [] } : rightAsk(text),
+      log: null,
+      versions: VERSIONS,
+      day: DAY,
+      previous: { file: '2026-12-01-before.json', results: before.results },
+    });
+    expect(measurement.comparison).toEqual({
+      previous: '2026-12-01-before.json',
+      regressions: [{ lang: 'en', kind: 'full', text: freeze.text, right: 0, runs: 3 }],
+      unstable: [],
+      added: [{ lang: 'en', kind: 'off-topic', text: pizza.text, right: 3, runs: 3 }],
+    });
+  });
+
+  it('is a first measurement when given no previous one', async () => {
+    const measurement = await runMeasurement({ phrases: [freeze], ask: rightAsk, log: null, versions: VERSIONS, day: DAY });
+    expect(measurement.comparison).toEqual({ previous: null, regressions: [], unstable: [], added: [] });
+  });
+
+  it('asks each phrase as the role it names, the owner when it names none', async () => {
+    const roles: string[] = [];
+    const notAllowed: Phrase = { ...pizza, kind: 'not-allowed', text: 'notice period 60 days', role: 'front_desk' };
+    await runMeasurement({
+      phrases: [freeze, notAllowed],
+      runs: 1,
+      ask: (text, role) => {
+        roles.push(role ?? 'none');
+        return rightAsk(text);
+      },
+      log: null,
+      versions: VERSIONS,
+      day: DAY,
+    });
+    expect(roles).toEqual(['owner', 'front_desk']);
+  });
+
+  it('summarises the comparison: regressions, new unstable phrases and phrases added', async () => {
+    const before = await runMeasurement({ phrases: [freeze], ask: rightAsk, log: null, versions: VERSIONS, day: DAY });
+    let freezes = 0;
+    const measurement = await runMeasurement({
+      phrases: [freeze, pizza],
+      ask: async (text) => {
+        if (text !== freeze.text) return rightAsk(text);
+        freezes += 1;
+        return freezes === 2 ? { ok: true, answer: { firstCard: null, typed: [] }, cards: [], calls: [] } : rightAsk(text);
+      },
+      log: null,
+      versions: VERSIONS,
+      day: DAY,
+      previous: { file: '2026-12-01-before.json', results: before.results },
+    });
+    const summary = measurementSummary(measurement, 'now.json');
+    expect(summary).toContain('Compared with `2026-12-01-before.json`.');
+    expect(summary).toContain('Regressions (right in all runs before, not now):');
+    expect(summary).toContain('- en, full: `freeze anna lind 2 months injury`, right in 2 of 3 runs.');
+    expect(summary).toContain('Phrases added since: 1.');
+    expect(summary).toContain('- en, off-topic: `order pizza for the office`, right in 3 of 3 runs.');
+  });
+});
+
 describe('a measurement in Langfuse', () => {
   it('upserts the phrases into the dataset intent-phrases once, by phrase id', async () => {
     const log = recordingLog();
@@ -198,19 +307,19 @@ describe('a measurement in Langfuse', () => {
         id: phraseId(freeze),
         input: { text: freeze.text },
         expectedOutput: { intent: 'freeze-subscription', cardShown: true, typed: {} },
-        metadata: { lang: 'en', kind: 'full' },
+        metadata: { lang: 'en', kind: 'full', mustPass: 'true', source: 'written', split: 'tuning' },
       },
       {
         id: phraseId(register),
         input: { text: register.text },
         expectedOutput: { intent: 'register-member', cardShown: true, typed: { name: 'Sara Ek', phone: '0701234567' } },
-        metadata: { lang: 'sv', kind: 'full' },
+        metadata: { lang: 'sv', kind: 'full', mustPass: 'false', source: 'written', split: 'tuning' },
       },
       {
         id: phraseId(pizza),
         input: { text: pizza.text },
         expectedOutput: { intent: null, cardShown: false, typed: {} },
-        metadata: { lang: 'en', kind: 'offtopic' },
+        metadata: { lang: 'en', kind: 'off-topic', mustPass: 'true', source: 'written', split: 'tuning' },
       },
     ]);
   });
@@ -304,11 +413,95 @@ describe('the summary a pull request quotes', () => {
     const summary = measurementSummary(measurement, '2026-12-02-jev-1.14.0-deepseek-v4.1-flash-1017.json');
     expect(summary).toContain('# Intent engine measurement, 2026-12-02');
     expect(summary).toContain('decision `jev-1.14.0`, generative `deepseek-v4.1-flash-1017`');
-    expect(summary).toContain('**The bar is not met.**');
-    expect(summary).toContain('| sv | 100% | 0 | 0% | 100% | 0 | 0 | 170 / 170 | met |');
-    expect(summary).toMatch(/\| en \| 100% \| 3 \| 50% \| n\/a \| 0 \| 0 \| 155 \/ 161 \| not met: /);
+    expect(summary).toContain('**The measurement fails: the bar is not met, and 1 must-pass phrase is wrong.**');
+    expect(summary).toMatch(
+      /\| sv \| 100% \(43\.9% to 100%\) \| 0 \| 0% \(0% to 56\.1%\) \| 100% \(61% to 100%\) \| 0 \| 0 \| 170 \/ 170 \| \d+ \/ \d+ \| met, not proven \|/,
+    );
+    expect(summary).toMatch(/\| en \| 100% \(43\.9% to 100%\) \| 3 \| 50% \(18\.8% to 81\.2%\) \| n\/a \| 0 \| 0 \| 155 \/ 161 \| \d+ \/ \d+ \| not met: /);
     expect(summary).toContain(
-      '- run 1, en, offtopic: `order pizza for the office` expected no card, got card for `find-member`.',
+      '- run 1, en, off-topic: `order pizza for the office` expected no card, got card for `find-member`.',
+    );
+    expect(summary).toContain('## Must-pass phrases');
+    expect(summary).toContain('- en, off-topic: `order pizza for the office` must open no intent card; wrong in runs 1, 2, 3.');
+    expect(summary).toContain('## Compared with the last measurement');
+    expect(summary).toContain('First measurement: nothing to compare with.');
+  });
+});
+
+describe('speed and cost in a measurement', () => {
+  const PRICES = {
+    decide: { currency: 'USD', perMillionTokens: 0.5, placeholder: false },
+    read: { currency: 'USD', perMillionTokens: 2, placeholder: true },
+  } as const;
+
+  /** Every ask one decision call of 160 ms and 200 tokens; registering also reads, 264 ms and 100 tokens. */
+  async function costedAsk(text: string): Promise<AskResult> {
+    const right = await rightAsk(text);
+    const calls: MeasuredCall[] = [{ ...decide(160), tokens: 200 }];
+    if (text === register.text) calls.push({ ...read, tokens: 100 });
+    return { ...right, calls };
+  }
+
+  it('records each model’s p50 and p95 time and cost per 1,000 asks, with the prices it was given', async () => {
+    const measurement = await runMeasurement({ phrases: PHRASES, ask: costedAsk, log: null, versions: VERSIONS, day: DAY, prices: PRICES });
+    expect(measurement.prices).toEqual(PRICES);
+    expect(measurement.speed[0]).toMatchObject({ model: 'decide', version: 'jev-1.14.0', lang: null, p50Ms: 160, p95Ms: 160 });
+    expect(measurement.speed[0]?.costPerThousandAsks).toBeCloseTo(0.1, 10);
+    expect(measurement.speed.map((row) => `${row.model} ${row.lang ?? 'all'}`)).toEqual([
+      'decide all',
+      'decide en',
+      'decide sv',
+      'read all',
+      'read en',
+      'read sv',
+    ]);
+  });
+
+  it('shows time and cost per model and language beside the previous measurement’s, and is checked against no bar', async () => {
+    const measurement = await runMeasurement({
+      phrases: PHRASES,
+      ask: costedAsk,
+      log: null,
+      versions: VERSIONS,
+      day: DAY,
+      prices: PRICES,
+      previous: {
+        file: '2026-11-20-jev-1.13.0-deepseek-v4.1-flash-1017.json',
+        results: [],
+        speed: [
+          {
+            model: 'decide',
+            version: 'jev-1.13.0',
+            lang: null,
+            p50Ms: 180,
+            p95Ms: 400,
+            costPerThousandAsks: 0.12,
+            currency: 'USD',
+            placeholderPrice: false,
+          },
+        ],
+      },
+    });
+    const summary = measurementSummary(measurement, 'result.json');
+    expect(summary).toContain('## Speed and cost');
+    expect(summary).toContain(
+      '| Model | Language | p50 ms | p95 ms | Cost per 1,000 asks | Before: p50 ms | Before: p95 ms | Before: cost per 1,000 asks |',
+    );
+    expect(summary).toContain('| decision `jev-1.14.0` | all | 160 | 160 | 0.1000 USD | 180 | 400 | 0.1200 USD |');
+    expect(summary).toContain('| decision `jev-1.14.0` | en | 160 | 160 | 0.1000 USD | n/a | n/a | n/a |');
+    expect(summary).toContain('| generative `deepseek-v4.1-flash-1017` | all | 264 | 264 | 0.0667 USD* | n/a | n/a | n/a |');
+    expect(summary).toContain('| generative `deepseek-v4.1-flash-1017` | en | n/a | n/a | 0.0000 USD* | n/a | n/a | n/a |');
+    expect(summary).toContain('| generative `deepseek-v4.1-flash-1017` | sv | 264 | 264 | 0.2000 USD* | n/a | n/a | n/a |');
+    expect(summary).toContain('* A placeholder price, not the vendor’s');
+    const at = (heading: string): number => summary.indexOf(heading);
+    expect(at('## Compared with the last measurement')).toBeLessThan(at('## Speed and cost'));
+    expect(at('## Speed and cost')).toBeLessThan(at('## Misses'));
+  });
+
+  it('says n/a for the cost of a model whose version has no price', async () => {
+    const measurement = await runMeasurement({ phrases: PHRASES, ask: costedAsk, log: null, versions: VERSIONS, day: DAY });
+    expect(measurementSummary(measurement, 'result.json')).toContain(
+      '| decision `jev-1.14.0` | all | 160 | 160 | n/a | n/a | n/a | n/a |',
     );
   });
 });
@@ -391,7 +584,9 @@ describe('npm run intent:measure', () => {
     expect(existsSync(file)).toBe(true);
     const written = JSON.parse(readFileSync(file, 'utf8')) as { day: string; versions: unknown; runs: number; results: unknown[] };
     expect(written).toMatchObject({ day: '2026-12-02', versions: VERSIONS, runs: 1 });
-    expect(written.results).toHaveLength(100);
+    // One result per phrase in the phrase set: BCPLA-104 grew it from 100 phrases.
+    const phrases = (JSON.parse(readFileSync(PHRASES_FILE, 'utf8')) as { phrases: unknown[] }).phrases;
+    expect(written.results).toHaveLength(phrases.length);
     expect(readFileSync(file.replace(/\.json$/, '.md'), 'utf8')).toContain('# Intent engine measurement, 2026-12-02');
     // One run is not three, so the bar is not met and the exit code says so.
     expect(code).toBe(2);
@@ -408,6 +603,86 @@ describe('npm run intent:measure', () => {
 
     expect(await main(['--out', out, '--runs', '1', '--label', 'Show wording'], run)).toBe(2);
     expect(existsSync(join(out, '2026-12-03-jev-1.14.0-deepseek-v4.1-flash-1017-show-wording.json'))).toBe(true);
+  });
+
+  it('names every must-pass phrase that was wrong and exits non-zero', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'beefcake-intent-measure-must-pass-'));
+    const run = deps({
+      env: LIVE,
+      ask: () => ({
+        ask: (text) =>
+          text === 'asdf qwer'
+            ? Promise.resolve({ ok: true, answer: { firstCard: 'find-member', typed: [] }, cards: [], calls: [] })
+            : rightAsk(text),
+      }),
+    });
+    expect(await main(['--out', dir], run)).toBe(2);
+    const said = run.said.join('');
+    expect(said).toContain('1 must-pass phrase wrong:');
+    expect(said).toContain('en, nonsense: `asdf qwer` must open no intent card; wrong in runs 1, 2, 3.');
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('measures the deterministic fake with --fake: no keys, no Langfuse, and nothing sent', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'beefcake-intent-measure-fake-'));
+    const run = deps({ env: {}, fake: () => (run.reached.push('fake'), createFakeIntentEngine()) });
+    const code = await main(['--fake', '--out', dir], run);
+    expect(run.reached).toEqual(['fake', 'ask']);
+    expect([0, 2]).toContain(code);
+
+    const summary = readFileSync(join(dir, '2026-12-02-fake-fake.md'), 'utf8');
+    expect(summary).toMatch(/\| sv \| [\d.]+% \([\d.]+% to [\d.]+%\) \|/);
+    expect(summary).toContain('## Must-pass phrases');
+    expect(summary).toContain('First measurement: nothing to compare with.');
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('compares with the latest result in the results folder, skipping files that are not a measurement', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'beefcake-intent-measure-compare-'));
+    const run = deps({ env: {}, fake: () => createFakeIntentEngine() });
+    await main(['--fake', '--out', dir, '--runs', '1'], { ...run, today: () => '2026-12-04' as PlainDate });
+    await main(['--fake', '--out', dir, '--runs', '1'], { ...run, today: () => '2026-12-05' as PlainDate });
+    // The proof of concept's results are a bare list, not a measurement.
+    writeFileSync(join(dir, '2026-12-30-langfuse-run.json'), JSON.stringify([{ run: 0, text: 'frys' }]));
+
+    await main(['--fake', '--out', dir, '--runs', '1'], { ...run, today: () => '2026-12-06' as PlainDate });
+    const written = JSON.parse(readFileSync(join(dir, '2026-12-06-fake-fake.json'), 'utf8')) as {
+      comparison: { previous: string | null };
+    };
+    expect(written.comparison.previous).toBe('2026-12-05-fake-fake.json');
+    expect(readFileSync(join(dir, '2026-12-06-fake-fake.md'), 'utf8')).toContain('Compared with `2026-12-05-fake-fake.json`.');
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('shows time and cost columns for a run against the fake, and the last run’s figures beside them', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'beefcake-intent-measure-speed-'));
+    // Each phrase asked of the engine the command chose, so the fake's own token use reaches the summary.
+    const engineAsk = (engine: IntentEngine): { ask: MeasuredAsk } => ({
+      ask: async (text) => {
+        const calls: MeasuredCall[] = [];
+        const observed = observeIntentEngine(engine, ({ text: _text, ...call }) => void calls.push(call));
+        await observed.decide({ text, questions: { on_topic: { type: 'yes_no', instructions: 'Is this about the gym?' } } });
+        await observed.read({ text, details: { name: 'a name' } });
+        return { ok: true, answer: { firstCard: null, typed: [] }, cards: [], calls };
+      },
+    });
+    const run = deps({ env: {}, fake: () => createFakeIntentEngine(), ask: engineAsk });
+    await main(['--fake', '--out', dir, '--runs', '1'], { ...run, today: () => '2026-12-04' as PlainDate });
+    const first = readFileSync(join(dir, '2026-12-04-fake-fake.md'), 'utf8');
+    expect(first).toContain('## Speed and cost');
+    expect(first).toMatch(/\| decision `fake` \| all \| \d+ \| \d+ \| \d+\.\d{4} USD\* \| n\/a \| n\/a \| n\/a \|/);
+    expect(first).toMatch(/\| generative `fake` \| sv \| (\d+|n\/a) \| (\d+|n\/a) \| \d+\.\d{4} USD\* \|/);
+    expect(latestMeasurement(dir)?.speed?.length).toBeGreaterThan(0);
+
+    await main(['--fake', '--out', dir, '--runs', '1'], { ...run, today: () => '2026-12-05' as PlainDate });
+    const second = readFileSync(join(dir, '2026-12-05-fake-fake.md'), 'utf8');
+    expect(second).toMatch(/\| decision `fake` \| all \| \d+ \| \d+ \| \d+\.\d{4} USD\* \| \d+ \| \d+ \| \d+\.\d{4} USD\* \|/);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('keeps a measurement of the fake out of the committed results unless told otherwise', () => {
+    expect(parseArgs(['--fake'])).toMatchObject({ fake: true, out: 'data/intent-measure-fake', langfuse: false });
+    expect(parseArgs([])).toMatchObject({ fake: false, out: 'tests/intent-phrases/results' });
   });
 });
 
@@ -452,8 +727,8 @@ describe('a phrase through the intent box’s ask', () => {
         ],
       },
     });
-    // Which intent, the typed details read out, and the check that the text states them.
-    expect(result.calls.map((call) => call.model)).toEqual(['decide', 'read', 'decide']);
+    // Which intent; its fields beside the typed details read out; and the check that the text states them.
+    expect(result.calls.map((call) => call.model)).toEqual(['decide', 'decide', 'read', 'decide']);
     expect(result.calls.every((call) => !('text' in call))).toBe(true);
   });
 
@@ -464,6 +739,11 @@ describe('a phrase through the intent box’s ask', () => {
   it('starts each ask with its own calls', async () => {
     await ask('register new member Tom Reed tom@reed.com');
     expect((await ask('order pizza for the office')).calls).toHaveLength(1);
+  });
+
+  it('asks as the role given: front desk gets no card for changing a setting, which only the owner may do', async () => {
+    expect(await ask('change retry attempts to 4', 'owner')).toMatchObject({ answer: { firstCard: 'change-setting' } });
+    expect(await ask('change retry attempts to 4', 'front_desk')).toMatchObject({ ok: true, answer: { firstCard: null } });
   });
 });
 
