@@ -1,5 +1,5 @@
 /**
- * The week a weekly reading covers (BCPLA-107, PR #53 review): the ISO week
+ * The week a weekly reading covers (BCPLA-107): the ISO week
  * before the one the script runs in, Monday 00:00 to Monday 00:00 in
  * Europe/Stockholm. A rerun later in the same week fills the same queue, and
  * the Friday note counts every label given on that week's asks up to the

@@ -1,7 +1,7 @@
 /**
- * One rule for which views a role may open (BCPLA-112, BCPLA-117, PR #53
- * review): the view link the box offers is gated by `mayOpenAs()`, and the
- * view a Wrong? or a missed ask reports back is accepted by the same rule.
+ * One rule for which views a role may open (BCPLA-112, BCPLA-117): the view
+ * link the box offers is gated by `mayOpenAs()`, and the view a Wrong? or a
+ * missed ask reports back is accepted by the same rule.
  */
 
 import { mkdtempSync, rmSync } from 'node:fs';
