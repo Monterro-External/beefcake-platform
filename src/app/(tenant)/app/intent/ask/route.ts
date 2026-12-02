@@ -26,7 +26,7 @@ import { timezoneForCountry } from '@/jobs/runner';
 import { clock } from '@/lib/clock';
 import { isCrossSite } from '@/lib/same-origin';
 import { can, getSession, tenantScopeFor } from '@/lib/session';
-import { ANSWER_STREAM_TYPE, type MeanwhileAnswers, answerLine, meanwhileAnswers } from '../../_intent/answer-stream';
+import { ANSWER_STREAM_TYPE, type MeanwhileAnswers, answerLine, meanwhileAnswers, tracedAnswer } from '../../_intent/answer-stream';
 import type { AskOutcome } from '../../_intent/ask';
 import { recordAsk } from '../../_intent/log';
 import { type NoticeUnacknowledged, askAfterNotice } from '../../_intent/opt-in';
@@ -127,7 +127,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   // Replaced by a newer ask: the client is no longer listening.
   if ('aborted' in outcome) return new NextResponse(null, { status: 499, headers: NO_STORE });
   // Only an answer with intent cards can have an outcome, so only it carries the trace id.
-  return NextResponse.json(outcome.available ? { ...outcome, traceId } : outcome, { headers: NO_STORE });
+  return NextResponse.json(tracedAnswer(outcome, traceId), { headers: NO_STORE });
 }
 
 /** The intent cards now, each answer to show meanwhile as it comes, and the answer when the ask is done. */
@@ -140,8 +140,7 @@ function answeredInLines(
   const encoder = new TextEncoder();
   const lines = new ReadableStream<Uint8Array>({
     async start(controller) {
-      const line = (answer: AskAnswer): Uint8Array =>
-        encoder.encode(answerLine(answer, answer.available ? traceId : undefined));
+      const line = (answer: AskAnswer): Uint8Array => encoder.encode(answerLine(tracedAnswer(answer, traceId)));
       controller.enqueue(line(opened));
       try {
         for (let next = await meanwhile.next(asking); next !== null; next = await meanwhile.next(asking)) {

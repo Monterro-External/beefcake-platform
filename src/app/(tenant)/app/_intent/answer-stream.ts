@@ -49,8 +49,8 @@ export function meanwhileAnswers(): MeanwhileAnswers {
 }
 
 /** An answer with the ask's trace id, when it can have an outcome: only an available one carries it. */
-export function tracedAnswer(_answer: AskAnswer, _traceId: string): TracedAnswer {
-  throw new Error('not implemented');
+export function tracedAnswer(answer: AskAnswer, traceId: string): TracedAnswer {
+  return answer.available ? { ...answer, traceId } : answer;
 }
 
 /** One answer as it is sent: a line of its own, with the ask's trace id when it has one. */
