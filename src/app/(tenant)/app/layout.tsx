@@ -9,34 +9,21 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { Callout } from '@/components/ui';
-import { Shell, type NavItem } from '@/components/layout/shell';
+import { Shell } from '@/components/layout/shell';
 import * as tenantsRepo from '@/db/repositories/tenants';
 import { hasAcknowledgedIntentNotice } from '@/domain/intent-opt-in';
 import { timezoneForCountry } from '@/jobs/runner';
 import { clock } from '@/lib/clock';
 import { intentsFor } from '@/domain/intents';
-import { type Permission, type Session, activeTenant, can, getSession, tenantScopeFor } from '@/lib/session';
+import { type Session, activeTenant, can, getSession, tenantScopeFor } from '@/lib/session';
 import { isCappedOn } from './_intent/ask-cap';
 import { IntentBox } from './_intent/intent-box';
-
-/**
- * The navigation, per item, with the permission it needs. Front desk does not
- * get a Payments tab they will only be told off for opening.
- */
-const NAV: (NavItem & { needs?: Permission })[] = [
-  { href: '/app', label: 'Overview' },
-  { href: '/app/members', label: 'Members', needs: 'members.read' },
-  { href: '/app/classes', label: 'Classes' },
-  { href: '/app/payments', label: 'Payments', needs: 'payments.read' },
-  { href: '/app/access', label: 'Access', needs: 'access.read' },
-  { href: '/app/reports', label: 'Reports', needs: 'reports.read' },
-  { href: '/app/settings', label: 'Settings', needs: 'settings.read' },
-];
+import { TENANT_NAV } from './nav';
 
 export default async function TenantLayout({ children }: { children: ReactNode }) {
   const session = await getSession();
   const tenant = activeTenant(session);
-  const nav = NAV.filter((item) => item.needs === undefined || can(session, item.needs));
+  const nav = TENANT_NAV.filter((item) => item.needs === undefined || can(session, item.needs));
 
   if (tenant === null) {
     return (
