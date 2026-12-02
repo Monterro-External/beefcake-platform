@@ -2,7 +2,17 @@
 // seed: tests/e2e/intent-catalogue/seed.spec.ts
 
 import { expect, recordEvidence } from '../evidence';
-import { freezesOf, intentBox, intentCard, openAs, test, typeInIntentBox } from '../intent-box/intent-box';
+import { seededToday } from '../helpers';
+import { type ArrangedMember, addDays, freezesOf, intentBox, intentCard, openAs, test, typeInIntentBox } from '../intent-box/intent-box';
+
+/** The first day back after a freeze of whole months: the same day of the month, clamped to the month's length. */
+function monthsLater(day: string, months: number): string {
+  const [year, month, dayOfMonth] = day.split('-').map(Number) as [number, number, number];
+  const target = new Date(Date.UTC(year, month - 1 + months, 1));
+  const last = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(dayOfMonth, last));
+  return target.toISOString().slice(0, 10);
+}
 
 test.use(recordEvidence);
 
@@ -14,6 +24,7 @@ test.describe('Signposts, view links and Wrong? in the intent box', { tag: ['@ac
     context,
     intentBox: arrange,
   }) => {
+    let sara: ArrangedMember;
     await test.step('Given the intent box is on for Puls Träning', async () => {
       arrange.flag('Puls Träning', true);
       await arrange.fake({
@@ -27,7 +38,7 @@ test.describe('Signposts, view links and Wrong? in the intent box', { tag: ['@ac
     });
 
     await test.step('And Sara Lind is a member of Puls Träning with an active subscription and no freezes', async () => {
-      const sara = arrange.member({ name: 'Sara Lind' });
+      sara = arrange.member({ name: 'Sara Lind' });
       expect(freezesOf(sara.subscriptionId)).toEqual([]);
     });
 
@@ -43,7 +54,12 @@ test.describe('Signposts, view links and Wrong? in the intent box', { tag: ['@ac
     });
 
     await test.step("Then the intent card says Sara Lind's subscription is frozen for 2 months", async () => {
-      await expect(intentCard(page, 'Freeze a subscription').getByText("Sara Lind's subscription is frozen for 2 months")).toBeVisible();
+      // Read by meaning (Per, 2026-12-02): the card keeps BCPLA-85's wording (AC7), frozen from today for two months.
+      const today = seededToday();
+      const resumesOn = monthsLater(today, 2);
+      const endsOn = addDays(resumesOn, -1);
+      await expect(intentCard(page, 'Freeze a subscription').getByText(`Frozen from ${today} to ${endsOn}. Back on ${resumesOn}.`)).toBeVisible();
+      expect(freezesOf(sara.subscriptionId)).toMatchObject([{ startsOn: today, endsOn, months: 2 }]);
     });
   });
 });
