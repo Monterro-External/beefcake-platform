@@ -30,6 +30,7 @@ import {
   expectedView,
   isRight,
   mustPassCheck,
+  sum,
   wilsonInterval,
 } from './intent-evals';
 import {
@@ -137,10 +138,6 @@ export function reliabilityBins(
 
 function round(value: number): number {
   return Math.round(value * 1e6) / 1e6;
-}
-
-function sum(values: readonly number[]): number {
-  return values.reduce((total, value) => total + value, 0);
 }
 
 /** Expected calibration error: each bin's gap between mean probability and accuracy, weighted by its asks. Null with no asks. */

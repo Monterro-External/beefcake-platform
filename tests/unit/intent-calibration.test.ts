@@ -186,6 +186,20 @@ describe('risk against coverage', () => {
     const noFill = { mustPass: 'no-fill' as const, filledWrong: true, text: 'freeze someone' };
     expect(riskCoverage([ask({ ...noFill, probability: 0.45 })], [0.4, 0.5]).map((row) => row.mustPassWrong)).toEqual([1, 0]);
   });
+
+  it('holds an expected must-pass phrase to its own card with every typed detail right, and its own no card below the cut-off', () => {
+    const expected = { mustPass: 'expected' as const, text: 'ny medlem sara ek' };
+    const rows = (over: Parameters<typeof ask>[0]) =>
+      riskCoverage([ask({ ...expected, probability: 0.45, ...over })], [0.4, 0.5]).map((row) => row.mustPassWrong);
+    // Its card at 0.40 with everything right passes; no card at 0.50 for a phrase that expects one fails.
+    expect(rows({})).toEqual([0, 1]);
+    // Its card, but a typed detail read wrong or a value filled that the text lacks.
+    expect(rows({ typedRight: false })).toEqual([1, 1]);
+    expect(rows({ filledWrong: true })).toEqual([1, 1]);
+    // Another intent's card is wrong; a half-typed phrase may show nothing yet.
+    expect(rows({ picked: 'find-member' })).toEqual([1, 1]);
+    expect(rows({ kind: 'half-typed' })).toEqual([0, 0]);
+  });
 });
 
 describe('the suggested cut-off', () => {

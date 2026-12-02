@@ -368,6 +368,10 @@ describe('what a must-pass phrase must get right', () => {
     expect(mustPassCheck(fromRealUse)).toBe('expected');
   });
 
+  it('gets its own expected answer, typed details and all, when it is written with typed details', () => {
+    expect(mustPassCheck({ ...register, mustPass: true })).toBe('expected');
+  });
+
   it('is nothing for a phrase that is not must-pass', () => {
     expect(mustPassCheck(register)).toBeNull();
   });

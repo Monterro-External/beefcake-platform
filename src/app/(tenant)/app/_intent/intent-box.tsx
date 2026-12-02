@@ -32,7 +32,8 @@
  * When no intent card opens, the answer may carry one view link, "Open " plus
  * a view's name (BCPLA-112). It sits where the first intent card would, Enter
  * follows it, and its Wrong? puts the outcome reported on the ask's trace with
- * no usage event. Following it records nothing.
+ * no usage event. Following it records nothing. It leaves with the next
+ * keystroke, and after Wrong? Enter follows nothing.
  *
  * An on-topic answer with no intent card and no view link, followed by the
  * same staff user opening a tenant page by hand within 10 seconds, is a missed
@@ -62,7 +63,7 @@ import { completionFor, predictedIntent } from './completion';
 import type { ConfirmResult } from './confirm';
 import { IntentCardView } from './intent-card';
 import { createMissedWatch } from './missed-watch';
-import { isAcceptKey, isActKey, isFocusShortcut } from './keys';
+import { enterAct, isAcceptKey, isActKey, isFocusShortcut } from './keys';
 import { createUsageTracker } from './usage-tracker';
 import { ViewLinkView } from './view-link';
 import { ReportedThanks } from './wrong';
@@ -269,13 +270,11 @@ export function IntentBox({
     };
   }, [text, edits, round, reask, memory, acknowledged, traceOf, viewOf, answerOf, missed, userId]);
 
-  /** Enter: the first intent card's first control, or, with no intent card, follow the view link. */
+  /** Enter: the first intent card's first control, or, with no intent card, follow the view link. Nothing after Wrong?. */
   function act(): void {
-    if (cards.length === 0 && Object.keys(settled).length === 0 && view !== null) {
-      followView(view);
-      return;
-    }
-    focusFirstCard();
+    const does = enterAct({ reported, cards: cards.length + Object.keys(settled).length, view: view !== null });
+    if (does === 'follow-view' && view !== null) followView(view);
+    else if (does === 'first-card') focusFirstCard();
   }
 
   /** Open the view; the box empties, so nothing lies over the page staff asked for. Nothing is recorded. */
@@ -311,6 +310,9 @@ export function IntentBox({
     setSettled({});
     setGaveUp(false);
     setReported(false);
+    // A view link belongs to the text it answered: it never stays over newer text, so a
+    // reported one cannot come back while the next ask is on its way. Memory restores it.
+    setView(null);
     actWhenAnswered.current = false;
     if (!acknowledged) {
       setNoticeOpen(true);

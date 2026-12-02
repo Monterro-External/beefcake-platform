@@ -17,12 +17,13 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import type { PlainDate } from '@/domain/dates';
+import { type PlainDate, type Timezone, localDay } from '@/domain/dates';
 import { type Phrase, PHRASE_KINDS } from '@/domain/intent-evals';
 import { READING_QUEUE, READING_SAMPLE, weeklyNote } from '@/domain/intent-reading';
 import { INTENT_ROLES } from '@/domain/intents';
-import { type IntentEnv, createLangfuseRequest, langfuseKeys } from '@/integrations';
-import { type ReadingLangfuse, createReadingLangfuse } from '@/integrations/langfuse/reading';
+import { wallClock } from '@/lib/clock';
+import { type IntentEnv, createIntegrations, langfuseKeys } from '@/integrations';
+import type { ReadingLangfuse } from '@/integrations/langfuse/reading';
 import { type PhraseDraft, addDrafts, draftsFromLangfuse, phraseSetFile } from './drafts';
 import { readWeek } from './note';
 import { fillReadingQueue } from './queue';
@@ -79,6 +80,14 @@ const draftSchema = z.object({
   reason: z.string().optional(),
 });
 
+/** The CSM reads in Stockholm: a drafts file is named by the day there. */
+const READING_TIMEZONE: Timezone = 'Europe/Stockholm';
+
+/** Where \`drafts\` writes when no --out is given: the file of the day it runs. */
+export function draftsFile(now: Date): string {
+  return `${DRAFTS_DIR}/${localDay(now, READING_TIMEZONE)}.json`;
+}
+
 export interface CliDeps {
   readonly env: IntentEnv;
   readonly stdout: (text: string) => void;
@@ -92,11 +101,9 @@ export const DEFAULT_DEPS: CliDeps = {
   env: process.env,
   stdout: (text) => void process.stdout.write(text),
   stderr: (text) => void process.stderr.write(text),
-  now: () => new Date(),
-  langfuse: (env) => {
-    const keys = langfuseKeys(env);
-    return keys === null ? null : createReadingLangfuse(createLangfuseRequest(keys));
-  },
+  now: wallClock,
+  // Without the settings createIntegrations() gives the fake, which would read nothing real: refuse instead.
+  langfuse: (env) => (langfuseKeys(env) === null ? null : createIntegrations({ env }).reading),
 };
 
 function option(argv: readonly string[], name: string): string | undefined {
@@ -210,7 +217,7 @@ export async function main(argv: readonly string[], deps: CliDeps = DEFAULT_DEPS
   }
 
   const lang = option(argv, '--lang') ?? null;
-  const out = option(argv, '--out') ?? `${DRAFTS_DIR}/${now.toISOString().slice(0, 10)}.json`;
+  const out = option(argv, '--out') ?? draftsFile(now);
   const outcome = await draftsFromLangfuse(langfuse, { now, lang, phrases: readPhraseSet().phrases });
   if (!outcome.ok) {
     deps.stderr(`${outcome.message}\n`);

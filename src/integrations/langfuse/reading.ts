@@ -5,7 +5,9 @@
  *
  * Built on the trace log's authenticated request (`createLangfuseRequest()`),
  * so it shares the keys, the timeout and the never-throws rule. Used only by
- * `npm run intent:reading`, run by a person; never by the site or a test.
+ * `npm run intent:reading`, run by a person, which takes it from
+ * `createIntegrations().reading` (the fake in `fake-reading.ts` without the
+ * three LANGFUSE_* settings); never by the site or a test.
  *
  * Endpoints: `GET`/`POST /api/public/score-configs`,
  * `GET`/`POST /api/public/annotation-queues`,
@@ -78,6 +80,8 @@ export interface ReadTrace {
 }
 
 export interface ReadingLangfuse {
+  /** `langfuse` for the live client, `fake-reading` for the fake. */
+  readonly name: 'langfuse' | 'fake-reading';
   scoreConfigs(): Promise<Read<readonly ScoreConfig[]>>;
   createScoreConfig(config: NewScoreConfig): Promise<Read<ScoreConfig>>;
   queues(): Promise<Read<readonly AnnotationQueue[]>>;
@@ -151,6 +155,7 @@ export function createReadingLangfuse(request: LangfuseRequest): ReadingLangfuse
   }
 
   return {
+    name: 'langfuse',
     scoreConfigs: () => list('/api/public/score-configs', {}, scoreConfigOf),
 
     async createScoreConfig(config) {

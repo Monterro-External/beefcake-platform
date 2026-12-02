@@ -54,6 +54,7 @@ export function createFakeReadingLangfuse(options: FakeReadingOptions = {}): Fak
   const down = options.unavailable === true;
 
   return {
+    name: 'fake-reading',
     get configsNow() {
       return configs;
     },

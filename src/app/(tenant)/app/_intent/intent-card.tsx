@@ -13,7 +13,8 @@
  * Confirm calls the intent's own server action (`confirm.ts`) and shows what it
  * answered, as the page does, with a link to what it made when it made something.
  *
- * At its foot, until it is confirmed, the quiet "Wrong?" (`wrong.tsx`, BCPLA-116).
+ * At its foot, until it is confirmed, the quiet "Wrong?" (`wrong.tsx`, BCPLA-116),
+ * disabled while Confirm is on its way.
  */
 
 import { type ReactNode, useState, useTransition } from 'react';
@@ -87,7 +88,7 @@ export function IntentCardView({
 
   return (
     <div role="group" aria-labelledby={headingId} className="transition-opacity duration-motion-base ease-out">
-      <Card title={card.area} floating footer={settled ? undefined : <WrongButton onReport={onReport} />}>
+      <Card title={card.area} floating footer={settled ? undefined : <WrongButton onReport={onReport} disabled={pending} />}>
         <h3 id={headingId} className="mb-3 font-medium">
           {card.name}
         </h3>
