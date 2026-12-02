@@ -92,6 +92,17 @@ export function formatOutcomeTable(rows: readonly IntentOutcomeRow[], tenantName
   return [line(header), ...body.map(line)].join('\n');
 }
 
+/** What the report prints: a heading line, then the table or a line saying there were no intent cards. */
+export function outcomeReport(_report: {
+  readonly who: string;
+  readonly since: PlainDate;
+  readonly rows: readonly IntentOutcomeRow[];
+  readonly seconds: string;
+  readonly tenantNames: ReadonlyMap<string, string>;
+}): string {
+  throw new Error('not implemented');
+}
+
 export function main(argv: readonly string[]): number {
   const args = parseArgs(argv);
   const { db } = connection();

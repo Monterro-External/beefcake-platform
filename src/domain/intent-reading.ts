@@ -10,6 +10,7 @@
  */
 
 import { unitFor } from '@/lib/rng';
+import type { PlainDate, Timezone } from './dates';
 import type { PhraseKind } from './intent-evals';
 import type { IntentOutcome } from './intent-log';
 
@@ -74,6 +75,19 @@ export const READING_SAMPLE = { firstWeek: 100, weekly: 20 } as const;
 
 /** The days a weekly reading covers. */
 export const READING_WEEK_DAYS = 7;
+
+/** The week a reading covers: `from` inclusive, `to` exclusive, and its first and last day. */
+export interface ReadingWeek {
+  readonly from: Date;
+  readonly to: Date;
+  readonly firstDay: PlainDate;
+  readonly lastDay: PlainDate;
+}
+
+/** The ISO week before `now`'s, Monday 00:00 to Monday 00:00 in `timezone`. */
+export function readingWeek(_now: Date, _timezone: Timezone = 'Europe/Stockholm'): ReadingWeek {
+  throw new Error('not implemented');
+}
 
 /** The score BCPLA-117 puts on a missed ask's trace, valued with the view id that was opened by hand. */
 export const MISSED_SCORE = 'missed';

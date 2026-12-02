@@ -222,6 +222,33 @@ describe('the recommended cut-off for a constant', () => {
   });
 });
 
+describe('the view link cut-off from unanswered asks', () => {
+  const unanswered = (over: Partial<CalibratedAsk> = {}): CalibratedAsk => ({
+    ...ask({ kind: 'view', expect: 'payments', probability: 0 }),
+    pick: null,
+    typedRight: false,
+    ...over,
+  });
+
+  it('recommends no cut-off when the intent engine answered none of the view asks', () => {
+    const none = recommendCutOff('viewLink', [unanswered(), unanswered(), unanswered({ split: 'held-out' })]);
+    expect(none.overall.cutOff).toBeNull();
+    expect(none.overall.accepted).toBe(false);
+    expect(none.change).toBeNull();
+  });
+
+  it('does not count an unanswered view ask as one that showed no wrong link', () => {
+    // One answered ask opens the wrong view at 0.30; sixty unanswered ones would dilute it under the bar at 0.20.
+    const asks = [
+      ask({ kind: 'view', expect: 'payments', picked: 'classes', probability: 0.3 }),
+      ...Array.from({ length: 60 }, () => unanswered()),
+    ];
+    const choice = recommendCutOff('viewLink', asks).overall;
+    expect(choice.cutOff).toBe(0.35);
+    expect(choice.tuning).toMatchObject({ asks: 1 });
+  });
+});
+
 // ---------------------------------------------------------------------------
 // The measurement and its summary
 // ---------------------------------------------------------------------------
