@@ -29,8 +29,8 @@ Delete this file before the PR is merged.
 | 114 | Candidate model version | 103 | merged |
 | 117 | Missed asks on the trace | 106, 112 | merged |
 | 107 | Weekly reading, real use into phrase set | 104, 106 | merged |
-| 113 | Description template, measured | 109, 111 | in progress |
-| 119 | Cut-offs from the measurement | 112, 113 | todo |
+| 113 | Description template, measured | 109, 111 | merged |
+| 119 | Cut-offs from the measurement | 112, 113 | in progress |
 
 ## Scenarios
 
@@ -57,6 +57,7 @@ The integration branch is checked out in the main repo checkout (the Playwright 
 - 112 merged: view link (region "View link", link "Open <view>", Wrong?). Script the fake: signpost `decide: { on_topic: 0.95, intent: { 'Book a class': 0.8 } }`; view `decide: { on_topic: 0.95, intent: { 'Something else': 0.8 }, view: { Payments: 0.8 } }`; no view `view: { 'No page': 0.8 }`. Edited existing tests intent-two-steps and intent-signposts for the view question, and after merging 111 its own summary test uses a tuning phrase (111 hides held-out names). Disclose.
 - 117 merged: missed asks scored on the trace (`missedAsk()` in src/domain/intent-missed.ts).
 - Per, 2026-12-02: take the recommended answer, don't ask. 113: keep 108's byte-for-byte guard and regenerate its fixture for the rewritten descriptions.
+- 113 merged: descriptionProblems() template check; 108's fixture regenerated (423a39c) for the rewritten descriptions, test file unedited.
 - Fake measurement: `npm run intent:measure -- --fake` (no keys).
 
 ## Open questions
