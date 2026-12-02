@@ -303,8 +303,8 @@ describe('the cut-offs in a measurement', () => {
     expect(viewLink).toContain('Now 0.40. Set `INTENT_THRESHOLDS.viewLink` to 0.35.');
     expect(viewLink).toContain('| All languages | 0.35 | 0% | 0% wrong | yes |');
     expect(viewLink).toContain('| Cut-off | Shown (coverage) | Wrong of those (risk) | Wrong (of all asks) |');
-    expect(viewLink).toContain('| 0.20 | 66.7% | 50% | 33.3% |');
-    expect(viewLink).toContain('| 0.35 | 33.3% | 0% | 0% |');
+    expect(viewLink).toContain('| 0.20 | 100% | 50% | 50% |');
+    expect(viewLink).toContain('| 0.35 | 50% | 0% | 0% |');
   });
 
   it('says why a constant stays as it is', async () => {
