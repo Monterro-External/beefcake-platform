@@ -68,6 +68,12 @@ export type FieldState = (typeof FIELD_STATES)[number];
 export const INTENT_THRESHOLDS = {
   /** An intent card appears. */
   appear: 0.4,
+  /**
+   * A view link is offered: the view question's top view at or above it. Its own
+   * constant (BCPLA-119), chosen from the view and no intent phrases as `appear`
+   * is from the intent question; it starts where `appear` started.
+   */
+  viewLink: 0.4,
   /** An intent card that is already shown stays, which is what stops flicker. */
   stay: 0.25,
   suggested: 0.5,
@@ -517,9 +523,9 @@ export interface ViewLink {
 /**
  * The one view to offer a view link to, or null. Only when no intent card
  * opens after an on-topic yes: a winning signpost points to its own view;
- * otherwise the view question's top view, at `appear` or above and above No
- * page. A view that needs an id (one member, one class, one payment run) is
- * linked to its list view, which is all a link without an id can open. Never
+ * otherwise the view question's top view, at the view link's cut-off
+ * (`INTENT_THRESHOLDS.viewLink`) or above and above No page. A view that needs
+ * an id (one member, one class, one payment run) is linked to its list view, which is all a link without an id can open. Never
  * for an ask the role is not allowed to do (an intent the role may not do ranks
  * first, at `appear` or above), and never to a view the role may not open, as
  * the nav decides (`mayOpen`).
@@ -534,18 +540,46 @@ export function rankViews<I extends IntentDescription>(
   shown: readonly string[] = [],
   views: readonly ViewEntry[] = VIEW_MAP,
 ): ViewEntry | null {
+  const pick = pickView(intents, answers, mayOpen, shown, views);
+  return pick !== null && pick.probability >= INTENT_THRESHOLDS.viewLink ? pick.view : null;
+}
+
+/** The view a view link would open and the probability that decides it, whatever the view link's cut-off. */
+export interface ViewPick {
+  readonly view: ViewEntry;
+  /** The view question's probability for the view; 1 for a winning signpost's view, which no cut-off holds back. */
+  readonly probability: number;
+}
+
+/**
+ * The view `rankViews` would link to with no view link cut-off, and the
+ * probability the cut-off is held against: everything else as `rankViews`
+ * decides it (on-topic, no intent card, allowed, above No page, the list view,
+ * the role may open it). Null when no cut-off would offer a link.
+ */
+export function pickView<I extends IntentDescription>(
+  intents: readonly I[],
+  answers: DecisionAnswers,
+  mayOpen: (permission: ViewPermission) => boolean,
+  shown: readonly string[] = [],
+  views: readonly ViewEntry[] = VIEW_MAP,
+): ViewPick | null {
   if (yesProbability(answers, ON_TOPIC_QUESTION) < INTENT_THRESHOLDS.onTopic) return null;
   if (rankIntents(intents, answers, shown).length > 0) return null;
   if (notAllowed(intents, answers)) return null;
   const signpost = chosenSignpost(answers);
   const signpostView = signpost === null ? undefined : NO_CARD_ENTRIES.find((entry) => entry.id === signpost);
+  // A winning signpost's view is the signpost's decision, not the view question's: no cut-off holds it back.
+  const signpostTarget = signpostView !== undefined && 'view' in signpostView ? views.find((view) => view.id === signpostView.view) : null;
   const chosen =
-    signpostView !== undefined && 'view' in signpostView
-      ? views.find((view) => view.id === signpostView.view)
-      : topView(answers, views);
-  const view = chosen === undefined ? undefined : listViewOf(chosen, views);
-  if (view === undefined) return null;
-  return view.permission === null || mayOpen(view.permission) ? view : null;
+    signpostTarget === null
+      ? topView(answers, views)
+      : signpostTarget === undefined
+        ? undefined
+        : { view: signpostTarget, probability: 1 };
+  const view = chosen === undefined ? undefined : listViewOf(chosen.view, views);
+  if (chosen === undefined || view === undefined) return null;
+  return view.permission === null || mayOpen(view.permission) ? { view, probability: chosen.probability } : null;
 }
 
 /** An intent the role may not do ranks first in the intent question, at `appear` or above. */
@@ -557,16 +591,16 @@ function notAllowed(intents: readonly IntentDescription[], answers: DecisionAnsw
   return CATALOGUE_INTENTS.some((intent) => intent.name === name) && !intents.some((intent) => intent.name === name);
 }
 
-/** The view question's first view, at `appear` or above and above No page: a tie goes to No page. */
-function topView(answers: DecisionAnswers, views: readonly ViewEntry[]): ViewEntry | undefined {
+/** The view question's first view and its probability, if above No page: a tie goes to No page. Whatever the view link's cut-off. */
+function topView(answers: DecisionAnswers, views: readonly ViewEntry[]): ViewPick | undefined {
   const probabilities = choiceProbabilities(answers, VIEW_QUESTION);
-  let best: { readonly view: ViewEntry; readonly probability: number } | undefined;
+  let best: ViewPick | undefined;
   for (const view of views) {
     const probability = probabilities[view.name] ?? 0;
     if (best === undefined || probability > best.probability) best = { view, probability };
   }
-  if (best === undefined || best.probability < INTENT_THRESHOLDS.appear) return undefined;
-  return best.probability > (probabilities[NO_VIEW] ?? 0) ? best.view : undefined;
+  if (best === undefined) return undefined;
+  return best.probability > (probabilities[NO_VIEW] ?? 0) ? best : undefined;
 }
 
 /**

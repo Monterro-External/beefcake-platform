@@ -4,10 +4,10 @@
  * and typed details included. The ask is not counted towards the daily cap.
  */
 
-import { askIntents } from '@/app/(tenant)/app/_intent/ask';
+import { askIntents, mayOpenAs } from '@/app/(tenant)/app/_intent/ask';
 import type { TenantScope } from '@/db/repositories/scope';
 import type { PlainDate } from '@/domain/dates';
-import { type IntentPick, topIntent } from '@/domain/intent-calibration';
+import { type IntentPick, type ViewLinkPick, topIntent, topViewLink } from '@/domain/intent-calibration';
 import type { CatalogueEntry } from '@/domain/intent-catalogue';
 import { answerOf } from '@/domain/intent-evals';
 import { type DecisionAnswers, INTENT_QUESTION, intentsFor } from '@/domain/intents';
@@ -62,6 +62,8 @@ export function measuredAsk(options: MeasuredAskOptions): MeasuredAsk {
     const made = calls;
     const answers = answered();
     const pick: IntentPick | null = answers === null ? null : topIntent(intentsFor(asking), answers);
+    // The view link the ask would offer, whatever its cut-off (BCPLA-119): the link only shows at `viewLink`.
+    const viewPick: ViewLinkPick | null = answers === null ? null : topViewLink(intentsFor(asking), answers, mayOpenAs(asking));
     if ('aborted' in outcome) return { ok: false, message: 'The ask was aborted.', calls: made };
     if (!outcome.available) {
       const failed = made.find((call) => !call.ok);
@@ -85,6 +87,7 @@ export function measuredAsk(options: MeasuredAskOptions): MeasuredAsk {
       })),
       calls: made,
       pick,
+      viewPick,
     };
   };
 }

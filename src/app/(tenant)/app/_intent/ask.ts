@@ -272,7 +272,7 @@ function engineFailed(scope: TenantScope, failure: IntentEngineFailure, now: Dat
 }
 
 /** Whether a role may open a page that checks this permission, as the nav decides. */
-function mayOpenAs(role: Role): (permission: ViewPermission) => boolean {
+export function mayOpenAs(role: Role): (permission: ViewPermission) => boolean {
   return (permission) => (PERMISSIONS[permission] as readonly Role[]).includes(role);
 }
 
