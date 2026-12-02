@@ -30,7 +30,7 @@ Delete this file before the PR is merged.
 | 117 | Missed asks on the trace | 106, 112 | merged |
 | 107 | Weekly reading, real use into phrase set | 104, 106 | merged |
 | 113 | Description template, measured | 109, 111 | merged |
-| 119 | Cut-offs from the measurement | 112, 113 | in progress |
+| 119 | Cut-offs from the measurement | 112, 113 | merged |
 
 ## Scenarios
 
@@ -58,6 +58,8 @@ The integration branch is checked out in the main repo checkout (the Playwright 
 - 117 merged: missed asks scored on the trace (`missedAsk()` in src/domain/intent-missed.ts).
 - Per, 2026-12-02: take the recommended answer, don't ask. 113: keep 108's byte-for-byte guard and regenerate its fixture for the rewritten descriptions.
 - 113 merged: descriptionProblems() template check; 108's fixture regenerated (423a39c) for the rewritten descriptions, test file unedited.
+- 119 merged as the mechanism: `## The cut-offs to set` in the summary; `INTENT_THRESHOLDS.appear` and new `.viewLink` both stay 0.40 until a live measurement (follow-up PR, after this branch with 113 is merged, per ADR-0011's one-change-per-PR rule).
+- All 18 tickets merged. Next: code review, full suite, multi-code-review, push, PR, CI.
 - Fake measurement: `npm run intent:measure -- --fake` (no keys).
 
 ## Open questions
