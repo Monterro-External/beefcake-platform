@@ -60,6 +60,7 @@ The integration branch is checked out in the main repo checkout (the Playwright 
 - 113 merged: descriptionProblems() template check; 108's fixture regenerated (423a39c) for the rewritten descriptions, test file unedited.
 - 119 merged as the mechanism: `## The cut-offs to set` in the summary; `INTENT_THRESHOLDS.appear` and new `.viewLink` both stay 0.40 until a live measurement (follow-up PR, after this branch with 113 is merged, per ADR-0011's one-change-per-PR rule).
 - All 18 tickets merged. Next: code review, full suite, multi-code-review, push, PR, CI.
+- Review (code-review skill + multi-code-review R-fea8f987) fixed: Wrong? guards (Enter, retype, pending confirm), pinned workflow actions, unused re-exports, coverage, CLI days via localDay, reading client via createIntegrations(), shared helpers. CLIs use wallClock() not clock() (clock() pins to the seeded day).
 - Fake measurement: `npm run intent:measure -- --fake` (no keys).
 
 ## Open questions
