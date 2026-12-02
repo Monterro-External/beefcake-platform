@@ -22,8 +22,8 @@ import { type Phrase, PHRASE_KINDS } from '@/domain/intent-evals';
 import { READING_QUEUE, READING_SAMPLE, weeklyNote } from '@/domain/intent-reading';
 import { INTENT_ROLES } from '@/domain/intents';
 import { wallClock } from '@/lib/clock';
-import { type IntentEnv, createLangfuseRequest, langfuseKeys } from '@/integrations';
-import { type ReadingLangfuse, createReadingLangfuse } from '@/integrations/langfuse/reading';
+import { type IntentEnv, createIntegrations, langfuseKeys } from '@/integrations';
+import type { ReadingLangfuse } from '@/integrations/langfuse/reading';
 import { type PhraseDraft, addDrafts, draftsFromLangfuse, phraseSetFile } from './drafts';
 import { readWeek } from './note';
 import { fillReadingQueue } from './queue';
@@ -102,10 +102,8 @@ export const DEFAULT_DEPS: CliDeps = {
   stdout: (text) => void process.stdout.write(text),
   stderr: (text) => void process.stderr.write(text),
   now: wallClock,
-  langfuse: (env) => {
-    const keys = langfuseKeys(env);
-    return keys === null ? null : createReadingLangfuse(createLangfuseRequest(keys));
-  },
+  // Without the settings createIntegrations() gives the fake, which would read nothing real: refuse instead.
+  langfuse: (env) => (langfuseKeys(env) === null ? null : createIntegrations({ env }).reading),
 };
 
 function option(argv: readonly string[], name: string): string | undefined {

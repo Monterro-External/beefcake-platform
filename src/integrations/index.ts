@@ -10,9 +10,9 @@ import { type FakeIntentScript, createFakeIntentEngine } from './intent/fake-eng
 import { createLiveIntentEngine } from './intent/live-engine';
 import { type IntentEnv, liveIntentKeys, observeIntentEngine } from './intent/select';
 import { createFakeTraceLog } from './langfuse/fake-trace-log';
-import { createLiveTraceLog } from './langfuse/live-trace-log';
+import { createLangfuseRequest, createLiveTraceLog } from './langfuse/live-trace-log';
 import { createFakeReadingLangfuse } from './langfuse/fake-reading';
-import type { ReadingLangfuse } from './langfuse/reading';
+import { type ReadingLangfuse, createReadingLangfuse } from './langfuse/reading';
 import { langfuseKeys } from './langfuse/select';
 import { createFakePsp } from './payment/fake-psp';
 import { accessProviders } from './access/registry';
@@ -72,6 +72,11 @@ function traceLog(options: IntegrationOptions): TraceLog {
   return keys === null ? createFakeTraceLog() : createLiveTraceLog(keys);
 }
 
+function reading(options: IntegrationOptions): ReadingLangfuse {
+  const keys = langfuseKeys(options.env ?? process.env);
+  return keys === null ? createFakeReadingLangfuse() : createReadingLangfuse(createLangfuseRequest(keys));
+}
+
 export function createIntegrations(options: IntegrationOptions = {}): Integrations {
   return {
     payments: createFakePsp({ failureRate: options.failureRate, salt: options.salt }),
@@ -80,7 +85,7 @@ export function createIntegrations(options: IntegrationOptions = {}): Integratio
     sms: createFakeSender({ channel: 'sms', salt: options.salt }),
     intent: intentEngine(options),
     traceLog: traceLog(options),
-    reading: createFakeReadingLangfuse(),
+    reading: reading(options),
   };
 }
 
