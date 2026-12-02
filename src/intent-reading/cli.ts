@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { type PlainDate, type Timezone, localDay } from '@/domain/dates';
+import { type PlainDate, type Timezone, isPlainDate, localDay } from '@/domain/dates';
 import { type Phrase, PHRASE_KINDS } from '@/domain/intent-evals';
 import { READING_QUEUE, READING_SAMPLE, weeklyNote } from '@/domain/intent-reading';
 import { INTENT_ROLES } from '@/domain/intents';
@@ -76,7 +76,12 @@ const draftSchema = z.object({
   role: z.enum(INTENT_ROLES).optional(),
   typed: z.record(z.string(), z.string()).optional(),
   mustPass: z.boolean().nullable(),
-  source: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  // A real calendar day, not only its shape: a typo like 2026-13-45 is refused here.
+  source: z.string().transform((value, ctx): PlainDate => {
+    if (isPlainDate(value)) return value;
+    ctx.addIssue({ code: 'custom', message: `source ${value} is not a real day (YYYY-MM-DD)` });
+    return z.NEVER;
+  }),
   reason: z.string().optional(),
 });
 
@@ -131,10 +136,7 @@ function add(file: string | undefined, deps: CliDeps): number {
     deps.stderr(`${file} is not a list of phrase drafts: ${parsed.error.message}\n`);
     return 1;
   }
-  const drafts: PhraseDraft[] = parsed.data.map(({ reason: _reason, source, ...draft }) => ({
-    ...draft,
-    source: source as PlainDate,
-  }));
+  const drafts: PhraseDraft[] = parsed.data.map(({ reason: _reason, ...draft }) => draft);
   const set = readPhraseSet();
   const outcome = addDrafts(set.phrases, drafts);
   if (outcome.added.length > 0) writeFileSync(PHRASES_FILE, phraseSetFile(set.about, [...outcome.phrases]));
