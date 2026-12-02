@@ -195,6 +195,11 @@ export interface CliDeps {
   readonly candidate?: (keys: NonNullable<ReturnType<typeof liveIntentKeys>>, candidate: Candidate) => IntentEngine;
 }
 
+/** The calendar day a measurement made at `at` is filed under. */
+export function measurementDay(_at: Date): PlainDate {
+  throw new Error('not implemented');
+}
+
 /** The generative model allows 60 requests a minute per key by default. */
 const READ_PAUSE_MS = 1100;
 

@@ -20,7 +20,7 @@ export const WRONG_LABEL = 'Wrong?';
 export const THANKS_TEXT = "Thanks, we'll look at it.";
 
 /** The quiet text button that reports the card or link it sits under as wrong. */
-export function WrongButton({ onReport }: { onReport: () => void }) {
+export function WrongButton({ onReport }: { onReport: () => void; disabled?: boolean }) {
   return (
     <Button variant="ghost" className="-mx-2.5 -my-1.5 text-xs font-normal text-ink-muted" onClick={onReport}>
       {WRONG_LABEL}

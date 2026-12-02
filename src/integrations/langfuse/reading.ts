@@ -78,6 +78,8 @@ export interface ReadTrace {
 }
 
 export interface ReadingLangfuse {
+  /** `langfuse` for the live client, `fake-reading` for the fake. */
+  readonly name: 'langfuse' | 'fake-reading';
   scoreConfigs(): Promise<Read<readonly ScoreConfig[]>>;
   createScoreConfig(config: NewScoreConfig): Promise<Read<ScoreConfig>>;
   queues(): Promise<Read<readonly AnnotationQueue[]>>;
@@ -151,6 +153,7 @@ export function createReadingLangfuse(request: LangfuseRequest): ReadingLangfuse
   }
 
   return {
+    name: 'langfuse',
     scoreConfigs: () => list('/api/public/score-configs', {}, scoreConfigOf),
 
     async createScoreConfig(config) {

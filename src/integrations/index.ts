@@ -11,6 +11,8 @@ import { createLiveIntentEngine } from './intent/live-engine';
 import { type IntentEnv, liveIntentKeys, observeIntentEngine } from './intent/select';
 import { createFakeTraceLog } from './langfuse/fake-trace-log';
 import { createLiveTraceLog } from './langfuse/live-trace-log';
+import { createFakeReadingLangfuse } from './langfuse/fake-reading';
+import type { ReadingLangfuse } from './langfuse/reading';
 import { langfuseKeys } from './langfuse/select';
 import { createFakePsp } from './payment/fake-psp';
 import { accessProviders } from './access/registry';
@@ -39,6 +41,11 @@ export interface Integrations {
    * in-memory fake, or Langfuse whenever its three settings are set (ADR-0010).
    */
   readonly traceLog: TraceLog;
+  /**
+   * The weekly reading's client (BCPLA-107): the in-memory fake, or Langfuse
+   * whenever its three settings are set, as the trace log.
+   */
+  readonly reading: ReadingLangfuse;
 }
 
 export interface IntegrationOptions {
@@ -73,6 +80,7 @@ export function createIntegrations(options: IntegrationOptions = {}): Integratio
     sms: createFakeSender({ channel: 'sms', salt: options.salt }),
     intent: intentEngine(options),
     traceLog: traceLog(options),
+    reading: createFakeReadingLangfuse(),
   };
 }
 

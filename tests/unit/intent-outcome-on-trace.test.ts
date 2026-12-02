@@ -257,3 +257,12 @@ describe('the live client writing a score', () => {
     });
   });
 });
+
+describe('the fake trace log keeping scores', () => {
+  it('replaces a score with the same id, as Langfuse does, so a trace keeps one outcome', async () => {
+    const log = createFakeTraceLog();
+    await log.score(outcomeScore(TRACE_ID, 'dismissed'));
+    await log.score(outcomeScore(TRACE_ID, 'confirmed'));
+    expect(log.scores).toEqual([outcomeScore(TRACE_ID, 'confirmed')]);
+  });
+});

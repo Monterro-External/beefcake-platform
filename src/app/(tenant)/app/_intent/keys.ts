@@ -29,3 +29,20 @@ export function isAcceptKey(press: KeyPress): boolean {
 export function isActKey(press: KeyPress): boolean {
   return press.key === 'Enter' && unmodified(press);
 }
+
+/** What Enter in the box does: follow the view link, move to the first intent card, or nothing. */
+export type EnterAct = 'follow-view' | 'first-card' | 'nothing';
+
+/** What is under the box when Enter is pressed and its answer is in. */
+export interface UnderTheBox {
+  /** Staff pressed Wrong? and the thanks shows. */
+  readonly reported: boolean;
+  /** Intent cards on screen, confirmed ones included. */
+  readonly cards: number;
+  /** The answer offers a view link. */
+  readonly view: boolean;
+}
+
+export function enterAct(_under: UnderTheBox): EnterAct {
+  throw new Error('not implemented');
+}

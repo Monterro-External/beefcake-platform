@@ -79,6 +79,11 @@ const draftSchema = z.object({
   reason: z.string().optional(),
 });
 
+/** Where \`drafts\` writes when no --out is given: the file of the day it runs. */
+export function draftsFile(_now: Date): string {
+  throw new Error('not implemented');
+}
+
 export interface CliDeps {
   readonly env: IntentEnv;
   readonly stdout: (text: string) => void;

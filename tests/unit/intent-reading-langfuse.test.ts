@@ -388,6 +388,79 @@ describe('the live reading client', () => {
     });
   });
 
+  it('creates a queue scored with the given configs through the annotation-queues endpoint', async () => {
+    const { request, calls } = scripted({
+      'POST /api/public/annotation-queues': { id: 'q1', name: 'weekly', description: 'd', scoreConfigIds: ['c1', 2] },
+    });
+    const created = await createReadingLangfuse(request).createQueue({ name: 'weekly', description: 'd', scoreConfigIds: ['c1'] });
+    expect(created).toEqual({ ok: true, value: { id: 'q1', name: 'weekly', description: 'd', scoreConfigIds: ['c1'] } });
+    expect(calls).toEqual([
+      { method: 'POST', path: '/api/public/annotation-queues', body: { name: 'weekly', description: 'd', scoreConfigIds: ['c1'] } },
+    ]);
+  });
+
+  it('says so when the new queue comes back in a shape nobody can read, and passes on a failure', async () => {
+    const { request } = scripted({ 'POST /api/public/annotation-queues': { name: 'no id' } });
+    expect(await createReadingLangfuse(request).createQueue({ name: 'weekly', description: 'd', scoreConfigIds: [] })).toEqual({
+      ok: false,
+      message: 'Langfuse answered the new queue in a shape nobody can read.',
+    });
+    const down = scripted({}).request;
+    expect(await createReadingLangfuse(down).createQueue({ name: 'weekly', description: 'd', scoreConfigIds: [] })).toMatchObject({
+      ok: false,
+    });
+  });
+
+  it("lists a queue's trace ids, passing over rows without one", async () => {
+    const { request, calls } = scripted({
+      'GET /api/public/annotation-queues/q%201/items': { data: [{ objectId: 't1' }, { id: 'x' }, { objectId: 't2' }], meta: { totalPages: 1 } },
+    });
+    expect(await createReadingLangfuse(request).queueItems('q 1')).toEqual({ ok: true, value: ['t1', 't2'] });
+    expect(calls[0]?.path.startsWith('/api/public/annotation-queues/q%201/items?')).toBe(true);
+  });
+
+  it('lists scores of a name since an instant, each value as text', async () => {
+    const { request, calls } = scripted({
+      'GET /api/public/scores': {
+        data: [
+          { traceId: 't1', timestamp: '2026-11-25T08:00:00.000Z', dataType: 'BOOLEAN', value: 1 },
+          { traceId: 't2', timestamp: '2026-11-26T08:00:00.000Z', dataType: 'CATEGORICAL', value: 0, stringValue: 'reported' },
+          { traceId: 't3', timestamp: '2026-11-27T08:00:00.000Z', dataType: 'BOOLEAN', stringValue: 'True' },
+          { traceId: 't4', timestamp: '2026-11-27T09:00:00.000Z', dataType: 'NUMERIC' },
+          { traceId: 't5' },
+        ],
+        meta: { totalPages: 1 },
+      },
+    });
+    const listed = await createReadingLangfuse(request).scores({ name: 'outcome', from: NOW });
+    expect(listed).toEqual({
+      ok: true,
+      value: [
+        { traceId: 't1', name: 'outcome', value: '1', at: '2026-11-25T08:00:00.000Z' },
+        { traceId: 't2', name: 'outcome', value: 'reported', at: '2026-11-26T08:00:00.000Z' },
+        { traceId: 't3', name: 'outcome', value: 'True', at: '2026-11-27T08:00:00.000Z' },
+      ],
+    });
+    const search = new URLSearchParams(calls[0]?.path.split('?')[1]);
+    expect(search.get('name')).toBe('outcome');
+    expect(search.get('fromTimestamp')).toBe(NOW.toISOString());
+  });
+
+  it('lists traces of a name since an instant, oldest first, passing over rows without an id or a timestamp', async () => {
+    const { request, calls } = scripted({
+      'GET /api/public/traces': {
+        data: [{ id: 't1', timestamp: '2026-11-25T08:00:00.000Z' }, { id: 't2' }, { timestamp: '2026-11-26T08:00:00.000Z' }],
+        meta: { totalPages: 1 },
+      },
+    });
+    const listed = await createReadingLangfuse(request).traces({ name: INTENT_ASK_TRACE, from: NOW });
+    expect(listed).toEqual({ ok: true, value: [{ id: 't1', at: '2026-11-25T08:00:00.000Z' }] });
+    const search = new URLSearchParams(calls[0]?.path.split('?')[1]);
+    expect(search.get('name')).toBe(INTENT_ASK_TRACE);
+    expect(search.get('fromTimestamp')).toBe(NOW.toISOString());
+    expect(search.get('orderBy')).toBe('timestamp.asc');
+  });
+
   it('passes on what Langfuse said when a call fails', async () => {
     const { request } = scripted({});
     expect(await createReadingLangfuse(request).scoreConfigs()).toEqual({ ok: false, message: 'Langfuse answered 404.' });
