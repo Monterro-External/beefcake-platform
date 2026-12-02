@@ -389,6 +389,7 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
     return [calibratedAsk(phrase, result.pick, result.scores)];
   });
   // The view link's cut-off reads the view and no intent asks, by the view the link would open (BCPLA-119).
+  // An unanswered one has no must-pass check, so `recommendCutOff` leaves it out.
   const viewCalibrated = results.flatMap((result) => {
     const phrase = phrases[result.index];
     if (phrase === undefined || (result.ok && (result.viewPick ?? null) === null)) return [];

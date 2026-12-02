@@ -126,6 +126,7 @@ function changeLine(recommendation: CutOffRecommendation): string {
   if (change !== null) return `${prefix} Set ${name} to ${change.toFixed(2)}.`;
   const leave = `${prefix} Leave ${name} at ${now.toFixed(2)}`;
   if (overall.cutOff === null) {
+    if ((recommendation.riskCoverage[0]?.asks ?? 0) === 0) return `${leave}: the intent engine answered no tuning ask to choose on.`;
     const [first = 0, last = 0] = [CUT_OFFS[0], CUT_OFFS[CUT_OFFS.length - 1]];
     return `${leave}: no cut-off from ${first.toFixed(2)} to ${last.toFixed(2)} meets the bar on tuning phrases.`;
   }
