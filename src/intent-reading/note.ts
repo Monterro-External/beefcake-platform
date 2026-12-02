@@ -1,14 +1,20 @@
 /**
  * The week's counts for the weekly note (BCPLA-107): each mistake label, the
- * missed asks per view and the outcomes, from the scores given in the last
- * `READING_WEEK_DAYS` days.
+ * missed asks per view and the outcomes, on the asks of the reading week
+ * (`readingWeek()`, the week the queue was filled with). A label counts
+ * whenever it was given before the note runs, Friday's included.
  */
 
-import { addDays, assertPlainDate } from '@/domain/dates';
-import { type IntentOutcome, OUTCOME_SCORE } from '@/domain/intent-log';
-import { type MistakeLabelName, type WeeklyReading, MISSED_SCORE, MISTAKE_LABELS, isLabelled } from '@/domain/intent-reading';
+import { type IntentOutcome, INTENT_ASK_TRACE, OUTCOME_SCORE } from '@/domain/intent-log';
+import {
+  type MistakeLabelName,
+  type WeeklyReading,
+  MISSED_SCORE,
+  MISTAKE_LABELS,
+  isLabelled,
+  readingWeek,
+} from '@/domain/intent-reading';
 import type { ListedScore, ReadingLangfuse } from '@/integrations/langfuse/reading';
-import { readingWeek } from './queue';
 
 export type ReadingOutcome = { readonly ok: true; readonly reading: WeeklyReading } | { readonly ok: false; readonly message: string };
 
@@ -22,11 +28,17 @@ function countBy(scores: readonly ListedScore[]): Record<string, number> {
 }
 
 export async function readWeek(langfuse: ReadingLangfuse, now: Date): Promise<ReadingOutcome> {
-  const { from, to } = readingWeek(now);
-  const inWeek = (score: ListedScore): boolean => Date.parse(score.at) >= from.getTime() && Date.parse(score.at) < to.getTime();
+  const { from, to, firstDay, lastDay } = readingWeek(now);
+  // The week's asks. A label is given days after its ask, up to the note itself, so scores are
+  // counted by the ask they are on, not by when they were given.
+  const traces = await langfuse.traces({ name: INTENT_ASK_TRACE, from });
+  if (!traces.ok) return traces;
+  const ofWeek = new Set(
+    traces.value.filter((trace) => Date.parse(trace.at) >= from.getTime() && Date.parse(trace.at) < to.getTime()).map((trace) => trace.id),
+  );
   const read = async (name: string): Promise<{ ok: true; scores: ListedScore[] } | { ok: false; message: string }> => {
     const listed = await langfuse.scores({ name, from });
-    return listed.ok ? { ok: true, scores: listed.value.filter(inWeek) } : listed;
+    return listed.ok ? { ok: true, scores: listed.value.filter((score) => ofWeek.has(score.traceId)) } : listed;
   };
 
   const labels: Partial<Record<MistakeLabelName, number>> = {};
@@ -41,12 +53,11 @@ export async function readWeek(langfuse: ReadingLangfuse, now: Date): Promise<Re
   if (!outcomes.ok) return outcomes;
   const outcomeCounts = countBy(outcomes.scores);
 
-  const toDay = assertPlainDate(to.toISOString().slice(0, 10));
   return {
     ok: true,
     reading: {
-      from: from.toISOString().slice(0, 10),
-      to: addDays(toDay, -1),
+      from: firstDay,
+      to: lastDay,
       labels,
       missedByView: countBy(missed.scores),
       outcomes: Object.fromEntries(OUTCOMES.filter((o) => outcomeCounts[o] !== undefined).map((o) => [o, outcomeCounts[o] ?? 0])),

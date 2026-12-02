@@ -1,11 +1,13 @@
 /**
- * Fills the week's annotation queue (BCPLA-107): the asks of the last
- * `READING_WEEK_DAYS` days in the order `readingSample()` gives, up to the
- * week's size. Running it again in the same week adds only what is missing.
+ * Fills the week's annotation queue (BCPLA-107): the asks of last week
+ * (`readingWeek()`: the ISO week before, Monday to Sunday in Stockholm) in the
+ * order `readingSample()` gives, up to the week's size. Running it again in the
+ * same week covers the same days with the same seed, and adds only what is
+ * missing.
  */
 
 import { type IntentOutcome, INTENT_ASK_TRACE, OUTCOME_SCORE } from '@/domain/intent-log';
-import { type QueuedAsk, type ReadableAsk, MISSED_SCORE, READING_QUEUE, READING_WEEK_DAYS, readingSample } from '@/domain/intent-reading';
+import { type QueuedAsk, type ReadableAsk, MISSED_SCORE, READING_QUEUE, readingSample, readingWeek } from '@/domain/intent-reading';
 import type { ReadingLangfuse } from '@/integrations/langfuse/reading';
 
 export interface FillOptions {
@@ -27,18 +29,6 @@ export type FillOutcome =
 
 const OUTCOMES: readonly string[] = ['confirmed', 'corrected', 'dismissed', 'reported'] satisfies readonly IntentOutcome[];
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/**
- * The week a reading covers: the `READING_WEEK_DAYS` whole days before `now`'s,
- * in UTC, as Langfuse shows them. The pilot's tenants span several timezones;
- * a reading is a sample, so an ask an hour either side of midnight is no loss.
- */
-export function readingWeek(now: Date): { readonly from: Date; readonly to: Date } {
-  const midnight = Math.floor(now.getTime() / DAY_MS) * DAY_MS;
-  return { from: new Date(midnight - READING_WEEK_DAYS * DAY_MS), to: new Date(midnight) };
-}
-
 export async function fillReadingQueue(langfuse: ReadingLangfuse, options: FillOptions): Promise<FillOutcome> {
   const queues = await langfuse.queues();
   if (!queues.ok) return queues;
@@ -47,7 +37,8 @@ export async function fillReadingQueue(langfuse: ReadingLangfuse, options: FillO
     return { ok: false, message: `Langfuse has no queue ${READING_QUEUE}: run npm run intent:reading -- setup first.` };
   }
 
-  const { from, to } = readingWeek(options.now);
+  const week = readingWeek(options.now);
+  const { from, to } = week;
   const inWeek = (at: string): boolean => Date.parse(at) >= from.getTime() && Date.parse(at) < to.getTime();
   const [traces, outcomes, missed, queued] = await Promise.all([
     langfuse.traces({ name: INTENT_ASK_TRACE, from }),
@@ -73,7 +64,7 @@ export async function fillReadingQueue(langfuse: ReadingLangfuse, options: FillO
   const sample = readingSample(
     asks.filter((ask) => !inQueue.has(ask.traceId)),
     Math.max(0, options.size - alreadyQueued),
-    to.toISOString().slice(0, 10),
+    week.firstDay,
   );
 
   const added: QueuedAsk[] = [];

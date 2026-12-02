@@ -82,7 +82,11 @@ export function formatOutcomeTable(rows: readonly IntentOutcomeRow[], tenantName
     percent(row.dismissedShare),
     String(row.fieldsCorrected),
   ]);
-  const widths = header.map((cell, column) => Math.max(cell.length, ...body.map((line) => (line[column] ?? '').length)));
+  // A loop, not Math.max(...rows): a fleet-wide report can have more rows than a call takes arguments.
+  const widths = header.map((cell) => cell.length);
+  for (const cells of body) {
+    cells.forEach((cell, column) => (widths[column] = Math.max(widths[column] ?? 0, cell.length)));
+  }
   // Text columns (tenant, day, intent) to the left, numbers to the right.
   const line = (cells: readonly string[]): string =>
     cells
@@ -90,6 +94,21 @@ export function formatOutcomeTable(rows: readonly IntentOutcomeRow[], tenantName
       .join('  ')
       .trimEnd();
   return [line(header), ...body.map(line)].join('\n');
+}
+
+/** What the report prints: a heading line, then the table or a line saying there were no intent cards. */
+export function outcomeReport(report: {
+  readonly who: string;
+  readonly since: PlainDate;
+  readonly rows: readonly IntentOutcomeRow[];
+  readonly seconds: string;
+  readonly tenantNames: ReadonlyMap<string, string>;
+}): string {
+  const { who, since, rows, seconds, tenantNames } = report;
+  const heading = `Intent outcomes for ${who}, from ${since} (${rows.length} rows, ${seconds}s)\n`;
+  return rows.length === 0
+    ? `${heading}No intent cards in this period.\n`
+    : `${heading}${formatOutcomeTable(rows, tenantNames)}\n`;
 }
 
 export function main(argv: readonly string[]): number {
@@ -113,12 +132,7 @@ export function main(argv: readonly string[]): number {
   }
   const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
 
-  process.stdout.write(`Intent outcomes for ${who}, from ${since} (${rows.length} rows, ${seconds}s)\n`);
-  if (rows.length === 0) {
-    process.stdout.write('No intent cards in this period.\n');
-  } else {
-    process.stdout.write(`${formatOutcomeTable(rows, tenantNames)}\n`);
-  }
+  process.stdout.write(outcomeReport({ who, since, rows, seconds, tenantNames }));
   return 0;
 }
 

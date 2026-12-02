@@ -36,7 +36,8 @@ import { TRACE_ID, type TraceScore, outcomeOf, outcomeScore } from '@/domain/int
 import { missedScore } from '@/domain/intent-missed';
 import { MAX_USAGE_COUNT, MAX_USAGE_MS } from '@/domain/intent-usage';
 import { intentsFor } from '@/domain/intents';
-import { PERMISSIONS, type Role } from '@/lib/session';
+import type { Role } from '@/lib/session';
+import { mayOpenAs } from './ask';
 
 const ms = z.number().int().min(0).max(MAX_USAGE_MS);
 const count = z.number().int().min(0).max(MAX_USAGE_COUNT);
@@ -64,9 +65,9 @@ const usageSchema = z.discriminatedUnion('event', [
   z.object({ event: z.literal('missed'), viewId: z.string().min(1).max(100), traceId: z.string().regex(TRACE_ID) }),
 ]);
 
-/** A view in the view map that this role may open, as the nav decides. */
+/** A view in the view map that this role may open: the rule the box offers a view link under (`mayOpenAs`). */
 function mayOpenView(view: ViewEntry | undefined, role: Role): view is ViewEntry {
-  return view !== undefined && (view.permission === null || (PERMISSIONS[view.permission] as readonly Role[]).includes(role));
+  return view !== undefined && (view.permission === null || mayOpenAs(role)(view.permission));
 }
 
 export interface UsageInput {

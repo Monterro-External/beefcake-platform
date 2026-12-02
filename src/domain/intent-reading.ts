@@ -10,6 +10,7 @@
  */
 
 import { unitFor } from '@/lib/rng';
+import { type PlainDate, type Timezone, addDays, dayOfWeek, localDay, startOfDay } from './dates';
 import type { PhraseKind } from './intent-evals';
 import type { IntentOutcome } from './intent-log';
 
@@ -74,6 +75,35 @@ export const READING_SAMPLE = { firstWeek: 100, weekly: 20 } as const;
 
 /** The days a weekly reading covers. */
 export const READING_WEEK_DAYS = 7;
+
+/** Where the reading's weeks begin and end: the pilot's CSM and product owner work in Stockholm. */
+export const READING_TIMEZONE: Timezone = 'Europe/Stockholm';
+
+/** The week a reading covers: `from` inclusive, `to` exclusive, and its first and last day. */
+export interface ReadingWeek {
+  readonly from: Date;
+  readonly to: Date;
+  readonly firstDay: PlainDate;
+  readonly lastDay: PlainDate;
+}
+
+/**
+ * The ISO week before `now`'s, Monday 00:00 to Monday 00:00 in `timezone`.
+ * The same all week, so a queue filled again on Tuesday covers Monday's days
+ * and the note on Friday counts the week the queue was filled with.
+ */
+export function readingWeek(now: Date, timezone: Timezone = READING_TIMEZONE): ReadingWeek {
+  const today = localDay(now, timezone);
+  // dayOfWeek: 0 = Sunday; days since this week's Monday.
+  const thisMonday = addDays(today, -((dayOfWeek(today) + 6) % 7));
+  const firstDay = addDays(thisMonday, -READING_WEEK_DAYS);
+  return {
+    from: startOfDay(firstDay, timezone),
+    to: startOfDay(thisMonday, timezone),
+    firstDay,
+    lastDay: addDays(thisMonday, -1),
+  };
+}
 
 /** The score BCPLA-117 puts on a missed ask's trace, valued with the view id that was opened by hand. */
 export const MISSED_SCORE = 'missed';

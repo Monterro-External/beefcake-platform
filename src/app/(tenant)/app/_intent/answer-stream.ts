@@ -48,6 +48,11 @@ export function meanwhileAnswers(): MeanwhileAnswers {
   };
 }
 
+/** An answer with the ask's trace id, when it can have an outcome: only an available one carries it. */
+export function tracedAnswer(answer: AskAnswer, traceId: string): TracedAnswer {
+  return answer.available ? { ...answer, traceId } : answer;
+}
+
 /** One answer as it is sent: a line of its own, with the ask's trace id when it has one. */
 export function answerLine(answer: AskAnswer, traceId?: string): string {
   return `${JSON.stringify(traceId === undefined ? answer : { ...answer, traceId })}\n`;

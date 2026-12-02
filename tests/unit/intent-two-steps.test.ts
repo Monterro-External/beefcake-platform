@@ -242,3 +242,12 @@ describe('the measurement summary', () => {
     expect(summary).toMatch(/\| 150 \/ 150 \| 310 \/ 310 \|/);
   });
 });
+
+describe('an ask whose new intent cards have no field questions', () => {
+  it('makes no second request when the only new winner is Find a member, which has no fields', async () => {
+    const { decides, opened, cards } = await ask('find sara lind');
+    expect(cards.map((card) => card.intentId)).toEqual(['find-member']);
+    expect(decides).toEqual([ASK_CHOOSE]);
+    expect(opened).toEqual([]);
+  });
+});

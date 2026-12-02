@@ -50,11 +50,12 @@ npm run intent:reading -- queue --first-week   # the pilot's first week: 100 ask
 npm run intent:reading -- queue                # every week after: 20 asks
 ```
 
-It takes last week's asks (the seven whole days before today, UTC) in this
-order: those staff reported with *Wrong?* (outcome `reported`), then missed
+It takes last week's asks (the ISO week before this one, Monday 00:00 to
+Monday 00:00 in Stockholm) in this order: those staff reported with *Wrong?* (outcome `reported`), then missed
 asks (score `missed`, BCPLA-117), then dismissed and corrected ones, then a
 random sample of the rest. Every reported ask goes in, even past the size. Run
-again the same week, it adds only what is missing.
+again on any day of the same week, it covers the same days and adds only what
+is missing.
 
 ## During the week: read (CSM)
 
@@ -71,8 +72,9 @@ comment what the box should have done. Finish the queue by Friday.
 npm run intent:reading -- note
 ```
 
-prints last week's counts: each mistake label, missed asks per view and the
-outcomes. Paste it as a comment on the pilot ticket, add the "Phrases added"
+prints the counts on the asks of the week the queue was filled with: each
+mistake label, given at any time up to now (today's included), missed asks per
+view and the outcomes. Paste it as a comment on the pilot ticket, add the "Phrases added"
 list from the last `add`, and a line on anything that stood out. Missed asks
 per view are candidates for a new signpost or intent. The note is how the
 product review answers where the tasks came from, what the score is now and

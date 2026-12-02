@@ -394,6 +394,16 @@ export function viewCalibratedAsk(phrase: Phrase, pick: ViewLinkPick | null, sco
   };
 }
 
+/**
+ * An ask that can say where a cut-off goes. An unanswered ask shows nothing at
+ * any cut-off, so it would count as right everywhere and pull the cut-off down:
+ * it is left out, unless a must-pass check holds it, which fails it instead.
+ * With no answered asks there is no cut-off to recommend.
+ */
+function isEvidence(ask: CalibratedAsk): boolean {
+  return ask.pick !== null || ask.mustPass !== null;
+}
+
 /** The constants a measurement recommends: `INTENT_THRESHOLDS.appear` and `INTENT_THRESHOLDS.viewLink`. */
 export type CutOffConstant = 'appear' | 'viewLink';
 
@@ -416,16 +426,19 @@ export interface CutOffRecommendation {
  * intent asks for `appear`, the view and no intent asks (`viewCalibratedAsk`)
  * for `viewLink`. AC20's wrong ones of all asks, at or under the bar, with
  * every must-pass phrase right; chosen on tuning asks, accepted on held-out.
+ * Unanswered asks with no must-pass check are left out (`isEvidence`).
  */
-export function recommendCutOff(constant: CutOffConstant, asks: readonly CalibratedAsk[]): CutOffRecommendation {
+export function recommendCutOff(constant: CutOffConstant, all: readonly CalibratedAsk[]): CutOffRecommendation {
   const now = INTENT_THRESHOLDS[constant];
+  const asks = all.filter(isEvidence);
   const overall = chooseCutOff(asks);
   return {
     constant,
     now,
     riskCoverage: riskCoverage(asks.filter((ask) => ask.split === 'tuning')),
     overall,
-    byLanguage: languagesOf(asks).map((lang) => ({ lang, choice: chooseCutOff(asks.filter((ask) => ask.lang === lang)) })),
+    // Every language measured is listed, one whose asks all went unanswered with no cut-off.
+    byLanguage: languagesOf(all).map((lang) => ({ lang, choice: chooseCutOff(asks.filter((ask) => ask.lang === lang)) })),
     change: overall.accepted && overall.cutOff !== null && overall.cutOff !== now ? overall.cutOff : null,
   };
 }
