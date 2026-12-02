@@ -33,14 +33,7 @@ import type {
 import { type PlainDate, isPlainDate } from './dates';
 import { datesTyped } from './typed-dates';
 
-export {
-  CHOICE_SOURCES,
-  FIELD_KINDS,
-  INTENT_AREAS,
-  INTENT_KINDS,
-  INTENT_ROLES,
-  TYPED_DETAILS,
-} from './intent-catalogue/entry';
+export { INTENT_ROLES } from './intent-catalogue/entry';
 export type {
   CatalogueEntry,
   ChoiceField,
