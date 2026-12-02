@@ -43,6 +43,13 @@ export interface UnderTheBox {
   readonly view: boolean;
 }
 
-export function enterAct(_under: UnderTheBox): EnterAct {
-  throw new Error('not implemented');
+/**
+ * After Wrong? the reported card or link is closed (AC6), so Enter acts on
+ * nothing until staff type again. Otherwise the first intent card comes first;
+ * with none, the view link.
+ */
+export function enterAct(under: UnderTheBox): EnterAct {
+  if (under.reported) return 'nothing';
+  if (under.cards > 0) return 'first-card';
+  return under.view ? 'follow-view' : 'nothing';
 }
