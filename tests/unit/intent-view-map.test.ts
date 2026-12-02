@@ -154,8 +154,8 @@ describe('rankViews', () => {
     expect(rankViews(intentsFor('owner'), answers(SOMETHING, { Payments: 0.9 }, 0.1), mayOpen('owner'))).toBeNull();
   });
 
-  it('gives none below the appear cut-off, or when No page ranks with the view', () => {
-    const below = INTENT_THRESHOLDS.appear - 0.05;
+  it('gives none below the view link cut-off, or when No page ranks with the view', () => {
+    const below = INTENT_THRESHOLDS.viewLink - 0.05;
     expect(rankViews(intentsFor('owner'), answers(SOMETHING, { Payments: below }), mayOpen('owner'))).toBeNull();
     expect(rankViews(intentsFor('owner'), answers(SOMETHING, { Payments: 0.45, [NO_VIEW]: 0.45 }), mayOpen('owner'))).toBeNull();
   });

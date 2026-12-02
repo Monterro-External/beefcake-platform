@@ -35,6 +35,7 @@ import {
   ON_TOPIC_QUESTION,
   chosenSignpost,
 } from './intents';
+import type { ViewPermission } from './intent-catalogue';
 
 /** The intent the decision model ranks first for the asking role, and its probability, whatever the cut-off. */
 export interface IntentPick {
@@ -338,4 +339,64 @@ export function heldOutByLanguage(
       interval: wilsonInterval(right, mine.length),
     };
   });
+}
+
+// ---------------------------------------------------------------------------
+// The view link's cut-off, and the cut-offs to set (BCPLA-119)
+// ---------------------------------------------------------------------------
+
+/** The view a view link would open for an ask, and its probability, whatever the view link's cut-off. */
+export interface ViewLinkPick {
+  /** Null when no cut-off would offer a link: off-topic, an intent card shown, No page first, or a view the role may not open. */
+  readonly viewId: string | null;
+  readonly probability: number;
+}
+
+/** The view link `rankViews` would offer with no cut-off, as calibration reads it. */
+export function topViewLink(
+  _intents: readonly IntentDescription[],
+  _answers: DecisionAnswers,
+  _mayOpen: (permission: ViewPermission) => boolean,
+): ViewLinkPick {
+  throw new Error('not implemented');
+}
+
+/**
+ * The view a phrase's view link should open: a view phrase's view (its list
+ * view for one that needs an id), a no intent phrase's signpost's view. Null
+ * when it should open none: Something else, and every other kind.
+ */
+export function expectedViewLink(_phrase: Phrase): string | null {
+  throw new Error('not implemented');
+}
+
+/**
+ * A view or no intent phrase's ask as the view link's cut-off reads it: `pick`
+ * is the view (its id in `intentId`), `expect` the view it should open. No
+ * must-pass check: none checks a view link. Null for the other kinds.
+ */
+export function viewCalibratedAsk(_phrase: Phrase, _pick: ViewLinkPick | null, _scores: Scores | null): CalibratedAsk | null {
+  throw new Error('not implemented');
+}
+
+/** The constants a measurement recommends: `INTENT_THRESHOLDS.appear` and `INTENT_THRESHOLDS.viewLink`. */
+export type CutOffConstant = 'appear' | 'viewLink';
+
+/** One constant's cut-off, chosen on tuning phrases and accepted on held-out ones, over every language and per language. */
+export interface CutOffRecommendation {
+  readonly constant: CutOffConstant;
+  /** The constant's value now. */
+  readonly now: number;
+  /** Risk against coverage over the tuning asks of every language. */
+  readonly riskCoverage: readonly RiskCoverageRow[];
+  /** One constant serves every language: this is the choice to set. */
+  readonly overall: CutOffChoice;
+  readonly byLanguage: readonly { readonly lang: string; readonly choice: CutOffChoice }[];
+  /** The value to set the constant to: the overall cut-off when accepted on held-out phrases and not the value now. */
+  readonly change: number | null;
+}
+
+/** The recommended cut-off for one constant from its asks: intent asks for `appear`, view asks for `viewLink`. */
+export function recommendCutOff(_constant: CutOffConstant, _asks: readonly CalibratedAsk[]): CutOffRecommendation {
+  throw new Error('not implemented');
 }

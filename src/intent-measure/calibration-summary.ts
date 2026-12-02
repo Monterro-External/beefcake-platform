@@ -6,7 +6,7 @@
  * other sections change without touching these.
  */
 
-import { type HeldOutScore, type LanguageCalibration, CUT_OFFS } from '@/domain/intent-calibration';
+import { type CutOffRecommendation, type HeldOutScore, type LanguageCalibration, CUT_OFFS } from '@/domain/intent-calibration';
 import { INTENT_THRESHOLDS } from '@/domain/intents';
 
 function share(value: number | null): string {
@@ -94,4 +94,9 @@ export function heldOutLines(heldOut: readonly HeldOutScore[]): string[] {
 /** The line that says how many held-out phrases or asks a list leaves out. None when it leaves none out. */
 export function heldOutNote(count: number, noun: 'phrases' | 'asks' = 'phrases'): string[] {
   return count === 0 ? [] : [`- ${plural(count, `held-out ${noun.slice(0, -1)}`)} not listed.`];
+}
+
+/** The cut-offs to set: each constant's recommendation over every language and per language, and what to change. */
+export function cutOffLines(_recommendations: readonly CutOffRecommendation[]): string[] {
+  throw new Error('not implemented');
 }

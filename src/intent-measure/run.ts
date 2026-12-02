@@ -43,8 +43,10 @@ import {
 } from '@/domain/intent-evals';
 import { type ModelPrices, type SpeedAndCost, percentile, speedAndCost } from '@/domain/intent-speed-cost';
 import {
+  type CutOffRecommendation,
   type HeldOutScore,
   type IntentPick,
+  type ViewLinkPick,
   type LanguageCalibration,
   calibratedAsk,
   calibrationByLanguage,
@@ -124,6 +126,8 @@ export type AskResult =
       readonly calls: readonly MeasuredCall[];
       /** The decision model's first intent for the role and its probability, whatever the cut-off (BCPLA-111). Left out when not known. */
       readonly pick?: IntentPick | null;
+      /** The view link the ask would offer and its probability, whatever the view link's cut-off (BCPLA-119). Left out when not known. */
+      readonly viewPick?: ViewLinkPick | null;
     }
   | { readonly ok: false; readonly message: string; readonly calls: readonly MeasuredCall[] };
 
@@ -213,6 +217,8 @@ export interface MeasuredResult {
   readonly traceId: string | null;
   /** The decision model's first intent and its probability. Null when not known or unanswered. */
   readonly pick: IntentPick | null;
+  /** The view link the ask would offer and its probability, whatever its cut-off. Null when not known or unanswered; left out by older result files. */
+  readonly viewPick?: ViewLinkPick | null;
 }
 
 export interface Measurement {
@@ -247,6 +253,8 @@ export interface Measurement {
   readonly calibration: readonly LanguageCalibration[];
   /** Per language: the held-out phrases scored apart, as one number. */
   readonly heldOut: readonly HeldOutScore[];
+  /** `appear` and the view link's cut-off, as the measurement recommends them (BCPLA-119). */
+  readonly cutOffs: readonly CutOffRecommendation[];
   readonly results: readonly MeasuredResult[];
 }
 
@@ -405,6 +413,7 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
     candidate: pinned === undefined ? null : { pinned: pinned.versions, against: withoutResults(pinned) },
     calibration: calibrationByLanguage(calibrated),
     heldOut: heldOutByLanguage(results),
+    cutOffs: [],
     results,
   };
 }

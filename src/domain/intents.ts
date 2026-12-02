@@ -68,6 +68,12 @@ export type FieldState = (typeof FIELD_STATES)[number];
 export const INTENT_THRESHOLDS = {
   /** An intent card appears. */
   appear: 0.4,
+  /**
+   * A view link is offered: the view question's top view at or above it. Its own
+   * constant (BCPLA-119), chosen from the view and no intent phrases as `appear`
+   * is from the intent question; it starts where `appear` started.
+   */
+  viewLink: 0.4,
   /** An intent card that is already shown stays, which is what stops flicker. */
   stay: 0.25,
   suggested: 0.5,
@@ -546,6 +552,29 @@ export function rankViews<I extends IntentDescription>(
   const view = chosen === undefined ? undefined : listViewOf(chosen, views);
   if (view === undefined) return null;
   return view.permission === null || mayOpen(view.permission) ? view : null;
+}
+
+/** The view a view link would open and the probability that decides it, whatever the view link's cut-off. */
+export interface ViewPick {
+  readonly view: ViewEntry;
+  /** The view question's probability for the view; 1 for a winning signpost's view, which no cut-off holds back. */
+  readonly probability: number;
+}
+
+/**
+ * The view `rankViews` would link to with no view link cut-off, and the
+ * probability the cut-off is held against: everything else as `rankViews`
+ * decides it (on-topic, no intent card, allowed, above No page, the list view,
+ * the role may open it). Null when no cut-off would offer a link.
+ */
+export function pickView<I extends IntentDescription>(
+  _intents: readonly I[],
+  _answers: DecisionAnswers,
+  _mayOpen: (permission: ViewPermission) => boolean,
+  _shown: readonly string[] = [],
+  _views: readonly ViewEntry[] = VIEW_MAP,
+): ViewPick | null {
+  throw new Error('not implemented');
 }
 
 /** An intent the role may not do ranks first in the intent question, at `appear` or above. */
