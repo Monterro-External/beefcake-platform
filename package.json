@@ -25,6 +25,7 @@
     "jobs:intent-log-erase-tenant": "tsx src/jobs/cli.ts intent-log-erase-tenant",
     "export:signals": "tsx src/export/cli.ts",
     "intent:measure": "tsx src/intent-measure/cli.ts",
+    "langfuse": "LANGFUSE_BASE_URL=http://localhost:3300 LANGFUSE_HOST=http://localhost:3300 LANGFUSE_PUBLIC_KEY=pk-lf-beefcake-local LANGFUSE_SECRET_KEY=sk-lf-beefcake-local npx --yes @langfuse/cli@1.4.0 --api-version auto",
     "spec:check": "node .github/scripts/spec-check.cjs",
     "aspire:start": "npm --prefix aspire-apphost run aspire:start",
     "aspire:build": "npm --prefix aspire-apphost run aspire:build",

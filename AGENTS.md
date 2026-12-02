@@ -65,6 +65,7 @@ npm run test:e2e                           # needs a seeded db; starts the dev s
 npm run aspire:start                       # the site under Aspire on :3000, local Langfuse on :3300; /start-site also lists every link
 INTENT_ENGINE=live npm run aspire:start    # live intent engine; asks for the two keys as secret parameters (ADR-0010)
 INTENT_ENGINE=live npm run intent:measure  # the phrase set against the live models, your own keys; never in CI (a weekly scheduled run comes with BCPLA-115, ADR-0010)
+npm run langfuse -- api traces list --limit 10   # the local Langfuse (:3300) from the AppHost; also the `langfuse` MCP server and skill
 npm run jobs:payment-run -- --now 2026-09-25 --tenant ten_000000b --dry-run
 npm run export:signals -- --since 2026-01-01 --out ../beefcake-product/signals/platform/
 npm run db:studio                          # browse data/beefcake.db ($BEEFCAKE_DB to relocate)
