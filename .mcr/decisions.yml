@@ -90,3 +90,12 @@ decisions:
         - aspire-apphost/package.json
     reason: aspire-apphost/package-lock.json was regenerated with npm 10 and is in the same commit; npm ci passes there
     decided_on: 2026-12-01
+  - id: D-0011
+    action: false-positive
+    match:
+      rule: llm:committed-local-settings
+      fingerprint: c6149d36a9d12773d8a25c3e88265a2009cc468b83a34c8c500a59758c759ea0
+      paths:
+        - .claude/settings.local.json
+    reason: .claude/settings.local.json is gitignored and not in the commit; the reviewer read the untracked local file.
+    decided_on: 2026-12-02
