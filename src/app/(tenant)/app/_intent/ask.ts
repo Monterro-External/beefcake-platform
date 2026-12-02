@@ -11,7 +11,8 @@
  * cards shown on the last pause go in the same request as step 1, so while the
  * cards stay the same a pause is one request. Only a new winner waits for step
  * 1 before its fields are asked: its intent card is handed to `onOpen` on step
- * 1's answer, with skeleton fields, and the answer the ask returns fills it.
+ * 1's answer, with skeleton fields, and the answer the ask returns fills it. A
+ * new winner with no field questions (Find a member) makes no second request.
  * Each intent card gets a state per field and, once its required fields are
  * filled, its consequence or refusal from the intent's preview.
  *
@@ -221,22 +222,22 @@ export async function askIntents(
       };
     };
 
-  // Step 2 for a new winner: its fields were not asked with step 1.
+  // Step 2 for a new winner: its fields were not asked with step 1. A winner with no field
+  // questions (Find a member) has nothing to ask, so it costs no second request.
   const toFill = ranked.map(({ intent }) => intent).filter((intent) => !fillWithChoice.includes(intent));
+  const fillQuestions = toFill.length === 0 ? {} : buildFillQuestions(toFill, lookup.candidates, choices);
+  const fills = Object.keys(fillQuestions).length > 0;
   // Step 3, for the first intent card only, and only for details staff have not typed in by hand.
   const [first] = ranked;
   const details = first === undefined ? {} : typedDetailsToRead(first.intent, input.pinned?.[first.intent.id]);
   const reads = first !== undefined && Object.keys(details).length > 0;
-  if (toFill.length === 0 && !reads) return { available: true, cards: ranked.map(cardWith(chosen.answers, {})) };
+  if (!fills && !reads) return { available: true, cards: ranked.map(cardWith(chosen.answers, {})) };
 
   // The intent card opens on step 1's answer: a new winner's fields as skeletons, the rest as answered.
   input.onOpen?.({ available: true, cards: ranked.map(cardWith(chosen.answers, {})) });
 
   // Both go out at once: a new winner's fields do not wait for the typed details, nor they for its fields.
-  const filling =
-    toFill.length === 0
-      ? null
-      : integrations.intent.decide({ text, questions: buildFillQuestions(toFill, lookup.candidates, choices) }, input.signal);
+  const filling = fills ? integrations.intent.decide({ text, questions: fillQuestions }, input.signal) : null;
   const reading = first !== undefined && reads ? integrations.intent.read({ text, details }, input.signal) : null;
   const filled = filling === null ? null : await filling;
   if (filled !== null && !filled.ok) return engineFailed(scope, filled, input.now);
