@@ -31,3 +31,6 @@ data/*.log
 
 # Aspire local state
 .aspire/
+
+# Local Claude Code settings
+.claude/settings.local.json

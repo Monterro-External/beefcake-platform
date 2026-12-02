@@ -97,5 +97,5 @@ decisions:
       fingerprint: c6149d36a9d12773d8a25c3e88265a2009cc468b83a34c8c500a59758c759ea0
       paths:
         - .claude/settings.local.json
-    reason: .claude/settings.local.json is an untracked local file (ignored by the author's global git ignore, not the repo's) and not in this PR; the reviewer read it from the working tree.
+    reason: .claude/settings.local.json is a local file the repo's .gitignore excludes and not in this PR; the reviewer read it from the working tree.
     decided_on: 2026-12-02
