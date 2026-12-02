@@ -228,3 +228,24 @@ uses the same words for its own tasks.
   language passes everything, add harder phrases. Example: the last paragraph of
   ADR-0010; the reading routine in
   `docs/runbooks/intent-box-weekly-reading.md` (`npm run intent:reading`).
+- Write every description in the intent catalogue (intents, signposts,
+  Something else, views) to one template of three to five sentences (ADR-0011):
+  the task in the glossary's words; `Staff may write:` with the words staff
+  type for it in each of the five languages, each found in a tuning phrase for
+  that entry and language, never one only held out; and, only when the last
+  measurement's confused pairs show this entry's asks taken for another,
+  `Not this task:` naming that entry (`<name> or <name>` for two). A view
+  phrase counts for Something else in the intent question, and for its own
+  view in the view map (`viewOfPhrase()`). Change descriptions
+  and cut-offs in separate pull requests. Example:
+  `src/domain/intent-catalogue/intents/show-subscription.ts`, checked by
+  `descriptionProblems()` in `src/domain/intent-descriptions.ts`; the pairs
+  are under "Confused pairs" in the measurement summary (`confusedPairs()`).
+
+  ```ts
+  description:
+    'Staff want to see, show or look at a member’s subscription: its plan, price, binding period, access card and status. ' +
+    'Showing or looking at a subscription is this task, not cancelling it. ' +
+    'Staff may write: sv "visa", "medlemskap"; no "vis", "medlemskapet"; fi "näytä", "jäsenyys"; da "vis", "medlemskab"; en "show", "subscription". ' +
+    'Not this task: Give notice on a subscription.',
+  ```
