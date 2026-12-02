@@ -83,13 +83,9 @@ function sendUsage(event: SentUsage | ViewReported): void {
   }).catch(() => undefined);
 }
 
-/**
- * `send` is typed for usage events, which is all most callers (and tests of
- * intent cards) ever hand it; Wrong? on a view link hands it a `ViewReported`
- * too, which the default sender posts like any other.
- */
+/** `send` gets usage events and, from Wrong? on a view link, a `ViewReported`; the default sender posts both alike. */
 export function createUsageTracker(
-  send: (event: SentUsage) => void = sendUsage,
+  send: (event: SentUsage | ViewReported) => void = sendUsage,
   now: () => number = () => performance.now(),
 ): UsageTracker {
   let usage: IntentUsage = NO_USAGE;
@@ -102,7 +98,7 @@ export function createUsageTracker(
   /** A failed send is dropped: it never keeps an intent card open. */
   function trySend(event: SentUsage | ViewReported): void {
     try {
-      (send as (event: SentUsage | ViewReported) => void)(event);
+      send(event);
     } catch {
       // Dropped.
     }

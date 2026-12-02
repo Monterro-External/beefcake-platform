@@ -15,7 +15,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sendScore } from '@/app/(tenant)/app/_intent/log';
 import { recordUsage } from '@/app/(tenant)/app/_intent/usage';
-import { createUsageTracker, type SentUsage } from '@/app/(tenant)/app/_intent/usage-tracker';
+import { createUsageTracker, type SentUsage, type ViewReported } from '@/app/(tenant)/app/_intent/usage-tracker';
 import { ReportedThanks, THANKS_TEXT, WRONG_LABEL, WrongButton } from '@/app/(tenant)/app/_intent/wrong';
 import * as observabilityRepo from '@/db/repositories/observability';
 import { type TenantScope, tenantScope } from '@/db/repositories/scope';
@@ -62,8 +62,8 @@ describe('reporting an intent card as wrong', () => {
 });
 
 describe('the usage tracker on Wrong?', () => {
-  function tracker(send?: (event: SentUsage) => void) {
-    const sent: SentUsage[] = [];
+  function tracker(send?: (event: SentUsage | ViewReported) => void) {
+    const sent: (SentUsage | ViewReported)[] = [];
     let at = 0;
     const usage = createUsageTracker(send ?? ((event) => sent.push(event)), () => at);
     return { usage, sent, advance: (ms: number) => (at += ms) };

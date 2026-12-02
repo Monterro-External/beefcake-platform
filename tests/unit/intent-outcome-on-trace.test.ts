@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { answerLine, readAnswers } from '@/app/(tenant)/app/_intent/answer-stream';
 import { sendScore } from '@/app/(tenant)/app/_intent/log';
 import { recordUsage } from '@/app/(tenant)/app/_intent/usage';
-import { createUsageTracker, type SentUsage } from '@/app/(tenant)/app/_intent/usage-tracker';
+import { createUsageTracker, type SentUsage, type ViewReported } from '@/app/(tenant)/app/_intent/usage-tracker';
 import * as observabilityRepo from '@/db/repositories/observability';
 import { type TenantScope, tenantScope } from '@/db/repositories/scope';
 import * as tenantsRepo from '@/db/repositories/tenants';
@@ -89,7 +89,7 @@ describe('the trace id on its way to the browser', () => {
 
 describe('the trace id on its way back', () => {
   function tracker() {
-    const sent: SentUsage[] = [];
+    const sent: (SentUsage | ViewReported)[] = [];
     let at = 0;
     const usage = createUsageTracker((event) => sent.push(event), () => at);
     return { usage, sent, advance: (ms: number) => (at += ms) };
