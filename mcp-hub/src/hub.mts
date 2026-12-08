@@ -276,15 +276,26 @@ interface OverviewSource {
     tables: OverviewTable[];
 }
 
+/**
+ * A card a system filled in: a task with a control per field, what it would do
+ * or why it cannot be done. The shape is the site's intent card; `tool` is the
+ * hub's tool that fills it in again when staff change a field in the view.
+ */
+type OverviewCard = Record<string, unknown> & { tool: string; system: string };
+
 interface Overview {
-    memberId: string;
+    /** Left out for a card about no one member, such as a setting. */
+    memberId?: string;
     /** The member's name, from Beefcake. */
     name?: string;
     sources: OverviewSource[];
     unavailable: string[];
     proposal?: OverviewProposal;
+    card?: OverviewCard;
 }
 
+/** A system marks a tool whose answer is a card. It reads; it is not a part of the member overview. */
+const isCard = (tool: Tool): boolean => (tool._meta as { card?: unknown } | undefined)?.card === true;
 const isReadOnly = (tool: Tool): boolean => tool.annotations?.readOnlyHint === true;
 const hubName = (upstream: Upstream, tool: Tool): string => `${upstream.config.name}_${tool.name}`;
 const isRow = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -327,7 +338,7 @@ async function memberOverview(memberId: string): Promise<Overview> {
     for (const upstream of upstreams) {
         const actions = actionsOf(upstream);
         // Every read-only tool about a member: a new system shows up here without a change to the hub.
-        const about = upstream.tools.filter((tool) => takesIdentity(upstream, tool) && isReadOnly(tool));
+        const about = upstream.tools.filter((tool) => takesIdentity(upstream, tool) && isReadOnly(tool) && !isCard(tool));
         for (const tool of about) {
             const { result, linked } = await callUpstream(upstream, tool, { memberId });
             const what = tool.title ?? tool.name;
@@ -369,6 +380,22 @@ function forModel(overview: Overview): string {
     });
 }
 
+const textOf = (result: CallToolResult): string => result.content.map((part) => (part.type === 'text' ? part.text : '')).join(' ');
+
+/**
+ * A system's card, filled in with what the chat or the view gave, on top of the
+ * member's overview when it is about a member. Nothing is changed by it.
+ */
+async function preparedCard(upstream: Upstream, tool: Tool, args: Record<string, unknown>): Promise<CallToolResult> {
+    const { result } = await callUpstream(upstream, tool, args);
+    const card = (result.structuredContent as { card?: Record<string, unknown> } | undefined)?.card;
+    if (result.isError === true || card === undefined) return result;
+    const about: Overview = typeof args.memberId === 'string' ? await memberOverview(args.memberId) : { sources: [], unavailable: [] };
+    const overview: Overview = { ...about, card: { ...card, tool: `prepare_${hubName(upstream, tool)}`, system: upstream.config.title } };
+    const note = `Staff see this as a card in a view, with every field there to change. It is NOT done, and it cannot be confirmed from the chat yet: ${upstream.config.title}'s own Confirm is not connected here.`;
+    return { content: [{ type: 'text', text: `${textOf(result)} ${note}` }], structuredContent: { ...overview } };
+}
+
 // ---------------------------------------------------------------------------
 // The MCP server the hub is, built per request from what is connected now
 
@@ -384,7 +411,16 @@ function build(): McpServer {
                 annotations: tool.annotations,
             };
             const run = async (args: Record<string, unknown>): Promise<CallToolResult> => (await callUpstream(upstream, tool, args)).result;
-            if (isReadOnly(tool)) mcp.registerTool(hubName(upstream, tool), config, run);
+            // A card is prepared like any change: the model fills it in, the view shows it, staff decide.
+            // The view calls the same tool again when staff change a field.
+            if (isCard(tool)) {
+                registerAppTool(
+                    mcp,
+                    `prepare_${hubName(upstream, tool)}`,
+                    { ...config, title: `Prepare: ${tool.title ?? tool.name}`, _meta: { ui: { resourceUri: VIEW_URI } } },
+                    (args: Record<string, unknown>) => preparedCard(upstream, tool, args),
+                );
+            } else if (isReadOnly(tool)) mcp.registerTool(hubName(upstream, tool), config, run);
             // A tool that changes something is offered to the view only: staff press the button and
             // confirm there. It is not among the tools the model is given.
             else {
@@ -452,7 +488,7 @@ function statusPage(): string {
         .map(
             (upstream) =>
                 `<tr>${cell(upstream.config.title)}${cell(upstream.error === undefined ? 'Connected' : `Not answering: ${upstream.error}`)}` +
-                `<td>${upstream.tools.length === 0 ? '<span class="muted">None</span>' : upstream.tools.map((tool) => `<code>${escapeHtml(hubName(upstream, tool))}</code>${isReadOnly(tool) ? '' : ' <span class="badge">View only</span>'}`).join('<br>')}</td>` +
+                `<td>${upstream.tools.length === 0 ? '<span class="muted">None</span>' : upstream.tools.map((tool) => (isCard(tool) ? `<code>prepare_${escapeHtml(hubName(upstream, tool))}</code> <span class="badge">Card</span>` : `<code>${escapeHtml(hubName(upstream, tool))}</code>${isReadOnly(tool) ? '' : ' <span class="badge">View only</span>'}`)).join('<br>')}</td>` +
                 `${list(upstream.skillUris, (uri) => `/preview/skill?uri=${encodeURIComponent(uri)}`)}${cell(stamp(upstream.checkedAt))}</tr>`,
         )
         .join('');
@@ -497,7 +533,11 @@ async function previewSkill(uri: string): Promise<string | undefined> {
 
 /** The view as a plain page, fed one member's overview: how it looks without a chat around it. Its buttons change nothing. */
 async function previewPage(query: URLSearchParams): Promise<string> {
-    const overviewOf: Overview = await memberOverview(query.get('memberId') ?? PREVIEW_MEMBER);
+    // `?card=<prepare tool>&<parameter>=<value>` shows a system's card as the chat would have filled it in.
+    const cardOf = upstreams.flatMap((upstream) => upstream.tools.map((tool) => ({ upstream, tool }))).find(({ upstream, tool }) => isCard(tool) && `prepare_${hubName(upstream, tool)}` === query.get('card'));
+    const cardArgs = Object.fromEntries([...query].filter(([name]) => name !== 'card'));
+    const withCard = cardOf === undefined ? undefined : ((await preparedCard(cardOf.upstream, cardOf.tool, cardArgs)).structuredContent as Overview | undefined);
+    const overviewOf: Overview = withCard ?? (await memberOverview(query.get('memberId') ?? PREVIEW_MEMBER));
     // `?propose=<tool>&<parameter>=<value>` shows it as the chat would have filled it in.
     const proposed = upstreams.flatMap(actionsOf).find((action) => action.tool === query.get('propose'));
     if (proposed !== undefined) {

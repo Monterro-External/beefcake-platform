@@ -196,7 +196,7 @@ export async function askIntents(
 }
 
 /** The tenant's sites and active plans: the allowed values of those fields on every ask. */
-function tenantChoices(scope: TenantScope): FieldChoices {
+export function tenantChoices(scope: TenantScope): FieldChoices {
   return {
     sites: tenantsRepo.listSites(scope).map((site) => ({
       value: site.id,
@@ -212,7 +212,7 @@ function tenantChoices(scope: TenantScope): FieldChoices {
 }
 
 /** The members behind hand-picked member values, read through the tenant's own scope. */
-function pinnedMembers(
+export function pinnedMembers(
   scope: TenantScope,
   fields: readonly { readonly id: string; readonly kind: string }[],
   pinned: Readonly<Record<string, string>>,

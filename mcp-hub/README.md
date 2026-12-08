@@ -8,8 +8,9 @@ own package; nothing in the site depends on it.
   member id into the system's own id (`fixtures/id-map.json`), serves one view
   of its own (`member_overview`), and shows what is connected at `/`.
 - `src/beefcake.mts`: Beefcake as a system under the hub. Find a member, show a
-  member, show a subscription, and one skill. It reads through the site's
-  repositories with a `TenantScope`, bound to one tenant by `BEEFCAKE_TENANT`.
+  member, show a subscription, the intent box's do and change intents as cards
+  (below), and one skill. It reads through the site's repositories with a
+  `TenantScope`, bound to one tenant by `BEEFCAKE_TENANT`, and writes nothing.
 - `src/mock-sats.mts`: Sats, a mock add-on in harvest mode. Two read-only tools
   over `systems/sats/data.json`, two writes (book a session, cancel a booking,
   kept in memory until the mock restarts) and one skill.
@@ -72,6 +73,26 @@ confirm step in the row. Either way the view tells the chat what was done.
 Whether a host really keeps a view-only tool from the model is the host's to
 honour: check it in the chat you use.
 
+## Beefcake's intent cards
+
+Freeze a subscription, end a freeze, register a new member and change a setting
+are the intent box's own cards. Beefcake publishes one read-only tool per do and
+change intent in `INTENTS` (`src/domain/intents.ts`), marked `_meta.card`; the
+hub offers each as `prepare_beefcake_<intent>` and draws its answer as the
+site's intent card: the area, the task, a control per field, More, the old and
+new value, what Confirm would do, or the refusal. The fields come from the
+intent's description and the words from its preview (`INTENT_PREVIEWS`), the
+functions the site's ask uses, so a new intent in the site is a new card here.
+
+The chat takes the intent engine's place: each value it gives is one set by
+hand. Staff change a field in the view and the card is read again. A card about
+a member comes on top of the member's overview; one about no member, such as a
+setting, stands alone. `BEEFCAKE_ROLE` (owner unless set) picks whose intents
+are offered. In the preview: `/preview/member-overview?card=prepare_beefcake_freeze_subscription&memberId=mem_000009f&months=2&reason=injury`.
+
+Confirm is shown and not connected: the site's actions run as a signed-in user
+(BCPRO-160, open question 3).
+
 ## Add a system
 
 One entry in `hub.config.json` (`name`, `title`, `url`, and `identity.param`:
@@ -83,6 +104,8 @@ member's id shows up in `member_overview` by itself.
 
 ## Not here
 
+- Confirming a Beefcake intent card. The card says what Confirm would do; the
+  site's server actions are what does it, and they need the site's sign-in.
 - Sign-in: the endpoint answers on loopback only. A chat on the internet needs
   a tunnel (`MCP_ALLOWED_HOSTS=<public host>`) and, before any real data,
   sign-in per staff user. Until then Beefcake answers for one tenant, chosen

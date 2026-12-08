@@ -149,6 +149,54 @@ const cancelled = await call('sats_cancel_pt_booking', { memberId: other, bookin
 const after = await bookingsOf(other);
 check('pressing that cancels it, and the overview shows it', cancelled.isError !== true && after?.rows.every((each) => each.time !== time) === true, said(cancelled));
 
+// Beefcake's own changes are the intent box's cards: the same fields, and the same words for what
+// a card would do or why it cannot be done, since both come from the site's intent descriptions
+// and previews. The chat fills a card in; nothing here can confirm one yet.
+interface CardShape {
+    name: string;
+    area: string;
+    fields: { id: string; state: string; value: string | null; valueLabel: string | null; options: { label: string }[] }[];
+    consequence: string | null;
+    comparison: { label: string; from: string; to: string } | null;
+    refusal: string | null;
+    confirm: Record<string, unknown> | null;
+    tool: string;
+}
+const cardOf = async (name: string, args: Record<string, unknown>) => {
+    const answer = await call(name, args);
+    return { answer, card: (answer.structuredContent as { card?: CardShape } | undefined)?.card };
+};
+const cardTools = ['prepare_beefcake_freeze_subscription', 'prepare_beefcake_end_freeze', 'prepare_beefcake_register_member', 'prepare_beefcake_change_setting'];
+check("the intent box's do and change intents are tools that prepare a card", cardTools.every((name) => names.includes(name)), names.filter((name) => name.startsWith('prepare_beefcake')).join(', '));
+
+const freeze = await cardOf('prepare_beefcake_freeze_subscription', { memberId, months: 2, reason: 'Injury' });
+const valueOf = (card: CardShape | undefined, id: string) => card?.fields.find((field) => field.id === id);
+check(
+    'a freeze card is filled in with the member, the length and the reason, and starts today',
+    freeze.card?.name === 'Freeze a subscription' && valueOf(freeze.card, 'member')?.valueLabel === 'Elin Sandberg' && valueOf(freeze.card, 'months')?.value === '2' && valueOf(freeze.card, 'reason')?.value === 'injury' && /^\d{4}-\d{2}-\d{2}$/.test(valueOf(freeze.card, 'startsOn')?.value ?? ''),
+    JSON.stringify(freeze.card?.fields.map((field) => [field.id, field.value])),
+);
+check('it says what Confirm would do, in the intent box\'s words', /Elin Sandberg/.test(freeze.card?.consequence ?? '') && freeze.card?.confirm !== null, String(freeze.card?.consequence ?? freeze.card?.refusal));
+const stillActive = (await call('beefcake_show_subscription', { memberId })).structuredContent as { subscriptions?: { status: string }[] } | undefined;
+check('filling a card in changes nothing', stillActive?.subscriptions?.[0]?.status === 'active', JSON.stringify(stillActive));
+check('the card comes on top of the member\'s overview', ((freeze.answer.structuredContent as { sources?: unknown[] } | undefined)?.sources ?? []).length > 0);
+
+const partly = await cardOf('prepare_beefcake_freeze_subscription', { memberId });
+check('a card with a field missing says nothing about what it would do', partly.card?.consequence === null && partly.card.confirm === null && valueOf(partly.card, 'months')?.state === 'skeleton', JSON.stringify(partly.card?.fields.map((field) => [field.id, field.state])));
+
+const tooLong = await cardOf('prepare_beefcake_freeze_subscription', { memberId, months: 12, reason: 'travel' });
+check('a freeze over the gym\'s limit is refused with the reason, and has nothing to confirm', (tooLong.card?.refusal ?? '') !== '' && tooLong.card?.confirm === null, String(tooLong.card?.refusal));
+
+const setting = await cardOf('prepare_beefcake_change_setting', { setting: 'Notice period', value: 60 });
+check('a setting card shows the old value and the new one, and stands without a member', setting.card?.comparison?.to === '60 days' && (setting.answer.structuredContent as { memberId?: string } | undefined)?.memberId === undefined, JSON.stringify(setting.card?.comparison));
+
+const taken = await cardOf('prepare_beefcake_register_member', { name: 'Sara Berg', email: 'not-an-email', site: 'Solna', plan: 'Alla Gym' });
+check('a registration the site would refuse is refused in the card', (taken.card?.refusal ?? '') !== '', String(taken.card?.refusal ?? taken.card?.consequence));
+check('a home site and a plan are chosen among the gym\'s own', (valueOf(taken.card, 'site')?.options.length ?? 0) > 0 && valueOf(taken.card, 'site')?.valueLabel === 'Solna' && valueOf(taken.card, 'plan')?.valueLabel === 'Alla Gym', JSON.stringify(valueOf(taken.card, 'site')));
+
+const foreignCard = await cardOf('prepare_beefcake_freeze_subscription', { memberId: foreign, months: 1, reason: 'travel' });
+check('a card is not filled in with a member of another gym', valueOf(foreignCard.card, 'member')?.state !== 'filled' && foreignCard.card?.confirm === null, JSON.stringify(valueOf(foreignCard.card, 'member')));
+
 await client.close();
 process.stdout.write(failures === 0 ? '\nAll checks passed.\n' : `\n${failures} check(s) failed.\n`);
 process.exit(failures === 0 ? 0 : 1);
