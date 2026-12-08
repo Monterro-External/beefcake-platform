@@ -159,7 +159,7 @@ function build(): McpServer {
             cardToolName(intent),
             {
                 title: intent.name,
-                description: `${intent.when} Fills in the "${intent.name}" card with what staff said and says what it would do, or why it cannot be done. Leave out what staff did not say. Changes nothing.`,
+                description: `${intent.description} Fills in the "${intent.name}" card with what staff said and says what it would do, or why it cannot be done. Leave out what staff did not say. Changes nothing.`,
                 inputSchema: cardInput(intent, choices),
                 annotations: { readOnlyHint: true },
                 // Tells the hub the answer is a card to draw, not a part of the member overview.
