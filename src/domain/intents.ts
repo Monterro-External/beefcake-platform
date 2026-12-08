@@ -1,43 +1,58 @@
 /**
  * Intents: the tasks staff can ask for by typing them in the intent box
- * (docs/domain-glossary.md "Intent box", ADR-0010).
+ * (docs/domain-glossary.md "Intent box", ADR-0010, ADR-0011).
  *
- * An intent is described once: a name, a sentence saying when it applies, its
- * area, its kind, who may do it and its fields. Everything else is generated
- * from that description: the questions the decision model is asked, how its
- * answers become field states, and the intent card. Nothing here is written per
- * intent, so a new intent is a new description in `INTENTS` (plus its preview
- * and its confirm binding next to the card).
+ * An intent is described once, in its own file in `intent-catalogue/intents/`:
+ * a name, a description, the view where staff do it, its area, its kind, who
+ * may do it and its fields. Everything else is generated from that entry: the
+ * questions the decision model is asked, how its answers become field states,
+ * and the intent card. Nothing here is written per intent, so a new intent is a
+ * new entry in the catalogue (plus its preview and its confirm binding next to
+ * the card).
  *
  * Pure: no database, no clock, no vendor. The member candidates and today are
  * passed in.
  */
 
+import { CATALOGUE_INTENTS, NO_CARD_ENTRIES, VIEW_MAP, listViewOf } from './intent-catalogue';
+import type {
+  CatalogueEntry,
+  ChoiceField,
+  FieldChoices,
+  FieldKind,
+  FieldOption,
+  IntentArea,
+  IntentDescription,
+  IntentField,
+  IntentKind,
+  NumberField,
+  TextField,
+  ViewEntry,
+  ViewPermission,
+} from './intent-catalogue/entry';
 import { type PlainDate, isPlainDate } from './dates';
-import { FREEZE_REASONS } from './freezes';
-import { NUMERIC_SETTINGS } from './setting-change';
 import { datesTyped } from './typed-dates';
 
-export const INTENT_AREAS = [
-  'Overview',
-  'Members',
-  'Classes',
-  'Payments',
-  'Access',
-  'Reports',
-  'Settings',
-] as const;
-export type IntentArea = (typeof INTENT_AREAS)[number];
-
-export const INTENT_KINDS = ['do', 'know', 'change'] as const;
-export type IntentKind = (typeof INTENT_KINDS)[number];
-
-/** The roles that work on the tenant surface. Each intent lists the ones that may do it. */
-export const INTENT_ROLES = ['owner', 'site_manager', 'front_desk'] as const;
-export type IntentRole = (typeof INTENT_ROLES)[number];
-
-export const FIELD_KINDS = ['member', 'choice', 'number', 'date', 'text', 'on_off'] as const;
-export type FieldKind = (typeof FIELD_KINDS)[number];
+export { INTENT_ROLES } from './intent-catalogue/entry';
+export type {
+  CatalogueEntry,
+  ChoiceField,
+  ChoiceSource,
+  DateField,
+  FieldChoices,
+  FieldKind,
+  FieldOption,
+  IntentArea,
+  IntentDescription,
+  IntentField,
+  IntentKind,
+  IntentRole,
+  MemberField,
+  NumberField,
+  OnOffField,
+  TextField,
+  TypedDetail,
+} from './intent-catalogue/entry';
 
 export const FIELD_STATES = ['skeleton', 'candidates', 'suggested', 'filled'] as const;
 export type FieldState = (typeof FIELD_STATES)[number];
@@ -46,6 +61,12 @@ export type FieldState = (typeof FIELD_STATES)[number];
 export const INTENT_THRESHOLDS = {
   /** An intent card appears. */
   appear: 0.4,
+  /**
+   * A view link is offered: the view question's top view at or above it. Its own
+   * constant (BCPLA-119), chosen from the view and no intent phrases as `appear`
+   * is from the intent question; it starts where `appear` started.
+   */
+  viewLink: 0.4,
   /** An intent card that is already shown stays, which is what stops flicker. */
   stay: 0.25,
   suggested: 0.5,
@@ -65,320 +86,12 @@ export const MAX_MEMBER_CANDIDATES = 5;
 /** The most values a field in the candidates state offers. */
 export const MAX_FIELD_CANDIDATES = 3;
 
-// ---------------------------------------------------------------------------
-// Descriptions
-// ---------------------------------------------------------------------------
-
-/** One allowed value of a choice field, with the sentence telling the model what counts as it. */
-export interface FieldOption {
-  readonly value: string;
-  readonly label: string;
-  readonly criteria: string;
-}
-
-interface FieldBase {
-  readonly id: string;
-  readonly label: string;
-  readonly required: boolean;
-  /** Behind the intent card's More: there to change, seldom needed. */
-  readonly more?: boolean;
-}
-
-/** What a tenant has that a choice field can offer as its values on every ask. */
-export const CHOICE_SOURCES = ['sites', 'plans'] as const;
-export type ChoiceSource = (typeof CHOICE_SOURCES)[number];
-/** The tenant's own values per source, looked up for the ask. */
-export type FieldChoices = Readonly<Partial<Record<ChoiceSource, readonly FieldOption[]>>>;
-
-/** The typed details the generative model copies out of the text. */
-export const TYPED_DETAILS = ['name', 'email', 'phone'] as const;
-export type TypedDetail = (typeof TYPED_DETAILS)[number];
-
-/** A member of the tenant, looked up from the typed words and offered as candidates. */
-export interface MemberField extends FieldBase {
-  readonly kind: 'member';
-  /** The yes/no the model is asked to decide whether the text states this field at all. */
-  readonly mentioned: string;
-}
-
-export interface ChoiceField extends FieldBase {
-  readonly kind: 'choice';
-  readonly mentioned: string;
-  readonly options: readonly FieldOption[];
-  /** The values are the tenant's own (its sites, its active plans) instead of `options`. */
-  readonly optionsFrom?: ChoiceSource;
-}
-
-/** A whole number in a range, such as a length in months. */
-export interface NumberField extends FieldBase {
-  readonly kind: 'number';
-  readonly mentioned: string;
-  readonly min: number;
-  readonly max: number;
-  /** Shown after the value. Left out when the unit depends on another field. */
-  readonly unit?: { readonly one: string; readonly other: string };
-  /**
-   * Read from the text as typed instead of being picked from min to max by the
-   * decision model: for a range too wide to list, or one that depends on
-   * another field. The model is only asked whether the text gives the number.
-   */
-  readonly asTyped?: boolean;
-  /**
-   * Not asked of the model: it starts at this many years before today's year,
-   * as the registration form prefills a birth year, and staff change it.
-   */
-  readonly defaultsTo?: { readonly yearsBeforeToday: number };
-}
-
 /**
- * A calendar day. It starts at its default and staff change it. With
- * `mentioned` it is also a typed detail (AC6): a date typed in the text is read
- * as typed (`datesTyped()`), and the decision model is only asked whether the
- * text gives this day; filled at 0.85, otherwise at most a suggestion.
+ * The intents the intent box offers: the catalogue's intents, in its order. A
+ * new intent is a new entry there, and the compiler then asks for its preview
+ * and, unless it is a know intent, its confirm binding.
  */
-export interface DateField extends FieldBase {
-  readonly kind: 'date';
-  readonly defaultsTo: 'today';
-  readonly mentioned?: string;
-}
-
-/**
- * A typed detail: text no list holds, such as a name or an email address. The
- * generative model copies it out of the typed text and the decision model then
- * checks that the text states it. Never picked from options.
- */
-export interface TextField extends FieldBase {
-  readonly kind: 'text';
-  readonly detail: TypedDetail;
-  /** What the generative model is asked to copy out of the text. */
-  readonly reads: string;
-}
-
-/** Yes or no. Not asked of the model: it starts at its default and staff change it. */
-export interface OnOffField extends FieldBase {
-  readonly kind: 'on_off';
-  readonly defaultsTo: boolean;
-}
-
-export type IntentField = MemberField | ChoiceField | NumberField | DateField | TextField | OnOffField;
-
-export interface IntentDescription {
-  readonly id: string;
-  /** The task, in the staff screens' words. */
-  readonly name: string;
-  readonly area: IntentArea;
-  readonly kind: IntentKind;
-  /** When this intent applies. The model reads it literally. */
-  readonly when: string;
-  readonly roles: readonly IntentRole[];
-  /** Required fields first. */
-  readonly fields: readonly IntentField[];
-}
-
-const FREEZE_SUBSCRIPTION = {
-  id: 'freeze-subscription',
-  name: 'Freeze a subscription',
-  area: 'Members',
-  kind: 'do',
-  when: 'Staff want to freeze a member’s subscription: pause it for a whole number of months, for example for travel, an injury, parental leave or work.',
-  roles: INTENT_ROLES,
-  fields: [
-    {
-      id: 'member',
-      label: 'Member',
-      kind: 'member',
-      required: true,
-      mentioned: 'Does the text name the member whose subscription is to be frozen?',
-    },
-    {
-      id: 'startsOn',
-      label: 'Start date',
-      kind: 'date',
-      required: true,
-      defaultsTo: 'today',
-      mentioned: 'Does the text give the date the freeze starts?',
-    },
-    {
-      id: 'months',
-      label: 'Length',
-      kind: 'number',
-      required: true,
-      mentioned: 'Does the text say how long the freeze is, as a number of months?',
-      min: 1,
-      max: 12,
-      unit: { one: 'month', other: 'months' },
-    },
-    {
-      id: 'reason',
-      label: 'Reason',
-      kind: 'choice',
-      required: true,
-      mentioned: 'Does the text say why the member wants the freeze?',
-      // The same values the member page's freeze form saves.
-      options: FREEZE_REASONS,
-    },
-  ],
-} as const satisfies IntentDescription;
-
-const CHANGE_SETTING = {
-  id: 'change-setting',
-  name: 'Change a setting',
-  area: 'Settings',
-  kind: 'change',
-  // Worded without "freeze": the task here is the limit, not freezing somebody.
-  when: 'The owner wants to change one of the gym’s numeric settings: the notice period in days, the number of payment retry attempts, the days between retries, the access grace in hours, the longest single period a subscription may be frozen in months, or the frozen months allowed per year.',
-  roles: ['owner'],
-  fields: [
-    {
-      id: 'setting',
-      label: 'Setting',
-      kind: 'choice',
-      required: true,
-      mentioned: 'Does the text name the setting to change?',
-      options: NUMERIC_SETTINGS.map((setting) => ({
-        value: setting.key,
-        label: setting.label,
-        criteria: setting.criteria,
-      })),
-    },
-    {
-      id: 'value',
-      label: 'New value',
-      kind: 'number',
-      required: true,
-      mentioned:
-        'Does the text give the new value as a number, for example a number of days, hours, months or attempts?',
-      // Wider than any setting's own range: the preview refuses outside that, in the Settings page's words.
-      min: 0,
-      max: 9999,
-      asTyped: true,
-    },
-  ],
-} as const satisfies IntentDescription;
-
-const REGISTER_MEMBER = {
-  id: 'register-member',
-  name: 'Register a new member',
-  area: 'Members',
-  kind: 'do',
-  when: 'Staff want to register a new member: sign up somebody who is joining the gym today, with their name, email address, home site and plan.',
-  roles: INTENT_ROLES,
-  fields: [
-    {
-      id: 'name',
-      label: 'Name',
-      kind: 'text',
-      required: true,
-      detail: 'name',
-      reads: 'the full name of the person who is joining, exactly as written',
-    },
-    { id: 'email', label: 'Email', kind: 'text', required: true, detail: 'email', reads: 'an email address' },
-    {
-      id: 'site',
-      label: 'Home site',
-      kind: 'choice',
-      required: true,
-      mentioned: 'Does the text name the site the new member will train at?',
-      options: [],
-      optionsFrom: 'sites',
-    },
-    {
-      id: 'plan',
-      label: 'Plan',
-      kind: 'choice',
-      required: true,
-      mentioned: 'Does the text name the plan the new member is joining on?',
-      options: [],
-      optionsFrom: 'plans',
-    },
-    { id: 'phone', label: 'Phone', kind: 'text', required: false, more: true, detail: 'phone', reads: 'a phone number' },
-    {
-      id: 'birthYear',
-      label: 'Birth year',
-      kind: 'number',
-      required: false,
-      more: true,
-      mentioned: 'Does the text give the year the new member was born?',
-      min: 1900,
-      max: 2100,
-      // The registration form's own prefill.
-      defaultsTo: { yearsBeforeToday: 32 },
-    },
-    { id: 'issueCard', label: 'Issue an access card', kind: 'on_off', required: false, more: true, defaultsTo: true },
-  ],
-} as const satisfies IntentDescription;
-
-/**
- * Find a member has no field: what it searches for is the part of the typed
- * text that points at members (`MemberLookup.search`), and its answer is the
- * Members list's own search.
- */
-const FIND_MEMBER = {
-  id: 'find-member',
-  name: 'Find a member',
-  area: 'Members',
-  kind: 'know',
-  when: 'Staff want to find or look up a member, or typed only a person’s name, an email, a phone number or a card id.',
-  roles: INTENT_ROLES,
-  fields: [],
-} as const satisfies IntentDescription;
-
-const SHOW_SUBSCRIPTION = {
-  id: 'show-subscription',
-  name: "Show a member's subscription",
-  area: 'Members',
-  kind: 'know',
-  // The last sentence is there because Danish "vis mettes medlemskab" picked
-  // cancelling (measured 1 December). `npm run intent:measure` measures it again.
-  when: 'Staff want to see, show or look at a member’s subscription: its plan, price, binding date, access card and status. Showing or looking at a subscription is this task, not cancelling it.',
-  roles: INTENT_ROLES,
-  fields: [
-    {
-      id: 'member',
-      label: 'Member',
-      kind: 'member',
-      required: true,
-      mentioned: 'Does the text name the member whose subscription is to be shown?',
-    },
-  ],
-} as const satisfies IntentDescription;
-
-/**
- * End a freeze has one field: the member. The freeze it ends follows from the
- * member's freezes, the current one, else the next upcoming one
- * (`freezeToEnd()`), and the card's consequence names it.
- */
-const END_FREEZE = {
-  id: 'end-freeze',
-  name: 'End a freeze',
-  area: 'Members',
-  kind: 'do',
-  when: 'Staff want to end a member’s freeze early, or remove one that is booked, so the subscription runs again: unfreeze it, take it off freeze.',
-  roles: INTENT_ROLES,
-  fields: [
-    {
-      id: 'member',
-      label: 'Member',
-      kind: 'member',
-      required: true,
-      mentioned: 'Does the text name the member whose freeze is to end?',
-    },
-  ],
-} as const satisfies IntentDescription;
-
-/**
- * The intents the intent box offers. A new intent is added here, and the
- * compiler then asks for its preview and, unless it is a know intent, its
- * confirm binding.
- */
-export const INTENTS = [
-  FREEZE_SUBSCRIPTION,
-  CHANGE_SETTING,
-  REGISTER_MEMBER,
-  FIND_MEMBER,
-  SHOW_SUBSCRIPTION,
-  END_FREEZE,
-] as const satisfies readonly IntentDescription[];
+export const INTENTS = CATALOGUE_INTENTS;
 export type IntentId = (typeof INTENTS)[number]['id'];
 /** The intents with a Confirm. A know intent answers; it has nothing to carry out. */
 export type ConfirmedIntentId = Exclude<(typeof INTENTS)[number], { readonly kind: 'know' }>['id'];
@@ -486,6 +199,10 @@ export const INTENT_QUESTION = 'intent';
 export const ON_TOPIC_QUESTION = 'on_topic';
 /** Whether the typed text holds personal data, for the per-card notice (user story 33). */
 export const PERSONAL_DATA_QUESTION = 'personal_data';
+/** Which view of the view map the text asks for: a question of its own, never options in the intent question. */
+export const VIEW_QUESTION = 'view';
+/** The view question's option for a text that asks for none of the views. */
+export const NO_VIEW = 'No page';
 
 export function fieldQuestion(intentId: string, fieldId: string): string {
   return `${intentId}.${fieldId}`;
@@ -509,6 +226,10 @@ const ON_TOPIC_INSTRUCTIONS =
 
 const PERSONAL_DATA_INSTRUCTIONS =
   'Does the text hold personal data about a person: a name, an email address, a phone number or an access card id?';
+
+const VIEW_INSTRUCTIONS = 'Which page of the gym’s staff system would staff open for what the text asks?';
+
+const NO_VIEW_DESCRIPTION = 'The text asks for none of these pages, or for something no page shows.';
 
 /** What every member option is offered with: the text names this member. */
 export const MEMBER_OPTION_CRITERIA = 'The text names this member.';
@@ -602,30 +323,61 @@ function choiceOptions(field: ChoiceField, choices: FieldChoices): readonly Fiel
 }
 
 /**
- * Every question for one pause in typing, in one request: which intent, the
- * separate on-topic check, the personal-data question, and per field of each
- * intent one choice and one "did the text mention it".
+ * Step 1 of a pause in typing, choose (ADR-0011): which intent, the separate
+ * on-topic check and the personal-data question. The intents are offered by
+ * name and description only; no field of any intent is asked here.
  *
- * `catalogue` is every intent the model chooses among, which may be more than
- * the `intents` an intent card can be built for: a task the role may not do
+ * `catalogue` is every entry the model chooses among, which may be more than
+ * the intents an intent card can be built for: a task the role may not do
  * must be recognised as that task, or the model is left to pick the nearest
- * one the role may do and staff get a wrong intent card instead of none.
+ * one the role may do and staff get a wrong intent card instead of none. The
+ * ask passes the whole intent catalogue (`INTENT_CATALOGUE`): the intents, the
+ * signposts and Something else last, by name and description (BCPLA-109).
+ *
+ * The view question (the view map, BCPLA-112) is asked when `views` are
+ * given, as a question of its own beside the intent question, never as more
+ * options in it: the views by name and description, and No page last. The ask
+ * passes the whole view map; a caller reading a pause as it was before the
+ * view map passes none.
  */
-export function buildQuestions(
-  intents: readonly IntentDescription[],
-  candidates: readonly MemberCandidate[],
-  catalogue: readonly IntentDescription[] = intents,
-  choices: FieldChoices = {},
+export function buildChooseQuestions(
+  catalogue: readonly CatalogueEntry[],
+  views: readonly ViewEntry[] = [],
 ): DecisionQuestions {
-  const questions: Record<string, DecisionQuestion> = {
+  return {
     [INTENT_QUESTION]: {
       type: 'choice',
       instructions: 'Which task is the text asking for?',
-      options: Object.fromEntries(catalogue.map((intent) => [intent.name, intent.when])),
+      options: Object.fromEntries(catalogue.map((entry) => [entry.name, entry.description])),
     },
+    ...(views.length === 0
+      ? {}
+      : {
+          [VIEW_QUESTION]: {
+            type: 'choice',
+            instructions: VIEW_INSTRUCTIONS,
+            options: {
+              ...Object.fromEntries(views.map((view) => [view.name, view.description])),
+              [NO_VIEW]: NO_VIEW_DESCRIPTION,
+            },
+          } satisfies DecisionQuestion,
+        }),
     [ON_TOPIC_QUESTION]: { type: 'yes_no', instructions: ON_TOPIC_INSTRUCTIONS },
     [PERSONAL_DATA_QUESTION]: { type: 'yes_no', instructions: PERSONAL_DATA_INSTRUCTIONS },
   };
+}
+
+/**
+ * Step 2 of a pause in typing, fill (ADR-0011): per field of each given intent
+ * one choice and one "did the text mention it". Only the intents whose intent
+ * cards are shown are given, so the catalogue grows without every ask growing.
+ */
+export function buildFillQuestions(
+  intents: readonly IntentDescription[],
+  candidates: readonly MemberCandidate[],
+  choices: FieldChoices = {},
+): DecisionQuestions {
+  const questions: Record<string, DecisionQuestion> = {};
   for (const intent of intents) {
     for (const field of intent.fields) {
       // Read from the text as typed: the model is only asked whether the text gives it.
@@ -649,6 +401,29 @@ export function buildQuestions(
   return questions;
 }
 
+/**
+ * Both steps of a pause in one request: choosing among `catalogue`, and the
+ * field questions of every one of `intents`. The measurement's fixtures and
+ * the tests of the fake read a whole pause this way.
+ */
+export function buildQuestions(
+  intents: readonly IntentDescription[],
+  candidates: readonly MemberCandidate[],
+  catalogue: readonly CatalogueEntry[] = intents,
+  choices: FieldChoices = {},
+): DecisionQuestions {
+  return { ...buildChooseQuestions(catalogue), ...buildFillQuestions(intents, candidates, choices) };
+}
+
+/**
+ * The intents whose intent cards were shown on the last pause, of those the
+ * role may do, in the catalogue's order and at most three: their field
+ * questions go in the same request as step 1. A first pause has none.
+ */
+export function shownIntents<I extends IntentDescription>(intents: readonly I[], shown: readonly string[]): I[] {
+  return intents.filter((intent) => shown.includes(intent.id)).slice(0, MAX_INTENT_CARDS);
+}
+
 // ---------------------------------------------------------------------------
 // Reading the answers
 // ---------------------------------------------------------------------------
@@ -663,6 +438,11 @@ function choiceProbabilities(answers: DecisionAnswers, name: string): Readonly<R
   return answer?.type === 'choice' ? answer.probabilities : {};
 }
 
+/** The on-topic check said yes: the text is a task on the tenant surface. */
+export function isOnTopic(answers: DecisionAnswers): boolean {
+  return yesProbability(answers, ON_TOPIC_QUESTION) >= INTENT_THRESHOLDS.onTopic;
+}
+
 /** The text holds personal data, by the decision model's answer: every intent card then says so. */
 export function holdsPersonalData(answers: DecisionAnswers): boolean {
   return yesProbability(answers, PERSONAL_DATA_QUESTION) >= INTENT_THRESHOLDS.personalData;
@@ -674,10 +454,37 @@ export interface RankedIntent<I extends IntentDescription = IntentDescription> {
 }
 
 /**
+ * The signpost or Something else that ranks first among every entry the
+ * decision model was offered, after an on-topic yes: its id, or null when an
+ * intent ranks first or the text is off-topic. A tie with an intent goes to the
+ * signpost: a wrong intent card costs more than none.
+ */
+export function chosenSignpost(answers: DecisionAnswers): string | null {
+  if (yesProbability(answers, ON_TOPIC_QUESTION) < INTENT_THRESHOLDS.onTopic) return null;
+  const probabilities = choiceProbabilities(answers, INTENT_QUESTION);
+  let best: { readonly id: string; readonly probability: number } | null = null;
+  for (const entry of NO_CARD_ENTRIES) {
+    const probability = probabilities[entry.name];
+    if (probability !== undefined && (best === null || probability > best.probability)) best = { id: entry.id, probability };
+  }
+  if (best === null) return null;
+  const noCardNames = new Set(NO_CARD_ENTRIES.map((entry) => entry.name));
+  const topIntent = Math.max(
+    0,
+    ...Object.entries(probabilities)
+      .filter(([name]) => !noCardNames.has(name))
+      .map(([, probability]) => probability),
+  );
+  return best.probability >= topIntent ? best.id : null;
+}
+
+/**
  * The intents to show an intent card for, most probable first, at most three.
  * None without a yes from the on-topic check: ranking alone always yields a
- * first intent, even for nonsense. An intent appears at `appear`; one whose
- * intent card is already shown stays down to `stay`.
+ * first intent, even for nonsense. None either when a signpost or Something
+ * else ranks first (`chosenSignpost`), not even an intent below it. An intent
+ * appears at `appear`; one whose intent card is already shown stays down to
+ * `stay`.
  */
 export function rankIntents<I extends IntentDescription>(
   intents: readonly I[],
@@ -685,6 +492,7 @@ export function rankIntents<I extends IntentDescription>(
   shown: readonly string[] = [],
 ): RankedIntent<I>[] {
   if (yesProbability(answers, ON_TOPIC_QUESTION) < INTENT_THRESHOLDS.onTopic) return [];
+  if (chosenSignpost(answers) !== null) return [];
   const probabilities = choiceProbabilities(answers, INTENT_QUESTION);
   return intents
     .map((intent) => ({ intent, probability: probabilities[intent.name] ?? 0 }))
@@ -694,6 +502,108 @@ export function rankIntents<I extends IntentDescription>(
     )
     .sort((a, b) => b.probability - a.probability)
     .slice(0, MAX_INTENT_CARDS);
+}
+
+/** One view link: "Open " plus the view's name, to the view's page. */
+export interface ViewLink {
+  readonly viewId: string;
+  /** As the nav shows it. */
+  readonly name: string;
+  readonly area: IntentArea;
+  readonly href: string;
+}
+
+/**
+ * The one view to offer a view link to, or null. Only when no intent card
+ * opens after an on-topic yes: a winning signpost points to its own view;
+ * otherwise the view question's top view, at the view link's cut-off
+ * (`INTENT_THRESHOLDS.viewLink`) or above and above No page. A view that needs
+ * an id (one member, one class, one payment run) is linked to its list view, which is all a link without an id can open. Never
+ * for an ask the role is not allowed to do (an intent the role may not do ranks
+ * first, at `appear` or above), and never to a view the role may not open, as
+ * the nav decides (`mayOpen`).
+ *
+ * `intents` are the role's (`intentsFor(role)`); `shown` the intent cards on
+ * screen, which stay down to `stay`.
+ */
+export function rankViews<I extends IntentDescription>(
+  intents: readonly I[],
+  answers: DecisionAnswers,
+  mayOpen: (permission: ViewPermission) => boolean,
+  shown: readonly string[] = [],
+  views: readonly ViewEntry[] = VIEW_MAP,
+): ViewEntry | null {
+  const pick = pickView(intents, answers, mayOpen, shown, views);
+  return pick !== null && pick.probability >= INTENT_THRESHOLDS.viewLink ? pick.view : null;
+}
+
+/** The view a view link would open and the probability that decides it, whatever the view link's cut-off. */
+export interface ViewPick {
+  readonly view: ViewEntry;
+  /** The view question's probability for the view; 1 for a winning signpost's view, which no cut-off holds back. */
+  readonly probability: number;
+}
+
+/**
+ * The view `rankViews` would link to with no view link cut-off, and the
+ * probability the cut-off is held against: everything else as `rankViews`
+ * decides it (on-topic, no intent card, allowed, above No page, the list view,
+ * the role may open it). Null when no cut-off would offer a link.
+ */
+export function pickView<I extends IntentDescription>(
+  intents: readonly I[],
+  answers: DecisionAnswers,
+  mayOpen: (permission: ViewPermission) => boolean,
+  shown: readonly string[] = [],
+  views: readonly ViewEntry[] = VIEW_MAP,
+): ViewPick | null {
+  if (yesProbability(answers, ON_TOPIC_QUESTION) < INTENT_THRESHOLDS.onTopic) return null;
+  if (rankIntents(intents, answers, shown).length > 0) return null;
+  if (notAllowed(intents, answers)) return null;
+  const signpost = chosenSignpost(answers);
+  const signpostView = signpost === null ? undefined : NO_CARD_ENTRIES.find((entry) => entry.id === signpost);
+  // A winning signpost's view is the signpost's decision, not the view question's: no cut-off holds it back.
+  const signpostTarget = signpostView !== undefined && 'view' in signpostView ? views.find((view) => view.id === signpostView.view) : null;
+  const chosen =
+    signpostTarget === null
+      ? topView(answers, views)
+      : signpostTarget === undefined
+        ? undefined
+        : { view: signpostTarget, probability: 1 };
+  const view = chosen === undefined ? undefined : listViewOf(chosen.view, views);
+  if (chosen === undefined || view === undefined) return null;
+  return view.permission === null || mayOpen(view.permission) ? { view, probability: chosen.probability } : null;
+}
+
+/** An intent the role may not do ranks first in the intent question, at `appear` or above. */
+function notAllowed(intents: readonly IntentDescription[], answers: DecisionAnswers): boolean {
+  const probabilities = choiceProbabilities(answers, INTENT_QUESTION);
+  const [top] = Object.entries(probabilities).sort(([, a], [, b]) => b - a);
+  if (top === undefined || top[1] < INTENT_THRESHOLDS.appear) return false;
+  const [name] = top;
+  return CATALOGUE_INTENTS.some((intent) => intent.name === name) && !intents.some((intent) => intent.name === name);
+}
+
+/** The view question's first view and its probability, if above No page: a tie goes to No page. Whatever the view link's cut-off. */
+function topView(answers: DecisionAnswers, views: readonly ViewEntry[]): ViewPick | undefined {
+  const probabilities = choiceProbabilities(answers, VIEW_QUESTION);
+  let best: ViewPick | undefined;
+  for (const view of views) {
+    const probability = probabilities[view.name] ?? 0;
+    if (best === undefined || probability > best.probability) best = { view, probability };
+  }
+  if (best === undefined) return undefined;
+  return best.probability > (probabilities[NO_VIEW] ?? 0) ? best : undefined;
+}
+
+/**
+ * The link to a view. A view that is searched for members (Members) opens
+ * searched for `search`, the words the member lookup matched, as Find a
+ * member's "Show all in Members" does, and unsearched when they are empty.
+ */
+export function viewLink(view: ViewEntry, search: string): ViewLink {
+  const query = view.memberSearch !== undefined && search !== '' ? `?${new URLSearchParams({ [view.memberSearch]: search }).toString()}` : '';
+  return { viewId: view.id, name: view.name, area: view.area, href: `${view.path}${query}` };
 }
 
 export type FieldReading =
@@ -928,7 +838,23 @@ export type AskAnswer =
       /** Hidden until then rather than for the usual 60 seconds: the tenant reached its daily cap (AC19). */
       readonly reaskInMs?: number;
     }
-  | { readonly available: true; readonly cards: readonly IntentCard[] };
+  | {
+      readonly available: true;
+      readonly cards: readonly IntentCard[];
+      /**
+       * The id of the signpost, or `something-else`, that ranked first: no
+       * intent card opens. Left out when an intent ranked first or the text is
+       * off-topic. BCPLA-112 turns a signpost into its view link.
+       */
+      readonly signpost?: string;
+      readonly view?: ViewLink;
+      /**
+       * The on-topic check said yes, yet no intent card opened. Left out when
+       * an intent card opened or the text is off-topic. A page opened by hand
+       * soon after such an answer marks a missed ask (BCPLA-117).
+       */
+      readonly onTopic?: true;
+    };
 
 export interface FieldContext {
   readonly today: PlainDate;

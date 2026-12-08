@@ -11,6 +11,7 @@
  * Pure: the instant, the trace id and the looked-up names are passed in.
  */
 
+import type { UsageEvent } from './intent-usage';
 import type { AskAnswer, FieldState, IntentCard } from './intents';
 
 // ---------------------------------------------------------------------------
@@ -252,3 +253,48 @@ export function isPastRetention(at: string, now: Date): boolean {
   const instant = Date.parse(at);
   return !Number.isNaN(instant) && instant < retentionCutoff(now).getTime();
 }
+
+// ---------------------------------------------------------------------------
+// Scores on a trace
+// ---------------------------------------------------------------------------
+
+/** What staff did with an intent card (glossary: Outcome). */
+export type IntentOutcome = 'confirmed' | 'corrected' | 'dismissed' | 'reported';
+
+/** The name of the score that carries an intent card's outcome. */
+export const OUTCOME_SCORE = 'outcome';
+
+/** One score on one trace, as it leaves for Langfuse. A categorical value. */
+export interface TraceScore {
+  /** Derived from the trace id and the name, so a score sent twice replaces itself. */
+  readonly id: string;
+  readonly traceId: string;
+  readonly name: string;
+  readonly value: string;
+}
+
+/**
+ * A score named `name` on the trace `traceId`. One score of a name per trace:
+ * the id is the trace id and the name, so a beacon sent twice writes once.
+ * The seam for every score the intent box adds to a trace after the ask.
+ */
+export function traceScore(traceId: string, name: string, value: string): TraceScore {
+  return { id: `${traceId}-${name}`, traceId, name, value };
+}
+
+/** An intent card's outcome as the score on its ask's trace. */
+export function outcomeScore(traceId: string, outcome: IntentOutcome): TraceScore {
+  return traceScore(traceId, OUTCOME_SCORE, outcome);
+}
+
+/** The outcome a usage event records: Confirm after a field corrected by hand is corrected; Wrong? is reported. */
+export function outcomeOf(event: UsageEvent): IntentOutcome {
+  if (event.event === 'dismissed') return event.reported === true ? 'reported' : 'dismissed';
+  return event.fieldsCorrected > 0 ? 'corrected' : 'confirmed';
+}
+
+/**
+ * A trace id as the ask route makes them (`randomUUID()`). One that comes back
+ * from the browser in any other shape is not ours, and no score is added.
+ */
+export const TRACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

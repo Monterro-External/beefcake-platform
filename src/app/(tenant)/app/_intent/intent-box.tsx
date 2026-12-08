@@ -24,7 +24,22 @@
  * is given up, and the box says so.
  *
  * A confirmed intent card, and intent cards that close without Confirm, are
- * each sent as a usage event (`usage-tracker.ts`); nothing else leaves the box.
+ * each sent as a usage event (`usage-tracker.ts`), with the trace id of the ask
+ * that showed them, so the outcome lands on that trace; nothing else leaves the box.
+ * "Wrong?" at the foot of an intent card closes the intent cards and thanks staff
+ * until they type again; it is sent as a dismissal marked reported (BCPLA-116).
+ *
+ * When no intent card opens, the answer may carry one view link, "Open " plus
+ * a view's name (BCPLA-112). It sits where the first intent card would, Enter
+ * follows it, and its Wrong? puts the outcome reported on the ask's trace with
+ * no usage event. Following it records nothing. It leaves with the next
+ * keystroke, and after Wrong? Enter follows nothing.
+ *
+ * An on-topic answer with no intent card and no view link, followed by the
+ * same staff user opening a tenant page by hand within 10 seconds, is a missed
+ * ask (BCPLA-117): the box sends the ask's trace id and the view id of that page
+ * (`missedAsk()`), never the path, and the server marks the trace. Like every
+ * usage send it is a beacon, so the navigation never waits on it.
  *
  * By screen width: from 1024 px the intent cards lie side by side. From 768 px
  * (a tablet at the desk) they stack in one column, the first open and each
@@ -33,21 +48,25 @@
  * is typed and nothing is asked.
  */
 
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { acknowledgeIntentNotice } from '@/app/actions/intent-box';
 import { Button, Card, Completion, FOCUS_RING, FocusRing, Input, Skeleton } from '@/components/ui';
 import { subProcessorsWithCountries } from '@/domain/intent-opt-in';
 import { type FieldSetBy, TYPING_PAUSE_MS, fieldsCorrectedByHand } from '@/domain/intent-usage';
-import type { AskAnswer, IntentCard } from '@/domain/intents';
+import type { AskAnswer, IntentCard, ViewLink } from '@/domain/intents';
 import { cn } from '@/lib/cn';
 import { createAnswerMemory } from './answer-memory';
-import { readAnswers } from './answer-stream';
+import { type TracedAnswer, readAnswers } from './answer-stream';
 import { type Settled, withSettled } from './settled';
 import { completionFor, predictedIntent } from './completion';
 import type { ConfirmResult } from './confirm';
 import { IntentCardView } from './intent-card';
-import { isAcceptKey, isActKey, isFocusShortcut } from './keys';
+import { createMissedWatch } from './missed-watch';
+import { enterAct, isAcceptKey, isActKey, isFocusShortcut } from './keys';
 import { createUsageTracker } from './usage-tracker';
+import { ViewLinkView } from './view-link';
+import { ReportedThanks } from './wrong';
 
 /** The pause in typing after which the intent engine is asked. */
 const ASK_PAUSE_MS = TYPING_PAUSE_MS;
@@ -77,11 +96,14 @@ const NOTICE_UNACKNOWLEDGED = 409;
 export function IntentBox({
   intents = [],
   noticeAcknowledged,
+  userId,
 }: {
   /** The intents this user's role may do, by name and area: the completion, and the waiting card's area. */
   intents?: readonly { readonly name: string; readonly area: string }[];
   /** Whether this staff user has acknowledged the first-use notice. Until then nothing is asked. */
   noticeAcknowledged: boolean;
+  /** The staff user typing: only their own page opened by hand can make their ask a missed ask. */
+  userId: string;
 }) {
   const [text, setText] = useState('');
   /** This staff user has acknowledged the first-use notice. Until then nothing is asked. */
@@ -89,6 +111,19 @@ export function IntentBox({
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [acknowledging, startAcknowledging] = useTransition();
   const [cards, setCards] = useState<readonly IntentCard[]>([]);
+  /** The trace id of the ask that answered with `cards`, sent back with the usage event for the outcome score. */
+  const [traceId, setTraceId] = useState<string | undefined>(undefined);
+  /** The trace id of each remembered answer, by its cards: the memory keeps cards only. */
+  const [traceOf] = useState(() => new WeakMap<readonly IntentCard[], string>());
+  /** The view link the answer offers when no intent card opens (BCPLA-112), or null. */
+  const [view, setView] = useState<ViewLink | null>(null);
+  /** The view link of each remembered answer, by its cards, as `traceOf`. */
+  const [viewOf] = useState(() => new WeakMap<readonly IntentCard[], ViewLink>());
+  /** Each remembered answer in full, by its cards, as `traceOf`: whether it was on-topic with nothing shown. */
+  const [answerOf] = useState(() => new WeakMap<readonly IntentCard[], TracedAnswer>());
+  const pathname = usePathname();
+  const lastPath = useRef(pathname);
+  const router = useRouter();
   /** Typed or edited, and the answer for it is not in yet. */
   const [busy, setBusy] = useState(false);
   const [hidden, setHidden] = useState(false);
@@ -109,16 +144,18 @@ export function IntentBox({
   const shownIds = useRef<readonly string[]>([]);
   /** The last ask got no answer in 10 seconds. Cleared by the next keystroke. */
   const [gaveUp, setGaveUp] = useState(false);
+  /** Staff pressed Wrong?: the intent cards are closed and the thanks shows. Cleared by the next keystroke. */
+  const [reported, setReported] = useState(false);
   const cardsRegion = useRef<HTMLDivElement>(null);
   /** Enter was pressed while an answer was pending: act on the first card when it is in. */
   const actWhenAnswered = useRef(false);
   const [memory] = useState(createAnswerMemory);
   /** Measures the task for the usage events `intent.confirmed` and `intent.dismissed`. */
   const [usage] = useState(() => createUsageTracker());
-  const topIntentId = hidden || gaveUp ? null : (cards[0]?.intentId ?? null);
+  const topIntentId = hidden || gaveUp || reported ? null : (cards[0]?.intentId ?? null);
 
   // Intent cards going from some to none without a Confirm is a dismissal; so is leaving with one open.
-  useEffect(() => usage.shown(topIntentId), [usage, topIntentId]);
+  useEffect(() => usage.shown(topIntentId, traceId), [usage, topIntentId, traceId]);
   useEffect(() => {
     const onLeave = (): void => usage.left();
     window.addEventListener('pagehide', onLeave);
@@ -127,6 +164,16 @@ export function IntentBox({
       onLeave();
     };
   }, [usage]);
+
+  /** The last answer shown, until a page is opened: it may turn out a missed ask (BCPLA-117). */
+  const [missed] = useState(() => createMissedWatch((viewId, trace) => usage.missed(viewId, trace)));
+
+  // A page opened by hand: a missed ask if the last answer was on-topic and showed nothing.
+  useEffect(() => {
+    if (pathname === lastPath.current) return;
+    lastPath.current = pathname;
+    missed.opened(pathname, userId);
+  }, [pathname, userId, missed]);
   /** The intent cards opened by a tap on their title row, on a screen where they stack. */
   const [opened, setOpened] = useState<readonly string[]>([]);
 
@@ -157,6 +204,7 @@ export function IntentBox({
       abort.abort();
       shownIds.current = [];
       setCards([]);
+      setView(null);
       setBusy(false);
       setGaveUp(true);
     }, ASK_PAUSE_MS + ASK_GIVE_UP_MS);
@@ -178,8 +226,8 @@ export function IntentBox({
             return;
           }
           if (!response.ok) throw new Error(`ask failed with ${response.status}`);
-          // One answer, or two when typed details are read: the cards open on the first
-          // and the second replaces them. The box stays busy until the last is in.
+          // One answer, or more for a new winner or typed details: the cards open on the
+          // first and each later one replaces them. The box stays busy until the last is in.
           let last: AskAnswer | null = null;
           for await (const answer of readAnswers(response)) {
             if (abort.signal.aborted) return;
@@ -191,11 +239,17 @@ export function IntentBox({
             }
             last = answer;
             shownIds.current = answer.cards.map((card) => card.intentId);
+            if (answer.traceId !== undefined) traceOf.set(answer.cards, answer.traceId);
+            if (answer.view !== undefined) viewOf.set(answer.cards, answer.view);
             setCards(answer.cards);
+            setView(answer.view ?? null);
+            setTraceId(answer.traceId);
           }
           if (abort.signal.aborted) return;
           if (last === null) throw new Error('ask answered nothing');
           memory.remember(typed, edits, last.cards);
+          answerOf.set(last.cards, last);
+          missed.answered(last, userId);
           setBusy(false);
           // Back from hidden: a give-up while it was away is not what staff come back to.
           setGaveUp(false);
@@ -214,13 +268,20 @@ export function IntentBox({
       clearTimeout(giveUp);
       abort.abort();
     };
-  }, [text, edits, round, reask, memory, acknowledged]);
+  }, [text, edits, round, reask, memory, acknowledged, traceOf, viewOf, answerOf, missed, userId]);
 
-  useEffect(() => {
-    if (busy || !actWhenAnswered.current) return;
-    actWhenAnswered.current = false;
-    focusFirstCard();
-  }, [busy, cards]);
+  /** Enter: the first intent card's first control, or, with no intent card, follow the view link. Nothing after Wrong?. */
+  function act(): void {
+    const does = enterAct({ reported, cards: cards.length + Object.keys(settled).length, view: view !== null });
+    if (does === 'follow-view' && view !== null) followView(view);
+    else if (does === 'first-card') focusFirstCard();
+  }
+
+  /** Open the view; the box empties, so nothing lies over the page staff asked for. Nothing is recorded. */
+  function followView(link: ViewLink): void {
+    router.push(link.href);
+    onType('');
+  }
 
   function focusFirstCard(): void {
     cardsRegion.current?.querySelector('[role="group"]')?.querySelector<HTMLElement>(FIRST_CONTROL)?.focus();
@@ -235,6 +296,9 @@ export function IntentBox({
     }
     shownIds.current = remembered.map((card) => card.intentId);
     setCards(remembered);
+    setView(viewOf.get(remembered) ?? null);
+    setTraceId(traceOf.get(remembered));
+    missed.answered(answerOf.get(remembered), userId);
     setBusy(false);
   }
 
@@ -245,6 +309,10 @@ export function IntentBox({
     setResults({});
     setSettled({});
     setGaveUp(false);
+    setReported(false);
+    // A view link belongs to the text it answered: it never stays over newer text, so a
+    // reported one cannot come back while the next ask is on its way. Memory restores it.
+    setView(null);
     actWhenAnswered.current = false;
     if (!acknowledged) {
       setNoticeOpen(true);
@@ -255,6 +323,7 @@ export function IntentBox({
       memory.forget();
       shownIds.current = [];
       setCards([]);
+      setView(null);
       setEdits({});
       setSetBy({});
       setOpened([]);
@@ -281,7 +350,7 @@ export function IntentBox({
       event.preventDefault();
       // Enter never acts on the answer to older text: it waits for the one for this text.
       if (busy) actWhenAnswered.current = true;
-      else focusFirstCard();
+      else act();
     }
   }
 
@@ -299,11 +368,34 @@ export function IntentBox({
     const cardEdits = Object.entries(edits[card.intentId] ?? {}).map(
       ([fieldId, value]) => [fieldId, { value, by: setBy[card.intentId]?.[fieldId] ?? 'hand' }] as const,
     );
-    usage.confirmed(card.intentId, fieldsCorrectedByHand(Object.fromEntries(cardEdits)));
+    usage.confirmed(card.intentId, fieldsCorrectedByHand(Object.fromEntries(cardEdits)), traceId);
     // What was answered before the confirm is out of date now.
     memory.forget();
     setRound((current) => current + 1);
   }
+
+  /** Wrong? on an intent card: the cards close, and staff are thanked until they type again. */
+  function onReport(card: IntentCard): void {
+    usage.reported(card.intentId);
+    setReported(true);
+    actWhenAnswered.current = false;
+    input.current?.focus();
+  }
+
+  /** Wrong? on the view link: it closes, staff are thanked, and only the ask's trace is told. */
+  function onReportView(link: ViewLink): void {
+    usage.reportedView(link.viewId, traceId);
+    setReported(true);
+    actWhenAnswered.current = false;
+    input.current?.focus();
+  }
+
+  // Enter was pressed before the answer was in: act on it now that it is.
+  useEffect(() => {
+    if (busy || !actWhenAnswered.current) return;
+    actWhenAnswered.current = false;
+    act();
+  });
 
   function onAcknowledge(): void {
     startAcknowledging(async () => {
@@ -377,15 +469,19 @@ export function IntentBox({
         </div>
       )}
 
-      {acknowledged && (shown.length > 0 || busy || gaveUp) && (
+      {acknowledged && (shown.length > 0 || view !== null || busy || gaveUp || reported) && (
         <div className="absolute inset-x-0 top-full z-10">
           <div className={cn('mx-auto max-w-shell px-6 pt-2', TOUCH_TARGETS)}>
-            {gaveUp ? (
+            {reported ? (
+              <ReportedThanks />
+            ) : gaveUp ? (
               <div className="lg:w-1/2">
                 <Card floating>
                   <p role="status">{GAVE_UP_TEXT}</p>
                 </Card>
               </div>
+            ) : shown.length === 0 && view !== null ? (
+              <ViewLinkView link={view} onLeave={() => onType('')} onReport={() => onReportView(view)} />
             ) : shown.length === 0 ? (
               <div className="lg:w-1/2">
                 <Card title={waitingArea} floating>
@@ -428,6 +524,7 @@ export function IntentBox({
                           onResult={(result) => onResult(card, index, result)}
                           // A link in an answer opens another page: the box empties, so no card lies over it.
                           onLeave={() => onType('')}
+                          onReport={() => onReport(card)}
                         />
                       </div>
                     </div>

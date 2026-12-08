@@ -11,9 +11,14 @@
  *
  * The model versions are pinned here and nowhere else. The thresholds in
  * `src/domain/intents.ts` are tuned against these versions, so changing one is
- * a pull request with a fresh run of the phrase set, never a setting.
+ * a pull request with a fresh run of the phrase set, never a setting. A
+ * candidate version is asked for only by the measurement, through
+ * `createCandidateIntentEngine()`.
  */
 
+import { type Candidate, candidateVersions } from '@/domain/intent-candidate';
+import type { ModelVersions } from '@/domain/intent-evals';
+import type { ModelPrice, ModelPrices } from '@/domain/intent-speed-cost';
 import type { DecisionAnswer, DecisionQuestion } from '@/domain/intents';
 import type {
   DecideOutcome,
@@ -29,6 +34,27 @@ export const JEV_ENDPOINT = 'https://api.typesafe.ai/v1/systemone';
 export const JEV_MODEL = 'jev-1.14.0';
 export const GRUNDEN_ENDPOINT = 'https://api.grunden.ai/v1/chat/completions';
 export const GRUNDEN_MODEL = 'deepseek-v4.1-flash-1017';
+
+/**
+ * What each pinned version costs per million of the tokens its vendor reports
+ * (Jev: input tokens; Grunden: total tokens), for the measurement's cost per
+ * 1,000 asks (BCPLA-103). Like the versions, no environment overrides them.
+ *
+ * PLACEHOLDERS: neither vendor's price is in the repo or the ticket. These are
+ * round guesses, marked `placeholder`, and the summary says so. Replace each
+ * with the vendor's price for its version and set `placeholder: false`.
+ * `fake` is the fake engine's version, priced so a run against it shows a cost.
+ */
+export const INTENT_MODEL_PRICES: Readonly<Record<string, ModelPrice>> = {
+  [JEV_MODEL]: { currency: 'USD', perMillionTokens: 0.2, placeholder: true },
+  [GRUNDEN_MODEL]: { currency: 'USD', perMillionTokens: 0.3, placeholder: true },
+  fake: { currency: 'USD', perMillionTokens: 1, placeholder: true },
+};
+
+/** The price of each model's version, null for a version with no price here. */
+export function intentModelPrices(versions: ModelVersions): ModelPrices {
+  return { decide: INTENT_MODEL_PRICES[versions.decide] ?? null, read: INTENT_MODEL_PRICES[versions.read] ?? null };
+}
 
 /** Past this a model counts as not answering: the intent card has given up by then. */
 export const INTENT_MODEL_TIMEOUT_MS = 10_000;
@@ -116,6 +142,10 @@ function readValues(reply: string, details: ReadRequest['details']): Record<stri
 }
 
 export function createLiveIntentEngine(options: LiveIntentEngineOptions): IntentEngine {
+  return liveEngine(options, 'live-intent-engine', { decide: JEV_MODEL, read: GRUNDEN_MODEL });
+}
+
+function liveEngine(options: LiveIntentEngineOptions, name: string, versions: ModelVersions): IntentEngine {
   const send: IntentFetch = options.fetch ?? ((url, init) => fetch(url, init));
   const timeoutMs = options.timeoutMs ?? INTENT_MODEL_TIMEOUT_MS;
 
@@ -153,8 +183,8 @@ export function createLiveIntentEngine(options: LiveIntentEngineOptions): Intent
   }
 
   return {
-    name: 'live-intent-engine',
-    versions: { decide: JEV_MODEL, read: GRUNDEN_MODEL },
+    name,
+    versions,
 
     async decide(request: DecideRequest, signal?: AbortSignal): Promise<DecideOutcome> {
       const questions = Object.fromEntries(
@@ -164,7 +194,7 @@ export function createLiveIntentEngine(options: LiveIntentEngineOptions): Intent
         'decide',
         JEV_ENDPOINT,
         options.typesafeKey,
-        { model: JEV_MODEL, state: request.text, questions },
+        { model: versions.decide, state: request.text, questions },
         signal,
       );
       if (!sent.ok) return sent;
@@ -185,7 +215,7 @@ export function createLiveIntentEngine(options: LiveIntentEngineOptions): Intent
         'read',
         GRUNDEN_ENDPOINT,
         options.grundenKey,
-        { model: GRUNDEN_MODEL, messages: readMessages(request), temperature: 0, max_tokens: 300 },
+        { model: versions.read, messages: readMessages(request), temperature: 0, max_tokens: 300 },
         signal,
       );
       if (!sent.ok) return sent;
@@ -200,4 +230,14 @@ export function createLiveIntentEngine(options: LiveIntentEngineOptions): Intent
       return { ok: true, values, tokens: typeof tokens === 'number' ? tokens : null };
     },
   };
+}
+
+/**
+ * The live engine asking the vendors for a candidate version in place of the
+ * pinned one, for one measurement (`npm run intent:measure -- --candidate`,
+ * BCPLA-114). Only the measurement builds it: `createIntegrations()`, and so
+ * the intent box, never does.
+ */
+export function createCandidateIntentEngine(options: LiveIntentEngineOptions, candidate: Candidate): IntentEngine {
+  return liveEngine(options, 'candidate-intent-engine', candidateVersions({ decide: JEV_MODEL, read: GRUNDEN_MODEL }, candidate));
 }

@@ -6,6 +6,13 @@
         "playwright",
         "run-test-mcp-server"
       ]
+    },
+    "langfuse": {
+      "type": "http",
+      "url": "http://localhost:3300/api/public/mcp",
+      "headers": {
+        "Authorization": "Basic cGstbGYtYmVlZmNha2UtbG9jYWw6c2stbGYtYmVlZmNha2UtbG9jYWw="
+      }
     }
   }
 }

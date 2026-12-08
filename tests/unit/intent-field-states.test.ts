@@ -170,11 +170,10 @@ function field(card: IntentCard, id: string): CardField {
   return found;
 }
 
-/** The members the decision model was offered, by the names in its option labels. */
+/** The members the decision model was offered, by the names in its option labels: in step 2, Freeze's fields. */
 function offered(engine: FakeIntentEngine): string[] {
-  const question = (engine.calls[0]?.asked as Record<string, { options?: Record<string, string> }>)[
-    'freeze-subscription.member'
-  ];
+  const asked = engine.calls.map((call) => call.asked as Record<string, { options?: Record<string, string> }>);
+  const question = asked.find((questions) => 'freeze-subscription.member' in questions)?.['freeze-subscription.member'];
   return Object.keys(question?.options ?? {}).map((label) => label.split(',')[0] as string);
 }
 

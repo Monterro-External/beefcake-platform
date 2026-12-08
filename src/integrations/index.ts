@@ -10,7 +10,9 @@ import { type FakeIntentScript, createFakeIntentEngine } from './intent/fake-eng
 import { createLiveIntentEngine } from './intent/live-engine';
 import { type IntentEnv, liveIntentKeys, observeIntentEngine } from './intent/select';
 import { createFakeTraceLog } from './langfuse/fake-trace-log';
-import { createLiveTraceLog } from './langfuse/live-trace-log';
+import { createLangfuseRequest, createLiveTraceLog } from './langfuse/live-trace-log';
+import { createFakeReadingLangfuse } from './langfuse/fake-reading';
+import { type ReadingLangfuse, createReadingLangfuse } from './langfuse/reading';
 import { langfuseKeys } from './langfuse/select';
 import { createFakePsp } from './payment/fake-psp';
 import { accessProviders } from './access/registry';
@@ -39,6 +41,11 @@ export interface Integrations {
    * in-memory fake, or Langfuse whenever its three settings are set (ADR-0010).
    */
   readonly traceLog: TraceLog;
+  /**
+   * The weekly reading's client (BCPLA-107): the in-memory fake, or Langfuse
+   * whenever its three settings are set, as the trace log.
+   */
+  readonly reading: ReadingLangfuse;
 }
 
 export interface IntegrationOptions {
@@ -65,6 +72,11 @@ function traceLog(options: IntegrationOptions): TraceLog {
   return keys === null ? createFakeTraceLog() : createLiveTraceLog(keys);
 }
 
+function reading(options: IntegrationOptions): ReadingLangfuse {
+  const keys = langfuseKeys(options.env ?? process.env);
+  return keys === null ? createFakeReadingLangfuse() : createReadingLangfuse(createLangfuseRequest(keys));
+}
+
 export function createIntegrations(options: IntegrationOptions = {}): Integrations {
   return {
     payments: createFakePsp({ failureRate: options.failureRate, salt: options.salt }),
@@ -73,6 +85,7 @@ export function createIntegrations(options: IntegrationOptions = {}): Integratio
     sms: createFakeSender({ channel: 'sms', salt: options.salt }),
     intent: intentEngine(options),
     traceLog: traceLog(options),
+    reading: reading(options),
   };
 }
 
@@ -84,6 +97,8 @@ export {
   type FakeIntentEngine,
   type FakeIntentScript,
   type ScriptedAnswer,
+  FAKE_DECIDE_TOKENS,
+  FAKE_READ_TOKENS,
   createFakeIntentEngine,
   parseFakeIntentScript,
 } from './intent/fake-engine';
@@ -92,8 +107,11 @@ export {
   type IntentFetch,
   type LiveIntentEngineOptions,
   GRUNDEN_MODEL,
+  INTENT_MODEL_PRICES,
   JEV_MODEL,
+  createCandidateIntentEngine,
   createLiveIntentEngine,
+  intentModelPrices,
 } from './intent/live-engine';
 export { type IntentEnv, type LiveIntentKeys, liveIntentKeys, observeIntentEngine } from './intent/select';
 export { type FakeTraceLog, type FakeTraceLogOptions, createFakeTraceLog } from './langfuse/fake-trace-log';

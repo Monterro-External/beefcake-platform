@@ -178,3 +178,74 @@ Scope: `tests/e2e/`. Spec headers, tags and recorded evidence are in
 - Sign in with `signIn` and a persona cookie; drive the switcher only when it is
   under test.
 - Test as a black box: through the browser and SQL, importing nothing from `src`.
+
+## AI features
+
+Scope: any feature that asks an outside model, from its first pull request. The
+intent box is the example for every rule (ADR-0010). Its words (phrase, phrase
+kind, phrase set, measurement, must-pass phrase, candidate version, outcome) are
+in `docs/domain-glossary.md` under "Measuring the intent engine"; a new feature
+uses the same words for its own tasks.
+
+- Keep a phrase set in the repo as plain data: every phrase kind for every task
+  in every language, each phrase with its expected answer. Holding back counts as
+  much as acting: phrases whose right answer is no action (not allowed, no
+  intent, off-topic, nonsense) are in it from the start. A copy in Langfuse is a
+  copy. Example: `tests/intent-phrases/phrases.json`, scored by `scoreAnswer()`
+  in `src/domain/intent-evals.ts`.
+- Mark must-pass phrases: the ones whose mistake is costly. A must-pass phrase
+  wrong in any run fails the measurement, whatever the average. Every phrase
+  whose right answer is holding back is one, and so is a costly mistake taken
+  from real use. Example: the must-pass flag on each phrase in
+  `tests/intent-phrases/phrases.json` (BCPLA-102).
+- Quote a measurement in the pull request that changes a pinned model version,
+  a model's wording, a cut-off or the catalogue of tasks. Commit the result and
+  its summary beside the phrase set, run each phrase several times, and change
+  one of the four per pull request. Example: `npm run intent:measure`
+  (`runMeasurement()` in `src/intent-measure/run.ts`, `INTENT_BAR.runs` in
+  `src/domain/intent-evals.ts`), quoted from
+  `tests/intent-phrases/results/2026-12-01-summary.md`.
+- Pin each model version as a constant in code with no environment override,
+  so switching is a pull request with a measurement. Measure a candidate version
+  beside the pinned one before switching; the feature itself only ever calls the
+  pinned one. Example: `JEV_MODEL` and `GRUNDEN_MODEL` in
+  `src/integrations/intent/live-engine.ts`, and
+  `npm run intent:measure -- --candidate decide=<version>` (or `read=`), which
+  asks `createCandidateIntentEngine()` for that run only and sets the result
+  beside the latest measurement of the pinned versions.
+- Settle recording before launch: what is masked before it leaves, how many days
+  a trace is kept, the job that deletes it, and how one tenant's traces are
+  erased. Example: `maskPersonalData()` and `TRACE_RETENTION_DAYS` in
+  `src/domain/intent-log.ts`, `intentLogRetentionJob` and
+  `intentLogEraseTenantJob` in `src/jobs/`.
+- Name an owner and a weekly reading in the Spec before launch: the product
+  owner decides the bar and what blocks a change, a subject expert (the pilot's
+  CSM) reads a sample of traces every week, and an engineer automates the rest.
+  Example: the roles and the rhythm in BCPLA-101 (100 traces in the first week,
+  20 a week after), run by `docs/runbooks/intent-box-weekly-reading.md`.
+- Turn mistakes from real use into phrases while their traces still exist:
+  masks replaced by seed values, the trace's date as the source. Once every
+  language passes everything, add harder phrases. Example: the last paragraph of
+  ADR-0010; the reading routine in
+  `docs/runbooks/intent-box-weekly-reading.md` (`npm run intent:reading`).
+- Write every description in the intent catalogue (intents, signposts,
+  Something else, views) to one template of three to five sentences (ADR-0011):
+  the task in the glossary's words; `Staff may write:` with the words staff
+  type for it in each of the five languages, each found in a tuning phrase for
+  that entry and language, never one only held out; and, only when the last
+  measurement's confused pairs show this entry's asks taken for another,
+  `Not this task:` naming that entry (`<name> or <name>` for two). A view
+  phrase counts for Something else in the intent question, and for its own
+  view in the view map (`viewOfPhrase()`). Change descriptions
+  and cut-offs in separate pull requests. Example:
+  `src/domain/intent-catalogue/intents/show-subscription.ts`, checked by
+  `descriptionProblems()` in `src/domain/intent-descriptions.ts`; the pairs
+  are under "Confused pairs" in the measurement summary (`confusedPairs()`).
+
+  ```ts
+  description:
+    'Staff want to see, show or look at a member’s subscription: its plan, price, binding period, access card and status. ' +
+    'Showing or looking at a subscription is this task, not cancelling it. ' +
+    'Staff may write: sv "visa", "medlemskap"; no "vis", "medlemskapet"; fi "näytä", "jäsenyys"; da "vis", "medlemskab"; en "show", "subscription". ' +
+    'Not this task: Give notice on a subscription.',
+  ```

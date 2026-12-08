@@ -21,6 +21,8 @@ data/*.db-shm
 data/*.db-wal
 data/.last-seed.json
 data/*.log
+# Phrase drafts from real use: worked on, then added to the phrase set (npm run intent:reading)
+data/phrase-drafts/
 
 .env
 .env.local
@@ -31,3 +33,6 @@ data/*.log
 
 # Aspire local state
 .aspire/
+
+# Local Claude Code settings
+.claude/settings.local.json
