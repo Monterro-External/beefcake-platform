@@ -103,11 +103,17 @@ sentences about behaviour.
 
 ## What not to touch without talking to someone
 
-- `src/db/repositories/scope.ts`. The isolation guarantee lives there.
-- `src/domain/money.ts`. Every amount in the company goes through it.
+- `src/db/repositories/scope.ts`. The isolation guarantee lives there. Needs a
+  code owner's approval (`.github/CODEOWNERS`).
+- `src/domain/money.ts`. Every amount in the company goes through it. Needs a
+  code owner's approval.
 - The defaults in `src/domain/tenant-settings.ts`. A changed default reaches all
-  340 tenants at once.
+  340 tenants at once. Needs a code owner's approval on the whole file.
+- `.github/CODEOWNERS` itself. Needs a code owner's approval, so the
+  protection above can't be removed in the same pull request that uses the
+  gap.
 - `src/db/migrations/`. Applied in order, never edited after they have run
   anywhere. Add a new one. Enforced by the migration check, a step of the
   "Lint, typecheck, unit tests" CI job on every pull request
-  (`.github/scripts/migration-check.cjs`); there is no override.
+  (`.github/scripts/migration-check.cjs`), not code-owner review; there is no
+  override.
