@@ -20,6 +20,25 @@ const NO_ENUM = {
   message: 'Use a string-literal union or an as-const array in src/domain instead of enum.',
 };
 
+// Pure domain (docs/agents/rules.md): a domain function takes the instant as
+// an argument, so it is replayable and testable without a clock. `new Date(x)`
+// turns a passed-in value into a date and stays allowed; only the
+// zero-argument form reads the real clock (BCPLA-131).
+const DOMAIN_NO_CLOCK_NEW_DATE = {
+  selector: "NewExpression[callee.name='Date'][arguments.length=0]",
+  message: 'Domain code takes the instant in. Pass it as an argument instead of new Date().',
+};
+
+const DOMAIN_NO_CLOCK_IMPORT_MESSAGE =
+  'Keep domain code free of the database and the app clock (docs/agents/rules.md, Pure domain). ' +
+  'Import only other domain modules (@/domain/*), the seeded random generator (@/lib/rng), relative paths and npm packages; pass anything else in as an argument.';
+
+const DOMAIN_NO_DATE_NOW_MESSAGE =
+  'Domain code takes the instant in. Pass it as an argument instead of Date.now().';
+
+const SEED_NO_MATH_RANDOM_MESSAGE =
+  'The seed must stay deterministic. Use createRng from src/lib/rng.ts instead of Math.random, so the same --seed and --today give an identical database.';
+
 const config = [
   {
     ignores: [
@@ -44,9 +63,68 @@ const config = [
     rules: { 'no-restricted-syntax': ['error', UTC_DAY, NO_ENUM] },
   },
   {
-    // dates.ts is exempt from UTC_DAY above, not from the enum ban.
+    // dates.ts is exempt from UTC_DAY above, not from the enum ban or the
+    // zero-argument new Date() ban: it still builds day boundaries, never
+    // reads the clock itself.
     files: ['src/domain/dates.ts'],
-    rules: { 'no-restricted-syntax': ['error', NO_ENUM] },
+    rules: { 'no-restricted-syntax': ['error', DOMAIN_NO_CLOCK_NEW_DATE, NO_ENUM] },
+  },
+  {
+    // Repeats UTC_DAY and NO_ENUM from the block above: a later block's
+    // no-restricted-syntax replaces an earlier one's for files both match,
+    // it does not merge with it (BCPLA-131).
+    files: ['src/domain/**/*.ts'],
+    ignores: ['src/domain/dates.ts'],
+    rules: {
+      'no-restricted-syntax': ['error', DOMAIN_NO_CLOCK_NEW_DATE, UTC_DAY, NO_ENUM],
+    },
+  },
+  {
+    // Pure domain (docs/agents/rules.md): no database, no app clock, no other
+    // app module. An allowlist, not a denylist of @/db and @/lib/clock,
+    // because the app clock module itself imports the database client: a
+    // denylist alone would miss it, and the allowlist also catches a new
+    // impure dependency under a name this rule never named (BCPLA-131).
+    // Applies to dates.ts too: it is domain code like everything else here.
+    files: ['src/domain/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              // Every @/ import except another domain module or the seeded
+              // random generator. A gitignore-style `group` with negation
+              // (`['@/**', '!@/domain/**']`) cannot re-include a path once a
+              // broader pattern already excludes it, so this uses `regex`
+              // instead (verified against the ESLint Node API).
+              regex: '^@/(?!domain/|lib/rng$)',
+              message: DOMAIN_NO_CLOCK_IMPORT_MESSAGE,
+            },
+          ],
+          paths: [
+            { name: 'drizzle-orm', message: DOMAIN_NO_CLOCK_IMPORT_MESSAGE },
+            { name: 'better-sqlite3', message: DOMAIN_NO_CLOCK_IMPORT_MESSAGE },
+          ],
+        },
+      ],
+      'no-restricted-properties': [
+        'error',
+        { object: 'Date', property: 'now', message: DOMAIN_NO_DATE_NOW_MESSAGE },
+      ],
+    },
+  },
+  {
+    // The seed must be deterministic: the same --seed and --today give an
+    // identical database. Math.random stays allowed everywhere else, for
+    // example runtime id generation (docs/agents/rules.md, The seed).
+    files: ['src/db/seed/**/*.ts'],
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        { object: 'Math', property: 'random', message: SEED_NO_MATH_RANDOM_MESSAGE },
+      ],
+    },
   },
   {
     // Failures go to the errors table through recordError(); CLIs write to

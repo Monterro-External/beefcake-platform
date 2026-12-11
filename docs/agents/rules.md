@@ -94,12 +94,18 @@ Nothing is hardcoded to a date; every date is an offset from `today`. Never use
 `Math.random` under `src/db/seed`: use `createRng` from `src/lib/rng.ts`, and
 `unitFor` rather than dividing a raw hash, or successive draws keyed on a counter
 come out correlated. New seed data gets an invariant in `tests/unit/seed.test.ts`.
+Lint enforces this: a `Math.random` call under `src/db/seed` fails `npm run
+lint`. It stays allowed outside the seed, for example for runtime ids.
 
 ### Pure domain, tested domain
 
 `src/domain/` has no database, no clock, no `new Date()` without an argument.
 Pass the instant in. Everything there has tests in `tests/unit/`, named as
-sentences about behaviour.
+sentences about behaviour. Lint enforces this: outside `src/domain/` and
+`src/lib/rng.ts`, an import from an app module, plus `drizzle-orm` and
+`better-sqlite3` directly, `Date.now()`, and a zero-argument `new Date()` all
+fail `npm run lint`. `new Date(x)` and a relative or npm-package import stay
+allowed.
 
 ## What not to touch without talking to someone
 
