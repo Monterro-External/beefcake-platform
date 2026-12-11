@@ -108,4 +108,6 @@ sentences about behaviour.
 - The defaults in `src/domain/tenant-settings.ts`. A changed default reaches all
   340 tenants at once.
 - `src/db/migrations/`. Applied in order, never edited after they have run
-  anywhere. Add a new one.
+  anywhere. Add a new one. Enforced by the migration check, a step of the
+  "Lint, typecheck, unit tests" CI job on every pull request
+  (`.github/scripts/migration-check.cjs`); there is no override.
