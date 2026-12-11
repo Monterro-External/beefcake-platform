@@ -31,13 +31,6 @@ application behavior.
     `test.use(recordEvidence)` from `tests/e2e/evidence.ts`. The Gherkin lives on the BCPLA Spec issue; the
     test title must equal its scenario name, id included (`AS-1 …`), word for word.
   - Always use best practices from the log when generating tests.
-  - Take setup data from the seed through the lookups in `tests/e2e/helpers.ts`, which open the database
-    read-only. When a scenario needs a row the seed lacks, stop and report it: the seed gains it (see the
-    `helpers.ts` header), not the test.
-  - A test for a screen that is not built yet carries `@wip`, which CI leaves out.
-  - Run each test with `test_run` right after writing it. Fix it until it passes, or tag it `@wip`
-    when the screen is not built yet. A test that has not run is not done.
-- Finish with `browser_close`, for the same reason the planner does.
 
    <example-generation>
    For following plan:
@@ -71,3 +64,5 @@ application behavior.
    });
    ```
    </example-generation>
+
+Before your first tool call, read `docs/testing/test-agents.md`: this repository's rules for the test agents.

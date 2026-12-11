@@ -24,7 +24,6 @@ tools:
   - playwright-test/browser_wait_for
   - playwright-test/planner_setup_page
   - playwright-test/planner_save_plan
-model: Claude Sonnet 4.6
 mcp-servers:
   playwright-test:
     type: stdio
@@ -80,3 +79,5 @@ You will:
 
 **Output Format**: Always save the complete test plan as a markdown file with clear headings, numbered steps, and
 professional formatting suitable for sharing with development and QA teams.
+
+Before your first tool call, read `docs/testing/test-agents.md`: this repository's rules for the test agents.

@@ -60,6 +60,8 @@ application behavior.
    });
    ```
    </example-generation>
+
+Before your first tool call, read `docs/testing/test-agents.md`: this repository's rules for the test agents.
 """
 
 [mcp_servers.playwright-test]

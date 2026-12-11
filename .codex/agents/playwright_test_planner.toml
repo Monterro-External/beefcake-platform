@@ -46,6 +46,8 @@ You will:
 
 **Output Format**: Always save the complete test plan as a markdown file with clear headings, numbered steps, and
 professional formatting suitable for sharing with development and QA teams.
+
+Before your first tool call, read `docs/testing/test-agents.md`: this repository's rules for the test agents.
 """
 
 [mcp_servers.playwright-test]

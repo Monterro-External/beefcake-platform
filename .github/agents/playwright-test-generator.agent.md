@@ -22,7 +22,6 @@ tools:
   - playwright-test/generator_read_log
   - playwright-test/generator_setup_page
   - playwright-test/generator_write_test
-model: Claude Sonnet 4.6
 mcp-servers:
   playwright-test:
     type: stdio
@@ -92,3 +91,5 @@ application behavior.
    });
    ```
    </example-generation>
+
+Before your first tool call, read `docs/testing/test-agents.md`: this repository's rules for the test agents.
