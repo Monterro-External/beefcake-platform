@@ -13,8 +13,7 @@ import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const SOURCE = join(ROOT, '.agents', 'skills');
-const TARGET = join(ROOT, '.claude', 'skills');
+const folders = (root) => ({ source: join(root, '.agents', 'skills'), target: join(root, '.claude', 'skills') });
 
 /** Files of .claude/skills that are not skills and have no source. */
 export const OWN_FILES = ['README.md', '.gitkeep'];
@@ -62,17 +61,9 @@ function readListing(dir, { followLinks }) {
 }
 
 /** Paths under .claude/skills that git tracks, relative to that folder. */
-function trackedInTarget() {
-  const out = execFileSync('git', ['ls-files', '-z', '--', '.claude/skills'], { cwd: ROOT, encoding: 'utf8' });
+function trackedInTarget(root) {
+  const out = execFileSync('git', ['ls-files', '-z', '--', '.claude/skills'], { cwd: root, encoding: 'utf8' });
   return new Set(out.split('\0').filter(Boolean).map((path) => path.slice('.claude/skills/'.length)));
-}
-
-function copyFromSource(path) {
-  const from = join(SOURCE, path);
-  const to = join(TARGET, path);
-  mkdirSync(dirname(to), { recursive: true });
-  copyFileSync(from, to);
-  chmodSync(to, statSync(from).mode & 0o777);
 }
 
 /** Removes folders left empty under .claude/skills, deepest first. */
@@ -86,44 +77,58 @@ function removeEmptyFolders(dir) {
   }
 }
 
-const compareNow = () =>
-  compareSkills(readListing(SOURCE, { followLinks: true }), readListing(TARGET, { followLinks: false }));
+/** The differences between the two folders of the repository at `root`. */
+export function checkSkills(root = ROOT) {
+  const { source, target } = folders(root);
+  return compareSkills(readListing(source, { followLinks: true }), readListing(target, { followLinks: false }));
+}
 
-function sync() {
-  const tracked = trackedInTarget();
-  const sourcePaths = Object.keys(readListing(SOURCE, { followLinks: true }));
+/**
+ * Rewrites .claude/skills under `root` to mirror .agents/skills.
+ * @returns {{ untracked: string[] }} paths with no source that git does not track, left alone
+ */
+export function syncSkills(root = ROOT) {
+  const { source, target } = folders(root);
+  mkdirSync(target, { recursive: true });
+  const tracked = trackedInTarget(root);
+  const sourcePaths = Object.keys(readListing(source, { followLinks: true }));
   // A file where the source has a folder, such as a Windows checkout's stand-in
   // for a symlink, is never a personal skill: it goes whether git tracks it or not.
-  const blocksFolder = (path) => sourcePaths.some((source) => source.startsWith(`${path}/`));
+  const blocksFolder = (path) => sourcePaths.some((each) => each.startsWith(`${path}/`));
   const hasSource = (path) => sourcePaths.includes(path) || blocksFolder(path);
   const untracked = [];
   // Links and tracked files with no source go first, so a folder can take their place.
-  // An untracked link or file with no source is someone's own: warn, never delete.
-  for (const { path, kind } of compareNow()) {
+  // An untracked link or file with no source is someone's own: report it, never delete.
+  for (const { path, kind } of checkSkills(root)) {
     if (kind !== 'symlink' && kind !== 'extra') continue;
-    if (tracked.has(path) || hasSource(path)) rmSync(join(TARGET, path));
+    if (tracked.has(path) || hasSource(path)) rmSync(join(target, path));
     else untracked.push(path);
   }
   // Before copying: a source file may now sit where the mirror had a folder.
-  removeEmptyFolders(TARGET);
-  for (const { path, kind } of compareNow()) {
-    if (kind === 'missing' || kind === 'content' || kind === 'mode') copyFromSource(path);
+  removeEmptyFolders(target);
+  for (const { path, kind } of checkSkills(root)) {
+    if (kind !== 'missing' && kind !== 'content' && kind !== 'mode') continue;
+    const from = join(source, path);
+    const to = join(target, path);
+    mkdirSync(dirname(to), { recursive: true });
+    copyFileSync(from, to);
+    chmodSync(to, statSync(from).mode & 0o777);
   }
-  for (const path of untracked) {
-    console.warn(`left alone, not tracked by git: .claude/skills/${path} (personal skills belong in ~/.claude/skills/)`);
-  }
-}
-
-function check() {
-  const differences = compareNow();
-  if (differences.length === 0) return true;
-  console.error('.claude/skills/ does not mirror .agents/skills/:');
-  for (const { path, kind } of differences) console.error(`  ${kind.padEnd(7)} .claude/skills/${path}`);
-  console.error('Edit skills under .agents/skills/, then run `npm run skills:sync` (docs/agents/skills.md).');
-  return false;
+  return { untracked };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (process.argv.includes('--check')) process.exitCode = check() ? 0 : 1;
-  else sync();
+  if (process.argv.includes('--check')) {
+    const differences = checkSkills();
+    if (differences.length > 0) {
+      console.error('.claude/skills/ does not mirror .agents/skills/:');
+      for (const { path, kind } of differences) console.error(`  ${kind.padEnd(7)} .claude/skills/${path}`);
+      console.error('Edit skills under .agents/skills/, then run `npm run skills:sync` (docs/agents/skills.md).');
+      process.exitCode = 1;
+    }
+  } else {
+    for (const path of syncSkills().untracked) {
+      console.warn(`left alone, not tracked by git: .claude/skills/${path} (personal skills belong in ~/.claude/skills/)`);
+    }
+  }
 }

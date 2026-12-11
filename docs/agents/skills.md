@@ -40,6 +40,10 @@ The check fails on any of these:
 - an extra file,
 - a symlink.
 
+Windows has no executable bit, so the check cannot see a mode difference there.
+If CI reports `mode` for a path, run `git update-index --chmod=+x <path>` (or
+`-x`) on the copy under `.claude/skills/` and commit.
+
 It runs in CI (the "Skills in sync" step of the `check` job). It also runs in
 `.githooks/pre-commit` when the commit touches `.agents/skills/` or
 `.claude/skills/`.
