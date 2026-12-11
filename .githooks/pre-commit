@@ -8,3 +8,15 @@ if [ -n "$staged" ]; then
   echo "$staged" | xargs npx eslint
 fi
 npm run -s typecheck
+
+# .claude/skills/ is generated from .agents/skills/ (docs/agents/skills.md).
+# The check reads the working tree, so the commit must hold all of it.
+if [ -n "$(git diff --cached --name-only -- .agents/skills .claude/skills)" ]; then
+  npm run -s skills:check
+  unstaged=$(git diff --name-only -- .agents/skills .claude/skills; git ls-files --others --exclude-standard -- .agents/skills .claude/skills)
+  if [ -n "$unstaged" ]; then
+    echo "Skills changed but not staged; the commit would not match CI's check (docs/agents/skills.md):" >&2
+    echo "$unstaged" | sed 's/^/  /' >&2
+    exit 1
+  fi
+fi
