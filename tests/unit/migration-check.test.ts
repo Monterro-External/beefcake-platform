@@ -5,11 +5,15 @@
  * `docs/agents/rules.md`: "never edited after it has run anywhere. Add a new one."
  */
 
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const require = createRequire(import.meta.url);
-const { findMigrationViolations, isMigrationFile, formatViolations, FIX } = require('../../.github/scripts/migration-check.cjs');
+const { findMigrationViolations, isMigrationFile, formatViolations, gitChanges, FIX } = require('../../.github/scripts/migration-check.cjs');
 
 const JOURNAL_PATH = 'src/db/migrations/meta/_journal.json';
 
@@ -48,12 +52,44 @@ describe('the migration check', () => {
     expect(violations).toEqual([]);
   });
 
-  it('passes editing a migration that was added in the same pull request', () => {
-    // Against the merge base this file never existed, so the diff still says "added".
-    const violations = findMigrationViolations(input({
-      changes: [{ status: 'added', path: 'src/db/migrations/0003_new.sql' }],
-    }));
-    expect(violations).toEqual([]);
+  it('treats a migration added by the pull request then edited later in the same pull request as added, not modified, against a real git history', () => {
+    // findMigrationViolations trusts gitChanges' status. The case this guards
+    // is gitChanges itself, not the pure function: a file added in one commit
+    // and edited again in a later commit of the same PR must still show up
+    // as "added" when diffed merge-base...head, because `git diff -M <merge-base>
+    // <head>` compares trees, not commit-by-commit. A real git repo is the
+    // only thing that can prove that, so this drives gitChanges with real git
+    // instead of a fake exec.
+    const dir = mkdtempSync(join(tmpdir(), 'beefcake-migration-check-'));
+    try {
+      const exec = (args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
+      exec(['init', '-q', '-b', 'main']);
+      exec(['config', 'user.email', 'test@example.com']);
+      exec(['config', 'user.name', 'Test']);
+
+      writeFileSync(join(dir, 'README.md'), 'base\n');
+      exec(['add', '.']);
+      exec(['commit', '-q', '-m', 'base']);
+      const mergeBase = exec(['rev-parse', 'HEAD']).trim();
+
+      mkdirSync(join(dir, 'src/db/migrations'), { recursive: true });
+      writeFileSync(join(dir, 'src/db/migrations/0003_new.sql'), 'select 1;\n');
+      exec(['add', '.']);
+      exec(['commit', '-q', '-m', 'add migration (PR commit 1)']);
+
+      writeFileSync(join(dir, 'src/db/migrations/0003_new.sql'), 'select 1; -- tweak\n');
+      exec(['add', '.']);
+      exec(['commit', '-q', '-m', 'tweak the same migration (PR commit 2)']);
+      const head = exec(['rev-parse', 'HEAD']).trim();
+
+      const changes = gitChanges(mergeBase, head, exec);
+      expect(changes).toEqual([{ status: 'added', path: 'src/db/migrations/0003_new.sql' }]);
+
+      const violations = findMigrationViolations(input({ changes }));
+      expect(violations).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('passes appending a new entry to the journal', () => {

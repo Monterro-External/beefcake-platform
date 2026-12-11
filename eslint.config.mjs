@@ -39,6 +39,14 @@ const DOMAIN_NO_DATE_NOW_MESSAGE =
 const SEED_NO_MATH_RANDOM_MESSAGE =
   'The seed must stay deterministic. Use createRng from src/lib/rng.ts instead of Math.random, so the same --seed and --today give an identical database.';
 
+// The selectors every block below starts from. Each no-restricted-syntax
+// array spreads this instead of listing UTC_DAY and NO_ENUM again, so a
+// selector added here reaches every block without having to be copied into
+// each one by hand. dates.ts is the one block that drops a base selector
+// (UTC_DAY); it does that by filtering this list, not by leaving it out of
+// a hand-written array (BCPLA-131 review).
+const BASE_SELECTORS = [UTC_DAY, NO_ENUM];
+
 const config = [
   {
     ignores: [
@@ -60,23 +68,31 @@ const config = [
     // a later block's no-restricted-syntax replaces this one, never adds to it.
     files: ['src/**/*.ts', 'src/**/*.tsx', 'scripts/**/*.ts'],
     ignores: ['src/domain/dates.ts'],
-    rules: { 'no-restricted-syntax': ['error', UTC_DAY, NO_ENUM] },
+    rules: { 'no-restricted-syntax': ['error', ...BASE_SELECTORS] },
   },
   {
     // dates.ts is exempt from UTC_DAY above, not from the enum ban or the
     // zero-argument new Date() ban: it still builds day boundaries, never
-    // reads the clock itself.
+    // reads the clock itself. Drop UTC_DAY from BASE_SELECTORS rather than
+    // writing out the rest by hand, so it still gets any selector later
+    // added to the base.
     files: ['src/domain/dates.ts'],
-    rules: { 'no-restricted-syntax': ['error', DOMAIN_NO_CLOCK_NEW_DATE, NO_ENUM] },
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        DOMAIN_NO_CLOCK_NEW_DATE,
+        ...BASE_SELECTORS.filter((selector) => selector !== UTC_DAY),
+      ],
+    },
   },
   {
-    // Repeats UTC_DAY and NO_ENUM from the block above: a later block's
-    // no-restricted-syntax replaces an earlier one's for files both match,
-    // it does not merge with it (BCPLA-131).
+    // Spreads BASE_SELECTORS from above instead of repeating UTC_DAY and
+    // NO_ENUM: a later block's no-restricted-syntax replaces an earlier
+    // one's for files both match, it does not merge with it (BCPLA-131).
     files: ['src/domain/**/*.ts'],
     ignores: ['src/domain/dates.ts'],
     rules: {
-      'no-restricted-syntax': ['error', DOMAIN_NO_CLOCK_NEW_DATE, UTC_DAY, NO_ENUM],
+      'no-restricted-syntax': ['error', DOMAIN_NO_CLOCK_NEW_DATE, ...BASE_SELECTORS],
     },
   },
   {
@@ -161,8 +177,7 @@ const config = [
           message:
             'Alpha modifier on a colour token. Figma variables cannot alias a colour with a new alpha. Add an explicit tint token instead.',
         },
-        UTC_DAY,
-        NO_ENUM,
+        ...BASE_SELECTORS,
       ],
     },
   },
