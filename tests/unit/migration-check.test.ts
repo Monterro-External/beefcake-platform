@@ -32,6 +32,40 @@ function input(overrides: Partial<Parameters<typeof findMigrationViolations>[0]>
   };
 }
 
+type Exec = (args: string[]) => string;
+
+/**
+ * A throwaway git repo with identity configured, for tests that need
+ * gitChanges or readJournalAt to run against real git history rather than a
+ * hand-built fixture. Removes the repo once `run` returns.
+ */
+function withGitRepo<T>(run: (repo: { dir: string; exec: Exec }) => T): T {
+  const dir = mkdtempSync(join(tmpdir(), 'beefcake-migration-check-'));
+  try {
+    const exec: Exec = (args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
+    exec(['init', '-q', '-b', 'main']);
+    exec(['config', 'user.email', 'test@example.com']);
+    exec(['config', 'user.name', 'Test']);
+    return run({ dir, exec });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function commitAll(exec: Exec, message: string) {
+  exec(['add', '.']);
+  exec(['commit', '-q', '-m', message]);
+}
+
+/** A repo whose only commit is a migration already on the PR's merge base. Returns that commit. */
+function seedMergedMigration(dir: string, exec: Exec) {
+  writeFileSync(join(dir, 'README.md'), 'base\n');
+  mkdirSync(join(dir, 'src/db/migrations'), { recursive: true });
+  writeFileSync(join(dir, 'src/db/migrations/0000_initial_schema.sql'), 'select 1;\n');
+  commitAll(exec, 'base, with the migration already merged');
+  return exec(['rev-parse', 'HEAD']).trim();
+}
+
 describe('recognising a migration file', () => {
   it('is a SQL file or a snapshot under the migrations directory', () => {
     expect(isMigrationFile('src/db/migrations/0003_new.sql')).toBe(true);
@@ -60,26 +94,17 @@ describe('the migration check', () => {
     // <head>` compares trees, not commit-by-commit. A real git repo is the
     // only thing that can prove that, so this drives gitChanges with real git
     // instead of a fake exec.
-    const dir = mkdtempSync(join(tmpdir(), 'beefcake-migration-check-'));
-    try {
-      const exec = (args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
-      exec(['init', '-q', '-b', 'main']);
-      exec(['config', 'user.email', 'test@example.com']);
-      exec(['config', 'user.name', 'Test']);
-
+    withGitRepo(({ dir, exec }) => {
       writeFileSync(join(dir, 'README.md'), 'base\n');
-      exec(['add', '.']);
-      exec(['commit', '-q', '-m', 'base']);
+      commitAll(exec, 'base');
       const mergeBase = exec(['rev-parse', 'HEAD']).trim();
 
       mkdirSync(join(dir, 'src/db/migrations'), { recursive: true });
       writeFileSync(join(dir, 'src/db/migrations/0003_new.sql'), 'select 1;\n');
-      exec(['add', '.']);
-      exec(['commit', '-q', '-m', 'add migration (PR commit 1)']);
+      commitAll(exec, 'add migration (PR commit 1)');
 
       writeFileSync(join(dir, 'src/db/migrations/0003_new.sql'), 'select 1; -- tweak\n');
-      exec(['add', '.']);
-      exec(['commit', '-q', '-m', 'tweak the same migration (PR commit 2)']);
+      commitAll(exec, 'tweak the same migration (PR commit 2)');
       const head = exec(['rev-parse', 'HEAD']).trim();
 
       const changes = gitChanges(mergeBase, head, exec);
@@ -87,25 +112,12 @@ describe('the migration check', () => {
 
       const violations = findMigrationViolations(input({ changes }));
       expect(violations).toEqual([]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    });
   });
 
   it('reports a rename through gitChanges against a real git history', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'beefcake-migration-check-'));
-    try {
-      const exec = (args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
-      exec(['init', '-q', '-b', 'main']);
-      exec(['config', 'user.email', 'test@example.com']);
-      exec(['config', 'user.name', 'Test']);
-
-      writeFileSync(join(dir, 'README.md'), 'base\n');
-      mkdirSync(join(dir, 'src/db/migrations'), { recursive: true });
-      writeFileSync(join(dir, 'src/db/migrations/0000_initial_schema.sql'), 'select 1;\n');
-      exec(['add', '.']);
-      exec(['commit', '-q', '-m', 'base, with the migration already merged']);
-      const mergeBase = exec(['rev-parse', 'HEAD']).trim();
+    withGitRepo(({ dir, exec }) => {
+      const mergeBase = seedMergedMigration(dir, exec);
 
       exec(['mv', 'src/db/migrations/0000_initial_schema.sql', 'src/db/migrations/0000_renamed.sql']);
       exec(['commit', '-q', '-m', 'rename migration (PR commit)']);
@@ -117,25 +129,12 @@ describe('the migration check', () => {
         previousPath: 'src/db/migrations/0000_initial_schema.sql',
         path: 'src/db/migrations/0000_renamed.sql',
       }]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    });
   });
 
   it('reports a delete through gitChanges against a real git history', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'beefcake-migration-check-'));
-    try {
-      const exec = (args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
-      exec(['init', '-q', '-b', 'main']);
-      exec(['config', 'user.email', 'test@example.com']);
-      exec(['config', 'user.name', 'Test']);
-
-      writeFileSync(join(dir, 'README.md'), 'base\n');
-      mkdirSync(join(dir, 'src/db/migrations'), { recursive: true });
-      writeFileSync(join(dir, 'src/db/migrations/0000_initial_schema.sql'), 'select 1;\n');
-      exec(['add', '.']);
-      exec(['commit', '-q', '-m', 'base, with the migration already merged']);
-      const mergeBase = exec(['rev-parse', 'HEAD']).trim();
+    withGitRepo(({ dir, exec }) => {
+      const mergeBase = seedMergedMigration(dir, exec);
 
       exec(['rm', '-q', 'src/db/migrations/0000_initial_schema.sql']);
       exec(['commit', '-q', '-m', 'delete migration (PR commit)']);
@@ -143,36 +142,20 @@ describe('the migration check', () => {
 
       const changes = gitChanges(mergeBase, head, exec);
       expect(changes).toEqual([{ status: 'deleted', path: 'src/db/migrations/0000_initial_schema.sql' }]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    });
   });
 
   it('reports a modify through gitChanges against a real git history', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'beefcake-migration-check-'));
-    try {
-      const exec = (args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
-      exec(['init', '-q', '-b', 'main']);
-      exec(['config', 'user.email', 'test@example.com']);
-      exec(['config', 'user.name', 'Test']);
-
-      writeFileSync(join(dir, 'README.md'), 'base\n');
-      mkdirSync(join(dir, 'src/db/migrations'), { recursive: true });
-      writeFileSync(join(dir, 'src/db/migrations/0000_initial_schema.sql'), 'select 1;\n');
-      exec(['add', '.']);
-      exec(['commit', '-q', '-m', 'base, with the migration already merged']);
-      const mergeBase = exec(['rev-parse', 'HEAD']).trim();
+    withGitRepo(({ dir, exec }) => {
+      const mergeBase = seedMergedMigration(dir, exec);
 
       writeFileSync(join(dir, 'src/db/migrations/0000_initial_schema.sql'), 'select 2; -- edited\n');
-      exec(['add', '.']);
-      exec(['commit', '-q', '-m', 'edit migration (PR commit)']);
+      commitAll(exec, 'edit migration (PR commit)');
       const head = exec(['rev-parse', 'HEAD']).trim();
 
       const changes = gitChanges(mergeBase, head, exec);
       expect(changes).toEqual([{ status: 'modified', path: 'src/db/migrations/0000_initial_schema.sql' }]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    });
   });
 
   it('passes appending a new entry to the journal', () => {
@@ -240,43 +223,25 @@ describe('the migration check', () => {
   });
 
   it('reads the journal at a ref that has one, against a real git history', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'beefcake-migration-check-'));
-    try {
-      const exec = (args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
-      exec(['init', '-q', '-b', 'main']);
-      exec(['config', 'user.email', 'test@example.com']);
-      exec(['config', 'user.name', 'Test']);
-
+    withGitRepo(({ dir, exec }) => {
       mkdirSync(join(dir, 'src/db/migrations/meta'), { recursive: true });
       const withJournal = journal('0000_initial_schema');
       writeFileSync(join(dir, JOURNAL_PATH), JSON.stringify(withJournal));
-      exec(['add', '.']);
-      exec(['commit', '-q', '-m', 'add journal']);
+      commitAll(exec, 'add journal');
       const ref = exec(['rev-parse', 'HEAD']).trim();
 
       expect(readJournalAt(ref, exec)).toEqual(withJournal);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    });
   });
 
   it('falls back to an empty journal at a ref that has none, against a real git history', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'beefcake-migration-check-'));
-    try {
-      const exec = (args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
-      exec(['init', '-q', '-b', 'main']);
-      exec(['config', 'user.email', 'test@example.com']);
-      exec(['config', 'user.name', 'Test']);
-
+    withGitRepo(({ dir, exec }) => {
       writeFileSync(join(dir, 'README.md'), 'no journal here\n');
-      exec(['add', '.']);
-      exec(['commit', '-q', '-m', 'base, before the journal existed']);
+      commitAll(exec, 'base, before the journal existed');
       const ref = exec(['rev-parse', 'HEAD']).trim();
 
       expect(readJournalAt(ref, exec)).toEqual({ entries: [] });
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    });
   });
 
   it('lists every offending file and names the fix', () => {
