@@ -93,12 +93,14 @@ function sync() {
   // A file where the source has a folder, such as a Windows checkout's stand-in
   // for a symlink, is never a personal skill: it goes whether git tracks it or not.
   const blocksFolder = (path) => sourcePaths.some((source) => source.startsWith(`${path}/`));
+  const hasSource = (path) => sourcePaths.includes(path) || blocksFolder(path);
   const untracked = [];
   // Links and tracked files with no source go first, so a folder can take their place.
+  // An untracked link or file with no source is someone's own: warn, never delete.
   for (const { path, kind } of compareNow()) {
-    if (kind === 'symlink') rmSync(join(TARGET, path));
-    else if (kind === 'extra' && (tracked.has(path) || blocksFolder(path))) rmSync(join(TARGET, path));
-    else if (kind === 'extra') untracked.push(path);
+    if (kind !== 'symlink' && kind !== 'extra') continue;
+    if (tracked.has(path) || hasSource(path)) rmSync(join(TARGET, path));
+    else untracked.push(path);
   }
   for (const { path, kind } of compareNow()) {
     if (kind === 'missing' || kind === 'content' || kind === 'mode') copyFromSource(path);

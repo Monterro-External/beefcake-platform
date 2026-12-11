@@ -24,10 +24,10 @@ npm run skills:check   # write nothing; exit 1 and list every difference
 
 The sync copies every file byte for byte and keeps its executable bit. It also:
 
-- replaces any symlink with the files behind it,
-- deletes tracked files that have no source,
-- leaves untracked files alone and prints a warning for each. Personal skills
-  belong in `~/.claude/skills/`.
+- replaces a symlink to a skill with that skill's files,
+- deletes tracked files and links that have no source,
+- leaves untracked files and links that have no source alone, and prints a
+  warning for each. Personal skills belong in `~/.claude/skills/`.
 
 `README.md` and `.gitkeep` in `.claude/skills/` belong to the folder and are
 left alone.
