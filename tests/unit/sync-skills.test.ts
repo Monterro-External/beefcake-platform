@@ -62,6 +62,20 @@ describe('compareSkills', () => {
   });
 });
 
+// A Windows checkout without Developer Mode cannot create symlinks (EPERM): the
+// symlink cases are skipped there rather than failing on unchanged code.
+const canSymlink = (() => {
+  const dir = mkdtempSync(join(tmpdir(), 'sync-skills-probe-'));
+  try {
+    symlinkSync(dir, join(dir, 'link'));
+    return true;
+  } catch {
+    return false;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+})();
+
 describe('syncSkills', () => {
   let root = '';
   afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -91,7 +105,7 @@ describe('syncSkills', () => {
     expect(existsSync(join(root, '.claude/skills/old'))).toBe(false);
   });
 
-  it('keeps an untracked personal skill and an untracked link, and reports them', () => {
+  it.skipIf(!canSymlink)('keeps an untracked personal skill and an untracked link, and reports them', () => {
     repo({ '.agents/skills/tdd/SKILL.md': '# TDD\n' }, { '.claude/skills/mine/SKILL.md': '# Mine\n' });
     symlinkSync(tmpdir(), join(root, '.claude/skills/my-link'));
     expect(syncSkills(root)).toEqual({ untracked: ['mine/SKILL.md', 'my-link'] });
@@ -99,7 +113,7 @@ describe('syncSkills', () => {
     expect(lstatSync(join(root, '.claude/skills/my-link')).isSymbolicLink()).toBe(true);
   });
 
-  it('replaces a symlinked skill with real files', () => {
+  it.skipIf(!canSymlink)('replaces a symlinked skill with real files', () => {
     repo({ '.agents/skills/tdd/SKILL.md': '# TDD\n', '.claude/skills/.gitkeep': '' });
     symlinkSync('../../.agents/skills/tdd', join(root, '.claude/skills/tdd'));
     syncSkills(root);
