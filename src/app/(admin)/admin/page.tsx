@@ -9,7 +9,6 @@
 import Link from 'next/link';
 import { Badge, Card, PageHeader, StatTile, TD, TH, THead, TR, Table } from '@/components/ui';
 import { adminScope, tenantScope } from '@/db/repositories/scope';
-import { getDb } from '@/db/client';
 import * as tenantsRepo from '@/db/repositories/tenants';
 import * as reports from '@/export/reports';
 import { clock } from '@/lib/clock';
@@ -23,13 +22,12 @@ export default async function AdminTenants() {
   const session = await getSession();
   if (!session.isBeefcakeStaff) return null;
 
-  const db = getDb();
-  const admin = adminScope({ db, actorId: session.user.id });
+  const admin = adminScope({ actorId: session.user.id });
   const time = clock();
 
   const tenants = tenantsRepo.listTenants(admin);
   const rows = tenants.map((tenant) => {
-    const scope = tenantScope(tenant.id, { db });
+    const scope = tenantScope(tenant.id);
     const health = reports.tenantHealth(scope, time.today(timezoneForCountry(tenant.country)), time.now);
     const lastRun = reports.revenueByPeriod(scope, 1)[0] ?? null;
     const sites = tenantsRepo.listSites(scope).length;

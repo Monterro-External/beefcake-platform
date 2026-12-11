@@ -19,9 +19,11 @@
 import { cookies, headers } from 'next/headers';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { getDb } from '@/db/client';
-import { members, sites, tenants, users } from '@/db/schema';
+import { sites, tenants, users } from '@/db/schema';
 import type { Member, Site, Tenant, User } from '@/db/schema';
 import { type Scope, adminScope, impersonate, tenantScope } from '@/db/repositories/scope';
+import * as membersRepo from '@/db/repositories/members';
+import * as tenantsRepo from '@/db/repositories/tenants';
 import { SURFACE_HEADER, type Surface, parseSurface } from '@/lib/surface';
 
 export { SURFACE_PATHS, type Surface } from '@/lib/surface';
@@ -153,25 +155,17 @@ export async function getSession(): Promise<Session> {
     (userId === undefined ? undefined : db.select().from(users).where(eq(users.id, userId)).get()) ??
     defaultUser(parseSurface(requestHeaders.get(SURFACE_HEADER)));
 
-  const tenant =
-    user.tenantId === null
-      ? null
-      : (db.select().from(tenants).where(eq(tenants.id, user.tenantId)).get() ?? null);
-
-  const site =
-    user.siteId === null ? null : (db.select().from(sites).where(eq(sites.id, user.siteId)).get() ?? null);
-
-  const member =
-    user.memberId === null
-      ? null
-      : (db.select().from(members).where(eq(members.id, user.memberId)).get() ?? null);
+  const own = user.tenantId === null ? null : tenantScope(user.tenantId, { db });
+  const tenant = own === null ? null : tenantsRepo.getTenant(own);
+  const site = own === null || user.siteId === null ? null : tenantsRepo.getSite(own, user.siteId);
+  const member = own === null || user.memberId === null ? null : membersRepo.getMember(own, user.memberId);
 
   const isBeefcakeStaff = user.role === 'beefcake_admin';
   const impersonatedId = isBeefcakeStaff ? jar.get(IMPERSONATION_COOKIE)?.value : undefined;
   const impersonating =
     impersonatedId === undefined
       ? null
-      : (db.select().from(tenants).where(eq(tenants.id, impersonatedId)).get() ?? null);
+      : tenantsRepo.getTenant(tenantScope(impersonatedId, { db }));
 
   return { user, tenant, site, member, impersonating, isBeefcakeStaff };
 }

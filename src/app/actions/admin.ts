@@ -8,11 +8,8 @@
  */
 
 import { revalidatePath } from 'next/cache';
-import { eq } from 'drizzle-orm';
-import { getDb } from '@/db/client';
-import { tenants } from '@/db/schema';
 import { adminScope, tenantScope } from '@/db/repositories/scope';
-import { setSetting } from '@/db/repositories/tenants';
+import { getTenant, setSetting } from '@/db/repositories/tenants';
 import { recordEvent } from '@/db/repositories/observability';
 import { FEATURE_FLAGS, type FeatureFlag, flagKey } from '@/domain/tenant-settings';
 import { hasOwnSwitch } from '@/domain/intent-opt-in';
@@ -35,12 +32,11 @@ export async function setTenantFlag(
   // Turning the intent box on is the owner's acceptance of its sub-processors. Admin does not stand in for it.
   if (hasOwnSwitch(flag)) return { ok: false, message: `${flag} is turned on by the tenant's owner, in their Settings.` };
 
-  const db = getDb();
-  const tenant = db.select().from(tenants).where(eq(tenants.id, tenantId)).get();
-  if (tenant === undefined) return { ok: false, message: 'No such tenant.' };
+  const scope = tenantScope(tenantId, { actorId: session.user.id, actorRole: 'beefcake_admin' });
+  const tenant = getTenant(scope);
+  if (tenant === null) return { ok: false, message: 'No such tenant.' };
 
   const at = clock().now.toISOString();
-  const scope = tenantScope(tenantId, { db, actorId: session.user.id, actorRole: 'beefcake_admin' });
   setSetting(scope, flagKey(flag as FeatureFlag), String(enabled), at);
 
   recordEvent(scope, {
@@ -50,7 +46,7 @@ export async function setTenantFlag(
     payload: { flag, enabled, changed_by: session.user.email, via: 'beefcake_admin' },
     at,
   });
-  void adminScope({ db, actorId: session.user.id });
+  void adminScope({ actorId: session.user.id });
 
   revalidatePath('/admin', 'layout');
   revalidatePath('/app', 'layout');
