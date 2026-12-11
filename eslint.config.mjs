@@ -100,6 +100,60 @@ const config = [
     },
   },
   {
+    // Tenant isolation (ADR-0001, docs/agents/rules.md): tables and the db
+    // handle are reached through src/db/repositories, never directly. The one
+    // standing exception is src/export/reports.ts (ADR-0009). Type-only imports
+    // are fine.
+    //
+    // The allowlist below is the only list of exceptions. Each entry says why it
+    // is there. Add a file only with a reviewer's agreement, and take it off when
+    // its queries move into a repository (BCPLA-127, BCPLA-128, BCPLA-129).
+    // Brackets in a path are escaped: unescaped, [tenantId] is a glob class.
+    files: ['src/**/*.ts', 'src/**/*.tsx'],
+    ignores: [
+      'src/db/**',
+      'src/export/reports.ts',
+      // Raw queries still to move into repositories:
+      'src/lib/session.ts', // reads users, and joins tenants and sites, for the persona switcher
+      'src/lib/clock.ts', // reads seed_meta for the pinned today
+      'src/app/page.tsx', // reads seed_meta and counts tenants for the landing page
+      'src/app/actions/session.ts', // reads users to switch persona
+      'src/app/actions/bookings.ts', // raw bookings queries
+      'src/app/actions/subscriptions.ts', // raw freezes, members, sites, subscriptions
+      'src/app/(admin)/admin/\\[tenantId\\]/page.tsx', // reads tenant_settings rows for the override list
+      'src/app/(member)/me/page.tsx', // raw bookings query
+      'src/app/(tenant)/app/settings/page.tsx', // raw tenant_settings and users
+      'src/app/(tenant)/app/payments/\\[runId\\]/page.tsx', // raw charges, members, payment runs
+      'src/app/(tenant)/app/classes/\\[classId\\]/page.tsx', // raw bookings, members, users
+      'src/app/(tenant)/app/members/\\[memberId\\]/page.tsx', // raw bookings, classes, payment runs
+      'src/jobs/runner.ts', // inserts job_runs, reads seed_meta and tenants
+      'src/jobs/payment-run.ts', // raw charges, payment runs, receipts, subscriptions
+      'src/jobs/access-sync.ts', // raw members, plans, sites, subscriptions
+      'src/jobs/waitlist-promote.ts', // raw bookings
+      'src/export/signals.ts', // raw errors, events, payment runs, seed_meta, tenants
+      // Command lines own the process's connection: they open it and close it.
+      'src/jobs/cli.ts',
+      'src/export/cli.ts',
+      'src/export/intent-outcomes-cli.ts',
+      'src/intent-measure/cli.ts',
+    ],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '(^@/|/)db/(schema|client)$',
+              allowTypeImports: true,
+              message:
+                'Reach tables through a repository in src/db/repositories, which takes a TenantScope and guards its rows (ADR-0001). Type-only imports are fine.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // Playwright best practice: an un-awaited action or assertion passes silently.
     files: ['tests/e2e/**/*.ts'],
     languageOptions: { parserOptions: { project: './tests/e2e/tsconfig.json', tsconfigRootDir: import.meta.dirname } },

@@ -8,7 +8,6 @@
 
 import Link from 'next/link';
 import { Badge, Card, Meter, PageHeader, StatTile, TD, TH, THead, TR, Table } from '@/components/ui';
-import { getDb } from '@/db/client';
 import { adminScope, tenantScope } from '@/db/repositories/scope';
 import * as tenantsRepo from '@/db/repositories/tenants';
 import * as reports from '@/export/reports';
@@ -23,12 +22,11 @@ export default async function FleetHealth() {
   const session = await getSession();
   if (!session.isBeefcakeStaff) return null;
 
-  const db = getDb();
   const time = clock();
-  const tenants = tenantsRepo.listTenants(adminScope({ db, actorId: session.user.id }));
+  const tenants = tenantsRepo.listTenants(adminScope({ actorId: session.user.id }));
 
   const rows = tenants.map((tenant) => {
-    const scope = tenantScope(tenant.id, { db });
+    const scope = tenantScope(tenant.id);
     return { tenant, health: reports.tenantHealth(scope, time.today(timezoneForCountry(tenant.country)), time.now) };
   });
 

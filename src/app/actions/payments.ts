@@ -9,7 +9,6 @@
  */
 
 import { revalidatePath } from 'next/cache';
-import { getDb } from '@/db/client';
 import { runJob } from '@/jobs/runner';
 import { paymentRunJob } from '@/jobs/payment-run';
 import { clock } from '@/lib/clock';
@@ -26,7 +25,6 @@ export async function runPaymentsNow(): Promise<ActionResult> {
     now: clock().now,
     tenantId: tenant.id,
     quiet: true,
-    db: getDb(),
   });
 
   revalidatePath('/app', 'layout');

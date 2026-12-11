@@ -7,7 +7,6 @@
 
 import Link from 'next/link';
 import { Badge, Card, EmptyState, PageHeader, StatTile, TD, TH, THead, TR, Table } from '@/components/ui';
-import { getDb } from '@/db/client';
 import { adminScope } from '@/db/repositories/scope';
 import { errorRollup } from '@/db/repositories/observability';
 import * as tenantsRepo from '@/db/repositories/tenants';
@@ -23,8 +22,7 @@ export default async function FleetErrors() {
   const session = await getSession();
   if (!session.isBeefcakeStaff) return null;
 
-  const db = getDb();
-  const admin = adminScope({ db, actorId: session.user.id });
+  const admin = adminScope({ actorId: session.user.id });
   const time = clock();
   const since = addDays(time.today(timezoneForCountry('SE')), -30);
 
