@@ -113,4 +113,7 @@ sentences about behaviour.
   protection above can't be removed in the same pull request that uses the
   gap.
 - `src/db/migrations/`. Applied in order, never edited after they have run
-  anywhere. Add a new one. Enforced by a CI check, not code-owner review.
+  anywhere. Add a new one. Enforced by the migration check, a step of the
+  "Lint, typecheck, unit tests" CI job on every pull request
+  (`.github/scripts/migration-check.cjs`), not code-owner review; there is no
+  override.
