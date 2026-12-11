@@ -2,6 +2,8 @@
 // Mirrors .agents/skills/ (the one home for skills) into .claude/skills/ as real
 // files, because Claude Code reads only .claude/skills/ and a symlink is a
 // one-line text file on a Windows checkout (BCPLA-125, docs/agents/skills.md).
+// It sits in scripts/, not .github/scripts/ (CommonJS, CI-only), because the
+// pre-commit hook runs it too; it is ESM with no dependencies so it runs before `npm ci`.
 //
 //   node scripts/sync-skills.mjs          write the mirror
 //   node scripts/sync-skills.mjs --check  write nothing; exit 1 on any difference
