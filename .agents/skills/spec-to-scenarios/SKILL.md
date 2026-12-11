@@ -10,7 +10,7 @@ The goal is one thing: a ticket that Playwright's planner agent can plan from, a
 
 Start: `/spec-to-scenarios <spec id>`, or `/spec-to-scenarios` followed by the pasted Spec text. Given an implementation ticket instead, the skill works on its parent Spec.
 
-Before step 1, call the Skill tool twice, for "grilling" and "domain-modeling", as `/grill-with-docs` does. Every Stop below is a grilling round, and every word in it comes from the domain glossary.
+Before step 1, load the skills "grilling" and "domain-modeling", as `/grill-with-docs` does. Every Stop below is a grilling round, and every word in it comes from the domain glossary.
 
 ## Which ticket: the Spec, not the implementation tickets
 

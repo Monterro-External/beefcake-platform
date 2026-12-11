@@ -1,0 +1,5 @@
+interface:
+  display_name: "Spec to scenarios"
+  short_description: "Add criteria and Gherkin to a Spec for the Playwright planner"
+policy:
+  allow_implicit_invocation: false

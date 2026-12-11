@@ -9,7 +9,7 @@ You find patterns. The developer decides what they mean. Nothing becomes a rule 
 
 This skill builds on Matt Pocock's skills. Use them instead of re-implementing their work:
 - `grilling` for the interview loop (one question at a time, wait for the answer)
-- `domain-modeling` for glossary terms in CONTEXT.md and for ADRs
+- `domain-modeling` for glossary terms in `docs/domain-glossary.md` and for ADRs in `docs/adr/`
 - `writing-for-agents` for any edit to AGENTS.md or CLAUDE.md
 - `to-questionnaire` when a decision belongs to someone who is not present
 - `to-tickets` for optional cleanup work after a decision
