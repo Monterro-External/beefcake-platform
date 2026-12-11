@@ -107,10 +107,18 @@ branches need more than one integration before removal.
 The repository ruleset **Gitflow: protect main and develop** enforces this on
 the server for both branches: a PR is required, merge commits are the only
 allowed method, all four checks above must pass and every conversation must be
-resolved; force pushes and deletion are blocked. No approving review is
-required: GitHub counts only an Approve from a write-access account other than
-the PR's author, and Copilot's comments do not count. Nobody bypasses the
-ruleset. A separate ruleset
+resolved; force pushes and deletion are blocked. A pull request touching an
+owned path needs an approving review from a code owner: GitHub counts only an
+Approve from a write-access account other than the PR's author, and Copilot's
+comments do not count. `.github/CODEOWNERS` names phassle and
+nilshulthmonterro as owners of the tenant scope file
+(`src/db/repositories/scope.ts`), the money module (`src/domain/money.ts`),
+the tenant settings module (`src/domain/tenant-settings.ts`) and the
+code-owners file itself; migrations are not owned, since a CI check covers
+them instead. The requirement applies to `develop` once an admin turns on
+`require_code_owner_review` in the ruleset, and reaches `main` only with the
+next release, since GitHub reads code owners from the base branch. Nobody
+bypasses the ruleset. A separate ruleset
 requests a Copilot review on PRs into `develop`. Ruleset **Gitflow: release
 tags v\*** lets only admins create, move or delete `v*` tags. Change the
 rulesets in the repository's Settings → Rules, and update this section when
