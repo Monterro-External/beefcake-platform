@@ -150,6 +150,10 @@ The skills that start each step are user-invoked: an agent finishing one step na
 
 Implementing a screen from a Figma URL follows `docs/agents/design-system.md`.
 
+### Implement a Spec unattended
+
+Before a run with no one watching takes work from Linear, read `docs/agents/unattended.md`: which Specs it may take, the claim, the budget, when it is done and what to do when blocked.
+
 ## Docs
 
 - `docs/agents/rules.md`: shared engineering rules and files requiring discussion.
@@ -177,6 +181,7 @@ Implementing a screen from a Figma URL follows `docs/agents/design-system.md`.
 - `docs/agents/issue-tracker.md`: Linear via MCP; team `BCPLA`, product tickets in `BCPRO` read-only.
 - `docs/agents/triage-labels.md`: the five triage roles mapped to label strings.
 - `docs/agents/design-system.md`: implementing from Figma with `tokens/figma-map.json`.
+- `docs/agents/unattended.md`: the contract for an unattended run: what it takes, claim, budget, done, blocked.
 - `docs/testing/pr-evidence.md`: the BCPLA Spec issue holds the Gherkin, `specs/` the Playwright plans; agents and PR evidence.
 - `docs/test-tags.md`: the one list of test tags (ticket, area, type, run).
 - `docs/figma-design-system-plan.md`: the three Figma files and the plan for the library.
