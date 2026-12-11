@@ -13,6 +13,10 @@
       "headers": {
         "Authorization": "Basic cGstbGYtYmVlZmNha2UtbG9jYWw6c2stbGYtYmVlZmNha2UtbG9jYWw="
       }
+    },
+    "linear": {
+      "type": "http",
+      "url": "https://mcp.linear.app/mcp"
     }
   }
 }

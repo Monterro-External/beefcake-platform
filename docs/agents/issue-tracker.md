@@ -5,8 +5,10 @@ Issues and specs for this repo live in Linear, team **Beefcake-platform**, key
 a separate team, **Beefcake-product**, key `BCPRO` (team id
 `2bbac6b3-8328-4054-8342-a9dac07e9dab`); this repo reads them and links to them
 but never creates or moves them. All operations go through the
-Linear MCP tools, not a CLI. Their schemas are deferred: load them with
-ToolSearch (e.g. `select:mcp__claude_ai_Linear__get_issue,...`) before calling.
+Linear MCP server's tools, not a CLI: `get_issue`, `save_issue`, `list_issues`,
+`list_comments`, `save_comment`, `list_issue_labels` and `get_user`. Their prefix
+differs between harnesses, and some harnesses load tool schemas on demand, so
+find them by these names.
 
 ## Conventions
 

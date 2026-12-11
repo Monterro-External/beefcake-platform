@@ -31,6 +31,10 @@ and deliberately kept the code's vocabulary.
 
 ## Reading a design
 
+The Figma MCP server is a personal prerequisite: the repository does not declare
+it, because it needs your own Figma account and seat. Add it in your harness and
+sign in before step 1; without it, ask for the frame as a screenshot.
+
 1. Read the frame via the Figma MCP. Instances carry the component-set name and
    their variant values, e.g. `Button` with `Variant=primary, State=default`.
 2. Look the component up in `tokens/figma-map.json`. Use the `codeProp` mapping.

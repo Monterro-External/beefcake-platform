@@ -1,0 +1,9 @@
+# Project MCP servers for Codex; the same set as .mcp.json and .vscode/mcp.json.
+# Linear signs in per person: run `codex mcp login linear` once.
+[mcp_servers.linear]
+url = "https://mcp.linear.app/mcp"
+
+# The local Langfuse from the AppHost; answers only while `npm run aspire:start` runs.
+[mcp_servers.langfuse]
+url = "http://localhost:3300/api/public/mcp"
+http_headers = { Authorization = "Basic cGstbGYtYmVlZmNha2UtbG9jYWw6c2stbGYtYmVlZmNha2UtbG9jYWw=" }
