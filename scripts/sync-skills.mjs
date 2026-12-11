@@ -104,10 +104,11 @@ function sync() {
     if (tracked.has(path) || hasSource(path)) rmSync(join(TARGET, path));
     else untracked.push(path);
   }
+  // Before copying: a source file may now sit where the mirror had a folder.
+  removeEmptyFolders(TARGET);
   for (const { path, kind } of compareNow()) {
     if (kind === 'missing' || kind === 'content' || kind === 'mode') copyFromSource(path);
   }
-  removeEmptyFolders(TARGET);
   for (const path of untracked) {
     console.warn(`left alone, not tracked by git: .claude/skills/${path} (personal skills belong in ~/.claude/skills/)`);
   }
