@@ -8,3 +8,8 @@ if [ -n "$staged" ]; then
   echo "$staged" | xargs npx eslint
 fi
 npm run -s typecheck
+
+# .claude/skills/ is generated from .agents/skills/ (docs/agents/skills.md).
+if [ -n "$(git diff --cached --name-only -- .agents/skills .claude/skills)" ]; then
+  npm run -s skills:check
+fi

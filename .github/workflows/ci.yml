@@ -28,6 +28,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Plain Node, no dependencies: .claude/skills/ must mirror .agents/skills/
+      # (docs/agents/skills.md).
+      - name: Skills in sync
+        run: npm run skills:check
+
       - uses: actions/setup-node@v7
         with:
           node-version: 22
