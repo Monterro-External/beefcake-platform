@@ -40,3 +40,6 @@ data/phrase-drafts/
 # Bombadil: the fixture setup writes, traces and the e2e build folder
 bombadil/.generated/
 bombadil/out/
+
+# Verification runs (.agents/skills/verify-beefcake): evidence, state and the database backup
+data/verify/
