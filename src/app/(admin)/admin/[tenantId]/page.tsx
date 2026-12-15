@@ -23,7 +23,7 @@ import { ago, amount, amountCompact, date as formatDate, humanise, instant, inte
 import { getSession } from '@/lib/session';
 import { hasOwnSwitch } from '@/domain/intent-opt-in';
 import { DEFAULT_SETTINGS, FEATURE_FLAGS } from '@/domain/tenant-settings';
-import { tenantSettings, tenants } from '@/db/schema';
+import { tenantSettings } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import type { PlainDate } from '@/domain/dates';
 import { timezoneForCountry } from '@/jobs/runner';
@@ -41,10 +41,9 @@ export default async function AdminTenantPage({
 
   const db = getDb();
   const admin = adminScope({ db, actorId: session.user.id });
-  const tenant = db.select().from(tenants).where(eq(tenants.id, tenantId)).get();
-  if (tenant === undefined) notFound();
-
-  const scope = tenantScope(tenant.id, { db });
+  const scope = tenantScope(tenantId, { db });
+  const tenant = tenantsRepo.getTenant(scope);
+  if (tenant === null) notFound();
   const time = clock();
   const timezone = timezoneForCountry(tenant.country);
   const today = time.today(timezone);

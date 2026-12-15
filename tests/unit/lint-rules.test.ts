@@ -1,10 +1,10 @@
 /**
  * These tests run the project's real eslint.config.mjs through ESLint's Node
  * API against small snippets at virtual paths. They are the guard for the
- * two rule blocks from BCPLA-131/BCPLA-133 (pure domain, deterministic
- * seed): because they load the live config file rather than a copy of its
- * rules, deleting or weakening either block makes the matching assertions
- * below fail.
+ * rule blocks from BCPLA-131/BCPLA-133 (pure domain, deterministic seed) and
+ * BCPLA-124 (tenant isolation): because they load the live config file
+ * rather than a copy of its rules, deleting or weakening any block, or one
+ * block overriding another's rule, makes the matching assertions below fail.
  */
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -127,6 +127,46 @@ describe('pure domain lint', () => {
 
     const zeroArgDate = await lint('src/domain/dates.ts', 'export const d = new Date();\n');
     expect(zeroArgDate).toContainEqual(expect.objectContaining({ ruleId: 'no-restricted-syntax' }));
+  });
+});
+
+describe('tenant isolation lint', () => {
+  const restricted = (messages: { ruleId: string | null }[]) =>
+    messages.filter((m) => m.ruleId === '@typescript-eslint/no-restricted-imports');
+
+  it('rejects a table import outside the repositories', async () => {
+    const messages = await lint('src/app/probe.ts', "import { members } from '@/db/schema';\nexport const m = members;\n");
+    expect(messages).toContainEqual(
+      expect.objectContaining({
+        ruleId: '@typescript-eslint/no-restricted-imports',
+        message: expect.stringContaining('through a repository'),
+      }),
+    );
+  });
+
+  it('rejects a relative db handle import outside the repositories', async () => {
+    const messages = await lint('src/jobs/probe.ts', "import { getDb } from '../db/client';\nexport const d = getDb;\n");
+    expect(restricted(messages)).not.toEqual([]);
+  });
+
+  it('accepts a type-only table import', async () => {
+    const messages = await lint('src/app/probe.ts', "import type { members } from '@/db/schema';\nexport type M = typeof members;\n");
+    expect(restricted(messages)).toEqual([]);
+  });
+
+  it('accepts a table import inside the repositories', async () => {
+    const messages = await lint('src/db/repositories/probe.ts', "import { members } from '@/db/schema';\nexport const m = members;\n");
+    expect(restricted(messages)).toEqual([]);
+  });
+
+  it('rejects a relative table import in domain code', async () => {
+    const messages = await lint('src/domain/probe.ts', "import { members } from '../db/schema';\nexport const m = members;\n");
+    expect(messages).toContainEqual(
+      expect.objectContaining({
+        ruleId: '@typescript-eslint/no-restricted-imports',
+        message: expect.stringContaining('through a repository'),
+      }),
+    );
   });
 });
 
