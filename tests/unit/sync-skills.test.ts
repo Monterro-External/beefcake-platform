@@ -126,4 +126,10 @@ describe('syncSkills', () => {
     syncSkills(root);
     expect(read('.claude/skills/tdd/refs')).toBe('now a file\n');
   });
+
+  it('rebuilds the mirror when a source folder has become a file before the old copy was committed', () => {
+    repo({ '.agents/skills/tdd/refs': 'now a file\n' }, { '.claude/skills/tdd/refs/old.md': 'old\n' });
+    expect(syncSkills(root)).toEqual({ untracked: [] });
+    expect(read('.claude/skills/tdd/refs')).toBe('now a file\n');
+  });
 });

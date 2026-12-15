@@ -93,9 +93,11 @@ export function syncSkills(root = ROOT) {
   const tracked = trackedInTarget(root);
   const sourcePaths = Object.keys(readListing(source, { followLinks: true }));
   // A file where the source has a folder, such as a Windows checkout's stand-in
-  // for a symlink, is never a personal skill: it goes whether git tracks it or not.
+  // for a symlink, or a file inside a folder where the source now has a file, is
+  // never a personal skill: it goes whether git tracks it or not.
   const blocksFolder = (path) => sourcePaths.some((each) => each.startsWith(`${path}/`));
-  const hasSource = (path) => sourcePaths.includes(path) || blocksFolder(path);
+  const blocksFile = (path) => sourcePaths.some((each) => path.startsWith(`${each}/`));
+  const hasSource = (path) => sourcePaths.includes(path) || blocksFolder(path) || blocksFile(path);
   const untracked = [];
   // Links and tracked files with no source go first, so a folder can take their place.
   // An untracked link or file with no source is someone's own: report it, never delete.
