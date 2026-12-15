@@ -22,7 +22,9 @@ export const OWN_FILES = ['README.md', '.gitkeep'];
  * Compares two skill listings, each a map from a path relative to its skills
  * folder to `{ type: 'file', bytes, executable }` or `{ type: 'symlink' }`.
  * A symlink in the mirror is reported once; the files behind it are not.
- * @returns {{ path: string, kind: 'missing' | 'content' | 'mode' | 'extra' | 'symlink' }[]}
+ * A symlink in the source is `source-link`: the sync never copies through one,
+ * since its target can be any file on the machine, such as a local `.env`.
+ * @returns {{ path: string, kind: 'missing' | 'content' | 'mode' | 'extra' | 'symlink' | 'source-link' }[]}
  */
 export function compareSkills(source, target) {
   const differences = [];
@@ -31,6 +33,10 @@ export function compareSkills(source, target) {
 
   for (const link of links) differences.push({ path: link, kind: 'symlink' });
   for (const [path, want] of Object.entries(source)) {
+    if (want.type === 'symlink') {
+      differences.push({ path, kind: 'source-link' });
+      continue;
+    }
     if (behindLink(path)) continue;
     const have = target[path];
     if (!have) differences.push({ path, kind: 'missing' });
@@ -43,14 +49,14 @@ export function compareSkills(source, target) {
   return differences.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
-/** Lists every file under `dir`. A symlink in the mirror is listed, not followed. */
-function readListing(dir, { followLinks }) {
+/** Lists every file under `dir`. A symlink is listed, never followed. */
+function readListing(dir) {
   const listing = {};
   const walk = (path) => {
     for (const name of readdirSync(path)) {
       const full = join(path, name);
       const key = relative(dir, full).split(sep).join('/');
-      const stats = followLinks ? statSync(full) : lstatSync(full);
+      const stats = lstatSync(full);
       if (stats.isSymbolicLink()) listing[key] = { type: 'symlink' };
       else if (stats.isDirectory()) walk(full);
       else listing[key] = { type: 'file', bytes: readFileSync(full), executable: (stats.mode & 0o100) !== 0 };
@@ -80,7 +86,7 @@ function removeEmptyFolders(dir) {
 /** The differences between the two folders of the repository at `root`. */
 export function checkSkills(root = ROOT) {
   const { source, target } = folders(root);
-  return compareSkills(readListing(source, { followLinks: true }), readListing(target, { followLinks: false }));
+  return compareSkills(readListing(source), readListing(target));
 }
 
 /**
@@ -91,7 +97,12 @@ export function syncSkills(root = ROOT) {
   const { source, target } = folders(root);
   mkdirSync(target, { recursive: true });
   const tracked = trackedInTarget(root);
-  const sourcePaths = Object.keys(readListing(source, { followLinks: true }));
+  const sourceListing = readListing(source);
+  const sourceLinks = Object.keys(sourceListing).filter((path) => sourceListing[path].type === 'symlink');
+  if (sourceLinks.length > 0) {
+    throw new Error(`.agents/skills/ holds symlinks, which the sync never copies through: ${sourceLinks.join(', ')}`);
+  }
+  const sourcePaths = Object.keys(sourceListing);
   // A file where the source has a folder, such as a Windows checkout's stand-in
   // for a symlink, or a file inside a folder where the source now has a file, is
   // never a personal skill: it goes whether git tracks it or not.
@@ -124,13 +135,20 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const differences = checkSkills();
     if (differences.length > 0) {
       console.error('.claude/skills/ does not mirror .agents/skills/:');
-      for (const { path, kind } of differences) console.error(`  ${kind.padEnd(7)} .claude/skills/${path}`);
+      for (const { path, kind } of differences) {
+        console.error(`  ${kind.padEnd(11)} ${kind === 'source-link' ? '.agents' : '.claude'}/skills/${path}`);
+      }
       console.error('Edit skills under .agents/skills/, then run `npm run skills:sync` (docs/agents/skills.md).');
       process.exitCode = 1;
     }
   } else {
-    for (const path of syncSkills().untracked) {
-      console.warn(`left alone, not tracked by git: .claude/skills/${path} (personal skills belong in ~/.claude/skills/)`);
+    try {
+      for (const path of syncSkills().untracked) {
+        console.warn(`left alone, not tracked by git: .claude/skills/${path} (personal skills belong in ~/.claude/skills/)`);
+      }
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : error);
+      process.exitCode = 1;
     }
   }
 }

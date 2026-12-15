@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 // scripts/sync-skills.mjs is plain Node with no types; the test names what it uses.
 type Entry = { type: 'file'; bytes: Buffer; executable: boolean } | { type: 'symlink' };
 type Listing = Record<string, Entry>;
-type Difference = { path: string; kind: 'missing' | 'content' | 'mode' | 'extra' | 'symlink' };
+type Difference = { path: string; kind: 'missing' | 'content' | 'mode' | 'extra' | 'symlink' | 'source-link' };
 const { compareSkills, syncSkills } = (await import(new URL('../../scripts/sync-skills.mjs', import.meta.url).href)) as {
   compareSkills: (source: Listing, target: Listing) => Difference[];
   syncSkills: (root: string) => { untracked: string[] };
@@ -50,6 +50,10 @@ describe('compareSkills', () => {
   it('reports a symlinked skill once, as a symlink, not as every file behind it', () => {
     const source = { 'tdd/SKILL.md': file('# TDD\n'), 'tdd/tests.md': file('tests\n') };
     expect(compareSkills(source, { tdd: { type: 'symlink' } })).toEqual([{ path: 'tdd', kind: 'symlink' }]);
+  });
+
+  it('reports a symlink in .agents/skills as a source link, never as a file to copy', () => {
+    expect(compareSkills({ 'tdd/SKILL.md': { type: 'symlink' } }, {})).toEqual([{ path: 'tdd/SKILL.md', kind: 'source-link' }]);
   });
 
   it('fails on the one-line file a Windows checkout leaves for a symlink', () => {
@@ -128,6 +132,13 @@ describe('syncSkills', () => {
     expect(read('.claude/skills/tdd/refs')).toBe('now a file\n');
   });
 
+  it.skipIf(!canSymlink)('refuses to copy through a symlink in .agents/skills, such as one to a local .env', () => {
+    repo({ '.agents/skills/tdd/SKILL.md': '# TDD\n', '.env': 'SECRET=1\n' });
+    symlinkSync('../../../.env', join(root, '.agents/skills/tdd/leak'));
+    expect(() => syncSkills(root)).toThrow(/symlinks.*tdd\/leak/);
+    expect(existsSync(join(root, '.claude/skills/tdd/leak'))).toBe(false);
+  });
+
   // Windows has no executable bit to set or read (docs/agents/skills.md).
   it.skipIf(process.platform === 'win32')('restores an executable bit the copy lost', () => {
     repo({ '.agents/skills/tdd/run.sh': 'run\n', '.claude/skills/tdd/run.sh': 'run\n' });
@@ -169,7 +180,7 @@ describe('node scripts/sync-skills.mjs', () => {
   it('--check exits 1, lists the difference and writes nothing when the mirror differs', () => {
     const result = run({ '.agents/skills/tdd/SKILL.md': '# TDD\n', '.claude/skills/tdd/SKILL.md': '# Old\n' }, '--check');
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('content .claude/skills/tdd/SKILL.md');
+    expect(result.stderr).toMatch(/content +\.claude\/skills\/tdd\/SKILL\.md/);
     expect(readFileSync(join(root, '.claude/skills/tdd/SKILL.md'), 'utf8')).toBe('# Old\n');
   });
 

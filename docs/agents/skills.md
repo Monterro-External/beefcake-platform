@@ -38,7 +38,9 @@ The check fails on any of these:
 - differing bytes,
 - a differing executable bit,
 - an extra file,
-- a symlink.
+- a symlink in `.claude/skills/`,
+- a symlink in `.agents/skills/`. The sync refuses to run while one is there:
+  its target can be any file on the machine, such as a local `.env`.
 
 Windows has no executable bit, so the check cannot see a mode difference there.
 If CI reports `mode` for a path, run `git update-index --chmod=+x <path>` (or
