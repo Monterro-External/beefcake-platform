@@ -26,6 +26,8 @@ export async function setTenantFlag(
   if (!session.isBeefcakeStaff) {
     return { ok: false, message: 'Only Beefcake staff can change a tenant flag from admin.' };
   }
+  // tenantScope throws on an empty id; a bad id from the client is a user error, not a bug.
+  if (typeof tenantId !== 'string' || tenantId.length === 0) return { ok: false, message: 'No such tenant.' };
   if (!(FEATURE_FLAGS as readonly string[]).includes(flag)) {
     return { ok: false, message: `Unknown flag: ${flag}` };
   }
