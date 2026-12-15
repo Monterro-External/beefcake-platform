@@ -18,7 +18,7 @@
 
 import { cookies, headers } from 'next/headers';
 import { and, asc, eq, isNull } from 'drizzle-orm';
-import { getDb } from '@/db/client';
+import { type Db, getDb } from '@/db/client';
 import { sites, tenants, users } from '@/db/schema';
 import type { Member, Site, Tenant, User } from '@/db/schema';
 import { type Scope, adminScope, impersonate, tenantScope } from '@/db/repositories/scope';
@@ -146,6 +146,25 @@ export function defaultUser(surface: Surface | null): User {
   return anyUser;
 }
 
+/**
+ * The tenant, site and member a user record points at, each read through the
+ * user's own tenant scope. A site or member id that belongs to another tenant
+ * resolves to null rather than to that tenant's row. Staff, who have no
+ * tenant, get null for all three.
+ */
+export function ownRecords(
+  user: Pick<User, 'tenantId' | 'siteId' | 'memberId'>,
+  db: Db,
+): Pick<Session, 'tenant' | 'site' | 'member'> {
+  if (user.tenantId === null) return { tenant: null, site: null, member: null };
+  const own = tenantScope(user.tenantId, { db });
+  return {
+    tenant: tenantsRepo.getTenant(own),
+    site: user.siteId === null ? null : tenantsRepo.getSite(own, user.siteId),
+    member: user.memberId === null ? null : membersRepo.getMember(own, user.memberId),
+  };
+}
+
 export async function getSession(): Promise<Session> {
   const db = getDb();
   const [jar, requestHeaders] = await Promise.all([cookies(), headers()]);
@@ -155,10 +174,7 @@ export async function getSession(): Promise<Session> {
     (userId === undefined ? undefined : db.select().from(users).where(eq(users.id, userId)).get()) ??
     defaultUser(parseSurface(requestHeaders.get(SURFACE_HEADER)));
 
-  const own = user.tenantId === null ? null : tenantScope(user.tenantId, { db });
-  const tenant = own === null ? null : tenantsRepo.getTenant(own);
-  const site = own === null || user.siteId === null ? null : tenantsRepo.getSite(own, user.siteId);
-  const member = own === null || user.memberId === null ? null : membersRepo.getMember(own, user.memberId);
+  const { tenant, site, member } = ownRecords(user, db);
 
   const isBeefcakeStaff = user.role === 'beefcake_admin';
   const impersonatedId = isBeefcakeStaff ? jar.get(IMPERSONATION_COOKIE)?.value : undefined;
