@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import { resolve } from 'node:path';
-import { type BrowserContext, type Locator, type Page, test as base } from '@playwright/test';
+import { type BrowserContext, type Locator, type Page, type Route, test as base } from '@playwright/test';
 import { expect } from '../evidence';
 import { type Persona, personaFor, seededToday, signIn, withDb } from '../helpers';
 
@@ -712,4 +712,38 @@ export async function touchTargetHeights(page: Page): Promise<number[]> {
   const heights: number[] = [];
   for (const control of await controls.all()) heights.push((await control.boundingBox())?.height ?? 0);
   return heights;
+}
+
+/** A server action held at the network until the test lets it through. */
+export interface HeldServerAction {
+  /** Resolves once the first server action after `holdServerAction()` has been sent. */
+  readonly arrived: Promise<void>;
+  /** Sends the held server action on to the server. */
+  release(): Promise<void>;
+}
+
+/**
+ * Holds the next server action the page sends, such as Confirm's: Next.js
+ * posts it to the page's own path with a `next-action` header. Every other
+ * request passes. End the test with `page.unrouteAll({ behavior: 'ignoreErrors' })`.
+ */
+export async function holdServerAction(page: Page): Promise<HeldServerAction> {
+  let held: Route | undefined;
+  let arrive: () => void = () => undefined;
+  const arrived = new Promise<void>((resolve) => (arrive = resolve));
+  await page.route('**/app**', async (route) => {
+    const request = route.request();
+    if (held !== undefined || request.method() !== 'POST' || request.headers()['next-action'] === undefined) {
+      await route.fallback();
+      return;
+    }
+    held = route;
+    arrive();
+  });
+  return {
+    arrived,
+    async release() {
+      await held?.continue();
+    },
+  };
 }
