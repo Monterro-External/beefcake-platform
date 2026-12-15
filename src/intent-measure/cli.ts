@@ -18,6 +18,9 @@
  * runs the same runner against the deterministic fake engine, with no keys and
  * nothing sent, so the runner itself can be checked; it writes to
  * data/intent-measure-fake/ so it is never compared with a live measurement.
+ * `--fake --langfuse` also logs that run to the Langfuse in the environment,
+ * such as the AppHost's local one: the eval loop without a model key
+ * (docs/runbooks/intent-evals-demo.md).
  *
  *   INTENT_ENGINE=live npm run intent:measure -- --candidate decide=jev-1.15.0
  *
@@ -83,6 +86,8 @@ Measure the intent engine on the phrase set, against the live models.
   --fake           Measure the deterministic fake engine instead: no keys, no
                    Langfuse, nothing sent. Tests the runner, not the models.
                    Writes to ${FAKE_RESULTS_DIR} unless --out says otherwise.
+  --langfuse       With --fake: log the run to Langfuse after all, as a live
+                   measurement would, such as to the AppHost's local one.
   --candidate decide=VERSION
   --candidate read=VERSION
                    Ask the decision or the generative model (or both, given
@@ -131,6 +136,7 @@ export function parseArgs(argv: readonly string[]): CliArgs | { readonly error: 
   let out: string | undefined;
   let langfuse = true;
   let fake = false;
+  let langfuseAsked = false;
   let withoutSomethingElse = false;
   let help = false;
   const candidates: string[] = [];
@@ -142,10 +148,8 @@ export function parseArgs(argv: readonly string[]): CliArgs | { readonly error: 
     };
     if (arg === '--help') help = true;
     else if (arg === '--no-langfuse') langfuse = false;
-    else if (arg === '--fake') {
-      fake = true;
-      langfuse = false;
-    }
+    else if (arg === '--langfuse') langfuseAsked = true;
+    else if (arg === '--fake') fake = true;
     else if (arg === '--without-something-else') withoutSomethingElse = true;
     else if (arg === '--runs') {
       runs = Number(value());
@@ -157,6 +161,8 @@ export function parseArgs(argv: readonly string[]): CliArgs | { readonly error: 
     else return { error: `Unknown option ${arg ?? ''}.` };
   }
   if (tenant === '' || out === '') return { error: '--tenant and --out take a value.' };
+  if (langfuseAsked && !langfuse) return { error: '--langfuse and --no-langfuse ask for opposite things.' };
+  if (langfuseAsked && !fake) return { error: '--langfuse is for --fake: a live measurement logs to Langfuse anyway.' };
   const candidate = candidates.length === 0 ? {} : parseCandidate(candidates);
   if ('error' in candidate) return { error: candidate.error };
   return {
@@ -165,7 +171,8 @@ export function parseArgs(argv: readonly string[]): CliArgs | { readonly error: 
     label: label === '' && withoutSomethingElse ? WITHOUT_SOMETHING_ELSE_LABEL : label,
     tenant,
     out: out ?? (fake ? FAKE_RESULTS_DIR : RESULTS_DIR),
-    langfuse,
+    // The fake logs nothing unless asked: its runs are never a measurement for a pull request.
+    langfuse: fake ? langfuseAsked : langfuse,
     fake,
     candidate,
     withoutSomethingElse,

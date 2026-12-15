@@ -684,6 +684,22 @@ describe('npm run intent:measure', () => {
     expect(parseArgs(['--fake'])).toMatchObject({ fake: true, out: 'data/intent-measure-fake', langfuse: false });
     expect(parseArgs([])).toMatchObject({ fake: false, out: 'tests/intent-phrases/results' });
   });
+
+  it('logs a run of the fake to Langfuse only when told --langfuse, and still asks no model', async () => {
+    expect(parseArgs(['--langfuse', '--fake'])).toMatchObject({ fake: true, langfuse: true });
+    expect(parseArgs(['--fake', '--langfuse', '--no-langfuse'])).toEqual({ error: '--langfuse and --no-langfuse ask for opposite things.' });
+    expect(parseArgs(['--langfuse'])).toEqual({ error: '--langfuse is for --fake: a live measurement logs to Langfuse anyway.' });
+
+    const dir = mkdtempSync(join(tmpdir(), 'beefcake-intent-measure-fake-langfuse-'));
+    const log = recordingLog();
+    const run = deps({ env: {}, log: () => (run.reached.push('log'), log), fake: () => (run.reached.push('fake'), createFakeIntentEngine()) });
+    await main(['--fake', '--langfuse', '--out', dir, '--runs', '1'], run);
+    expect(run.reached).toEqual(['log', 'fake', 'ask']);
+    expect(log.datasets).toHaveLength(1);
+    expect(log.items[0]?.experiment.name).toBe('2026-12-02 fake + fake run 1');
+    expect(log.scores.length).toBeGreaterThan(0);
+    rmSync(dir, { recursive: true, force: true });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -829,6 +845,24 @@ describe('the Langfuse log of a measurement, on the client the log of an ask use
     }
     expect(attribute(generations[1], 'langfuse.observation.status_message')).toBe('unavailable (429)');
     expect(attribute(generations[0], 'langfuse.observation.model.name')).toBe(VERSIONS.decide);
+  });
+
+  it('links the trace to its dataset run by the experiment name, the way Langfuse v3 shows a run', async () => {
+    const { sent, log } = langfuse();
+    await log.logExperimentItem(item);
+    expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual(['POST /api/public/otel/v1/traces', 'POST /api/public/dataset-run-items']);
+    expect(sent[1]?.body).toEqual({
+      runName: 'intent 2026-12-02 run 1',
+      runDescription: 'Run 1 of 3',
+      metadata: { decide: VERSIONS.decide },
+      datasetItemId: phraseId(register),
+      traceId: '00000000000000000000000000000001',
+    });
+    const refused: LangfuseAnswer = { ok: false, message: 'Langfuse answered 404.', status: 404 };
+    expect(await langfuse({ path: '/api/public/dataset-run-items', answer: refused }).log.logExperimentItem(item)).toEqual({
+      ok: false,
+      message: 'Langfuse answered 404.',
+    });
   });
 
   it('sends a score as a number on the trace', async () => {

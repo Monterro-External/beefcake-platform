@@ -11,13 +11,17 @@
  *
  * Every command but `add` needs the three LANGFUSE_* settings of the Langfuse
  * the pilot's asks are logged to. Never run by a test or by CI.
+ *
+ * `--now <day or instant>` reads as if it were then, as the jobs do: `queue
+ * --now 2026-12-21` fills the queue with the week of 14 to 20 December. For a
+ * demo or a catch-up; the weekly reading itself runs on the real day.
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { type PlainDate, type Timezone, isPlainDate, localDay } from '@/domain/dates';
+import { type PlainDate, type Timezone, isPlainDate, localDay, startOfDay } from '@/domain/dates';
 import { type Phrase, PHRASE_KINDS } from '@/domain/intent-evals';
 import { READING_QUEUE, READING_SAMPLE, weeklyNote } from '@/domain/intent-reading';
 import { INTENT_ROLES } from '@/domain/intents';
@@ -52,6 +56,9 @@ The weekly reading of intent box traces (docs/runbooks/intent-box-weekly-reading
   npm run intent:reading -- drafts [--lang sv|no|fi|da|en] [--out FILE]
       Every trace labelled add-to-phrase-set in the last 30 days as a phrase
       draft, masks replaced by seed values. Default out: ${DRAFTS_DIR}/<today>.json
+
+  --now DAY        With setup, queue, note or drafts: as if it were DAY (2026-12-21)
+                   or that instant, so "last week" is the week before it.
 
   npm run intent:reading -- add FILE
       Appends the completed drafts in FILE to ${PHRASES_FILE}, held out or
@@ -110,6 +117,18 @@ export const DEFAULT_DEPS: CliDeps = {
   // Without the settings createIntegrations() gives the fake, which would read nothing real: refuse instead.
   langfuse: (env) => (langfuseKeys(env) === null ? null : createIntegrations({ env }).reading),
 };
+
+/** The day or instant `--now` names, or the clock's now without it. A day is its midnight in Stockholm, where the reading's weeks run. */
+export function readingNow(argv: readonly string[], clockNow: () => Date): Date | { readonly error: string } {
+  const at = argv.indexOf('--now');
+  if (at === -1) return clockNow();
+  const value = argv[at + 1] ?? '';
+  if (isPlainDate(value)) return startOfDay(value, READING_TIMEZONE);
+  const now = new Date(value);
+  return /^\d{4}-\d{2}-\d{2}T/.test(value) && !Number.isNaN(now.getTime())
+    ? now
+    : { error: `--now takes a day (2026-12-21) or an instant (2026-12-21T09:00:00Z), not "${value}".` };
+}
 
 function option(argv: readonly string[], name: string): string | undefined {
   const at = argv.indexOf(name);
@@ -177,7 +196,11 @@ export async function main(argv: readonly string[], deps: CliDeps = DEFAULT_DEPS
     deps.stderr('Set LANGFUSE_BASE_URL, LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY for the Langfuse to read. Nothing was sent.\n');
     return 1;
   }
-  const now = deps.now();
+  const now = readingNow(argv, deps.now);
+  if (!(now instanceof Date)) {
+    deps.stderr(`${now.error}\n`);
+    return 1;
+  }
 
   if (command === 'setup') {
     const outcome = await setUpReading(langfuse);

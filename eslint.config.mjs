@@ -249,6 +249,7 @@ const config = [
       'src/export/cli.ts',
       'src/export/intent-outcomes-cli.ts',
       'src/intent-measure/cli.ts',
+      'src/intent-demo/traffic.ts',
     ],
     rules: {
       '@typescript-eslint/no-restricted-imports': [
