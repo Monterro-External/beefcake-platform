@@ -10,6 +10,12 @@ const statePath = resolve(__dirname, '../../../data/verify/.state.json');
 if (!existsSync(statePath)) throw new Error('No verification run is open: run .agents/skills/verify-beefcake/scripts/launch.mjs first');
 const { evidenceDir } = JSON.parse(readFileSync(statePath, 'utf8')) as { evidenceDir: string };
 
+// Each invocation gets its own folder, so a second drive in the same run keeps
+// the first one's report and artifacts. Set once in the runner process; the
+// workers it spawns inherit it.
+process.env.VERIFY_DRIVE ??= `drive-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+const driveDir = resolve(evidenceDir, process.env.VERIFY_DRIVE);
+
 export default defineConfig({
   testDir: './journeys',
   testMatch: '*.verify.ts',
@@ -18,8 +24,8 @@ export default defineConfig({
   fullyParallel: false,
   retries: 0,
   timeout: 90_000,
-  outputDir: resolve(evidenceDir, 'artifacts'),
-  reporter: [['list'], ['json', { outputFile: resolve(evidenceDir, 'report.json') }]],
+  outputDir: resolve(driveDir, 'artifacts'),
+  reporter: [['list'], ['json', { outputFile: resolve(driveDir, 'report.json') }]],
   use: {
     // 127.0.0.1, not localhost: signIn() sets the persona cookie for that host.
     baseURL: `http://127.0.0.1:${site.port}`,

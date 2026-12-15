@@ -124,10 +124,12 @@ Two things to keep in mind while driving:
 Each run writes `data/verify/<run-id>/`, which git ignores:
 - `run.json`: the branch, HEAD, whether the run started the instance, and the
   start time
-- `report.json`: Playwright's result, including any attachments, such as the
-  rows read from the database
-- `artifacts/<test>/`: the screenshots you take, `trace.zip` (open it with
-  `npx playwright show-trace`) and the final screenshot
+- `drive-<time>/`: one folder per Playwright invocation, so a second drive in
+  the same run keeps the first one's evidence. Each holds:
+  - `report.json`: Playwright's result, including any attachments, such as
+    the rows read from the database
+  - `artifacts/<test>/`: the screenshots you take, `trace.zip` (open it with
+    `npx playwright show-trace`) and the final screenshot
 
 Proof standards:
 - **Use the real path.** Go through the user's own path (pages, buttons, the

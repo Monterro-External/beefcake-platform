@@ -9,13 +9,14 @@
 // each, so cleanup.mjs can undo a launch that failed half-way.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import Database from 'better-sqlite3';
 import {
   appAnswersAsOwner,
   appHost,
   backupPath,
+  dbHolders,
   dbPath,
   listener,
+  openDb,
   port,
   read,
   readState,
@@ -51,6 +52,7 @@ const state = {
   evidenceDir: resolve(verifyDir, runId),
   startedAppHost: false,
   backup: null,
+  dbPath,
   reset,
   ready: false,
   head: read('git', ['rev-parse', '--short', 'HEAD']).trim(),
@@ -66,11 +68,17 @@ const fail = (message) => {
 };
 
 if (!alreadyRunning) {
+  // Before anything changes: the port must be free and nothing may hold the
+  // database, or a dev server outside Aspire would have its data reset under
+  // it. A dev server from a just-stopped AppHost lets go within seconds.
+  for (let i = 0; i < 15 && (listener() || dbHolders()); i++) await new Promise((r) => setTimeout(r, 2000));
+  if (listener()) fail(`Port ${port} is held by pid ${listener()}, not by an AppHost of this checkout. Find out what it is before killing it.`);
+  if (dbHolders()) fail(`${dbPath} is open in pid ${dbHolders()}, outside an AppHost of this checkout. Find out what it is first.`);
+
   if (existsSync(dbPath)) {
-    // SQLite's online backup: consistent even while another process still
-    // has the file open in WAL mode, unlike copying the main file.
+    // SQLite's online backup: consistent in WAL mode, unlike copying the main file.
     mkdirSync(dirname(backupPath), { recursive: true });
-    const db = new Database(dbPath, { readonly: true });
+    const db = await openDb();
     try {
       await db.backup(backupPath);
     } finally {
@@ -83,10 +91,6 @@ if (!alreadyRunning) {
 if (reset || !existsSync(dbPath)) run('npm', ['run', 'db:reset', '--', '--scale', 'small']);
 
 if (!alreadyRunning) {
-  // A dev server from a just-stopped AppHost can hold the port for a few
-  // seconds; starting over it would leave Aspire healthy while the old server answers.
-  for (let i = 0; i < 15 && listener(); i++) await new Promise((r) => setTimeout(r, 2000));
-  if (listener()) fail(`Port ${port} is held by pid ${listener()}, not by an AppHost of this checkout. Find out what it is before killing it.`);
   state.startedAppHost = true;
   writeState(state);
   run('aspire', ['start', '--non-interactive', '--nologo']);

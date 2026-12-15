@@ -38,7 +38,10 @@ Steps:
   member's email and press Enter. The URL gains `?q=<email>`, the rows are only
   that member's charges, and the count line reads
   `<n> matching charge(s) · 1 member`.
-- **Clear.** Clear the search. Today's list returns.
+- **Clear.** Search for someone not in dunning (`zz-not-a-member`). The card
+  says `No one matching "zz-not-a-member" is in dunning now.` and offers
+  `Clear search and filters`. Choose it: the URL is `/app` again, today's list
+  returns and the search box is empty.
 - **Continue.** As the owner, follow the card on to Payments. The same
   `q=`/filter parameters apply and the list pages.
 - **Front desk refused.** As front desk, go to `/app/payments`. The page
@@ -51,6 +54,8 @@ Steps:
 - Searching is read-only, so no cleanup is needed.
 - A member who is not in open dunning gives "no match" without suggesting they
   paid (AS-3). Do not count that as a failure.
+- On the overview, `Clear search and filters` appears only when nothing
+  matches. With matches, there is no clear control on the card.
 - A filter with more than 50 matches shows the first 50 and says how many there
   are.
 - Use the helpers in `dunning-search-filters.ts` (`dunningCard`,

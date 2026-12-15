@@ -3,7 +3,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import Database from 'better-sqlite3';
 
 export const root = resolve(import.meta.dirname, '../../../..');
 export const appHost = resolve(root, 'aspire-apphost/apphost.mts');
@@ -37,27 +36,38 @@ export const resource = (name) =>
 export const readState = () => (existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')) : null);
 export const writeState = (state) => writeFileSync(statePath, JSON.stringify(state, null, 2));
 
-/** The pid listening on the site's port, or ''. */
-export function listener() {
+/**
+ * Pids lsof reports, or '' when it finds none. lsof exits 1 with no output for
+ * "no match"; anything else (lsof missing, a failed inspection) throws, so a
+ * caller never mistakes "could not look" for "nothing there".
+ */
+function lsofPids(args) {
   try {
-    return read('lsof', ['-nP', `-tiTCP:${port}`, '-sTCP:LISTEN']).trim().split('\n')[0] ?? '';
-  } catch {
-    return '';
+    return execFileSync('lsof', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  } catch (e) {
+    if (e.status === 1 && !String(e.stdout ?? '').trim() && !String(e.stderr ?? '').trim()) return '';
+    throw new Error(`lsof ${args.join(' ')} failed: ${e.message}`);
   }
 }
 
-/** Pids that have the database open, or ''. */
-export function dbHolders() {
-  try {
-    return read('lsof', ['-t', dbPath]).trim();
-  } catch {
-    return '';
-  }
+/** The pid listening on the site's port, or ''. */
+export const listener = () => lsofPids(['-nP', `-tiTCP:${port}`, '-sTCP:LISTEN']).split('\n')[0] ?? '';
+
+/** Pids that have this database file open, or ''. */
+export const dbHolders = (path = dbPath) => lsofPids(['-t', path]);
+
+/**
+ * Opens the database read-only. better-sqlite3 is loaded here, not at the top,
+ * so launch.mjs can run `npm ci` on a fresh checkout before it is needed.
+ */
+export async function openDb(path = dbPath) {
+  const { default: Database } = await import('better-sqlite3');
+  return new Database(path, { readonly: true });
 }
 
 /** The first owner at Puls Träning, as `personaFor('owner', 'Puls Träning')` picks one. */
-export function ownerUserId() {
-  const db = new Database(dbPath, { readonly: true });
+export async function ownerUserId() {
+  const db = await openDb();
   try {
     return db
       .prepare(
@@ -73,7 +83,7 @@ export function ownerUserId() {
 
 /** GET /app as that owner. Usable means the page renders the owner in the banner, not just a 200. */
 export async function appAnswersAsOwner() {
-  const userId = ownerUserId();
+  const userId = await ownerUserId();
   const res = await fetch(`${baseURL}/app`, { headers: { cookie: `beefcake_dev_persona=${userId}` } });
   const html = await res.text();
   // React splits "Erik Nyström · Owner" with <!-- --> markers.

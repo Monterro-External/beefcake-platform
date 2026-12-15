@@ -4,8 +4,7 @@
 // Exit 0 when every check passes, 1 otherwise. Changes nothing.
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import Database from 'better-sqlite3';
-import { appAnswersAsOwner, dbPath, listener, port, read, readState, resource, root, runningAppHost } from './lib.mjs';
+import { appAnswersAsOwner, dbPath, listener, openDb, port, read, readState, resource, root, runningAppHost } from './lib.mjs';
 
 const results = [];
 const check = async (name, fn) => {
@@ -53,9 +52,9 @@ await check(`port ${port} is served by Aspire's web process`, () => {
   fail(`pid ${pid} is not under the web resource (pid ${webPid || 'unknown'}): an orphaned dev server?`);
 });
 
-await check('database is seeded', () => {
+await check('database is seeded', async () => {
   if (!existsSync(dbPath)) fail(`${dbPath} is missing`);
-  const db = new Database(dbPath, { readonly: true });
+  const db = await openDb();
   try {
     const today = db.prepare('select today from seed_meta').pluck().get();
     const tenants = db.prepare('select count(*) from tenants').pluck().get();
