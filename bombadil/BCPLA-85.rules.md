@@ -37,8 +37,19 @@ The properties in `BCPLA-85.ts`, each with where it comes from. A rule marked
 
 ## Actions
 
-`explore` weighs: type a phrase in the intent box (6), edit it: append
-" 2 months", Backspace, Tab, Enter, clear (3), click anything (6), change width
-to 1280, 800 or 600 (1), back (1), reload (1). Phrases come from
-`tests/intent-phrases/phrases.json` and from the tenant's own members, plus
-`find` and `show` asks for names that exist only at other tenants.
+`explore` picks by what is on screen. Weights are relative within each state;
+the last three are the same in all of them.
+
+| State | Act on a card | Type a phrase | Edit the text | Wait | Click anything | Resize | Reload |
+|---|---|---|---|---|---|---|---|
+| Cards up | 80 | | 20 | 10 | 5 | 3 | 2 |
+| Box empty | | 80 | | 10 | 5 | 3 | 2 |
+| Answer on its way | | | 30 | 40 | 5 | 3 | 2 |
+
+Acting on a card is Confirm, Accept, a chip, Change, More, a link or a select.
+Editing appends " 2 months", or presses Backspace, Tab or Enter, or clears the
+box. Resizing sets the width to 1280, 800 or 600. There is no Back: from the
+first page it would leave the site and the run would never return.
+
+Phrases come from `tests/intent-phrases/phrases.json` and from the tenant's own
+members, plus `find` and `show` asks for names that exist only at other tenants.
