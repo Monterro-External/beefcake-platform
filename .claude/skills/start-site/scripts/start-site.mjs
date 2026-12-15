@@ -25,10 +25,12 @@ const appHost = resolve(root, 'aspire-apphost/apphost.mts');
 const running = () => json(['ps']).find((a) => a.appHostPath === appHost && a.status === 'running');
 
 if (!running()) run('aspire', ['start', '--non-interactive', '--nologo']);
-run('aspire', ['wait', 'web', '--timeout', '180', '--nologo']);
+// The site waits for Langfuse; its first start pulls the images and migrates.
+run('aspire', ['wait', 'web', '--apphost', appHost, '--timeout', '600', '--nologo']);
 
 const links = [['Aspire dashboard', running()?.dashboardUrl]];
-for (const r of json(['describe']).resources) {
+// Scoped: another repository's AppHost may be running too.
+for (const r of json(['describe', '--apphost', appHost]).resources) {
   for (const u of r.urls ?? []) links.push([`${r.displayName} (${u.name})`, u.url]);
   if (r.displayName === 'web') {
     const base = r.urls?.find((u) => u.name === 'http')?.url;
@@ -38,6 +40,8 @@ for (const r of json(['describe']).resources) {
       links.push(['Admin surface', `${base}/admin`]);
     }
   }
+  // Local-only login, created by Langfuse's headless init in the AppHost.
+  if (r.displayName === 'langfuse' && r.urls?.length) links.push(['Langfuse login', 'dev@beefcake.local / beefcake-local']);
 }
 
 const width = Math.max(...links.map(([label]) => label.length));
