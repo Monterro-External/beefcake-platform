@@ -15,7 +15,7 @@ npm run aspire:start                       # or /start-site; the site on :3000
 mkdir -p bombadil/out
 npx bombadil browser test --headless --time-limit 10m --width 1280 --height 800 \
   --cookie 'beefcake_dev_persona=<userId from setup>; Path=/' \
-  --allow-url 'http://localhost/app*' \
+  --allow-url 'http://localhost:3000/app*' \
   --output-path bombadil/out/run.bin --output-path-overwrite \
   http://localhost:3000/app bombadil/BCPLA-85.ts > bombadil/out/run.log 2>&1
 grep -E 'was violated|^Test finished' bombadil/out/run.log
