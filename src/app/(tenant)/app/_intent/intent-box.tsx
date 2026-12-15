@@ -58,7 +58,7 @@ import type { AskAnswer, IntentCard, ViewLink } from '@/domain/intents';
 import { cn } from '@/lib/cn';
 import { createAnswerMemory } from './answer-memory';
 import { type TracedAnswer, readAnswers } from './answer-stream';
-import { answersTheText, type Settled, withSettled } from './settled';
+import { confirmAnswered, type Settled, withSettled } from './settled';
 import { completionFor, predictedIntent } from './completion';
 import type { ConfirmResult } from './confirm';
 import { IntentCardView } from './intent-card';
@@ -106,8 +106,10 @@ export function IntentBox({
   userId: string;
 }) {
   const [text, setText] = useState('');
-  /** What is in the box now, for a Confirm whose answer arrives after the text changed. */
-  const textNow = useRef('');
+  /** Counts the changes to the text: each is a new task. The one at Confirm is `task` in the intent card's `onResult`. */
+  const [task, setTask] = useState(0);
+  /** The task now, for a Confirm whose answer arrives after the text changed. */
+  const taskNow = useRef(0);
   /** This staff user has acknowledged the first-use notice. Until then nothing is asked. */
   const [acknowledged, setAcknowledged] = useState(noticeAcknowledged);
   const [noticeOpen, setNoticeOpen] = useState(false);
@@ -306,7 +308,8 @@ export function IntentBox({
 
   function onType(next: string): void {
     setText(next);
-    textNow.current = next;
+    taskNow.current += 1;
+    setTask(taskNow.current);
     usage.typed(next);
     // New text is a new task as far as a finished one goes: its result leaves.
     setResults({});
@@ -364,11 +367,14 @@ export function IntentBox({
   }
 
   function onResult(card: IntentCard, at: number, result: ConfirmResult): void {
-    // `text` is the text at Confirm: this function is the one the intent card held when Confirm was pressed.
-    const shown = answersTheText(text, textNow.current);
-    if (shown) setResults((current) => ({ ...current, [card.intentId]: result }));
+    // `task` is the task at Confirm: this function is the one the intent card held when Confirm was pressed.
+    const answered = confirmAnswered({ card, at, task }, result, taskNow.current);
+    if (answered !== null) {
+      setResults((current) => ({ ...current, [card.intentId]: answered.result }));
+      const { settled: confirmed } = answered;
+      if (confirmed !== null) setSettled((current) => ({ ...current, [card.intentId]: confirmed }));
+    }
     if (!result.ok) return;
-    if (shown) setSettled((current) => ({ ...current, [card.intentId]: { card, at } }));
     // Corrected by hand: typed or chosen in the control, not taken from Accept or a chip, and not handed back.
     const cardEdits = Object.entries(edits[card.intentId] ?? {}).map(
       ([fieldId, value]) => [fieldId, { value, by: setBy[card.intentId]?.[fieldId] ?? 'hand' }] as const,
