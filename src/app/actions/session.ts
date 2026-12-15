@@ -11,7 +11,7 @@ import { eq } from 'drizzle-orm';
 import { getDb } from '@/db/client';
 import { users } from '@/db/schema';
 import { adminScope, tenantScope } from '@/db/repositories/scope';
-import { getTenant } from '@/db/repositories/tenants';
+import * as tenantsRepo from '@/db/repositories/tenants';
 import { recordEvent } from '@/db/repositories/observability';
 import { IMPERSONATION_COOKIE, SESSION_COOKIE, SURFACE_PATHS, type Surface, getSession } from '@/lib/session';
 
@@ -53,7 +53,7 @@ export async function startImpersonation(tenantId: string): Promise<void> {
   if (!session.isBeefcakeStaff) throw new Error('Only Beefcake staff can impersonate a tenant');
 
   const db = getDb();
-  const tenant = getTenant(tenantScope(tenantId, { db }));
+  const tenant = tenantsRepo.getTenant(tenantScope(tenantId, { db }));
   if (tenant === null) throw new Error(`No such tenant: ${tenantId}`);
 
   const jar = await cookies();

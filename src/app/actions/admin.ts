@@ -9,7 +9,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { adminScope, tenantScope } from '@/db/repositories/scope';
-import { getTenant, setSetting } from '@/db/repositories/tenants';
+import * as tenantsRepo from '@/db/repositories/tenants';
 import { recordEvent } from '@/db/repositories/observability';
 import { FEATURE_FLAGS, type FeatureFlag, flagKey } from '@/domain/tenant-settings';
 import { hasOwnSwitch } from '@/domain/intent-opt-in';
@@ -33,11 +33,11 @@ export async function setTenantFlag(
   if (hasOwnSwitch(flag)) return { ok: false, message: `${flag} is turned on by the tenant's owner, in their Settings.` };
 
   const scope = tenantScope(tenantId, { actorId: session.user.id, actorRole: 'beefcake_admin' });
-  const tenant = getTenant(scope);
+  const tenant = tenantsRepo.getTenant(scope);
   if (tenant === null) return { ok: false, message: 'No such tenant.' };
 
   const at = clock().now.toISOString();
-  setSetting(scope, flagKey(flag as FeatureFlag), String(enabled), at);
+  tenantsRepo.setSetting(scope, flagKey(flag as FeatureFlag), String(enabled), at);
 
   recordEvent(scope, {
     action: 'settings.changed',
