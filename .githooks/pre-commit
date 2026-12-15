@@ -5,7 +5,7 @@ set -e
 
 staged=$(git diff --cached --name-only --diff-filter=ACMR -- '*.ts' '*.tsx' '*.js' '*.mjs' '*.cjs')
 if [ -n "$staged" ]; then
-  echo "$staged" | xargs npx eslint
+  echo "$staged" | xargs npx eslint --no-warn-ignored
 fi
 npm run -s typecheck
 
