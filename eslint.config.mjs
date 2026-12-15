@@ -39,6 +39,19 @@ const DOMAIN_NO_DATE_NOW_MESSAGE =
 const SEED_NO_MATH_RANDOM_MESSAGE =
   'The seed must stay deterministic. Use createRng from src/lib/rng.ts instead of Math.random, so the same --seed and --today give an identical database.';
 
+// Tenant isolation (ADR-0001): a table or the db handle imported directly,
+// by alias or relative path. Shared by the tenant-isolation block and the
+// pure-domain block: both set @typescript-eslint/no-restricted-imports, and a
+// later block's setting replaces an earlier one's for files both match, so
+// the domain block carries this pattern itself and the tenant-isolation block
+// skips src/domain (BCPLA-124).
+const DIRECT_TABLE_IMPORT = {
+  regex: '(^@/|/)db/(schema|client)$',
+  allowTypeImports: true,
+  message:
+    'Reach tables through a repository in src/db/repositories, which takes a TenantScope and guards its rows (ADR-0001). Type-only imports are fine.',
+};
+
 // The selectors every block below starts from. Each no-restricted-syntax
 // array spreads this instead of listing UTC_DAY and NO_ENUM again, so a
 // selector added here reaches every block without having to be copied into
@@ -117,6 +130,9 @@ const config = [
               regex: '^@/(?!domain/|lib/rng$)',
               message: DOMAIN_NO_CLOCK_IMPORT_MESSAGE,
             },
+            // Also catches a relative import of a table or the db handle,
+            // which the @/ regex above does not see.
+            DIRECT_TABLE_IMPORT,
           ],
           paths: [
             { name: 'drizzle-orm', message: DOMAIN_NO_CLOCK_IMPORT_MESSAGE },
@@ -205,6 +221,10 @@ const config = [
     files: ['src/**/*.ts', 'src/**/*.tsx'],
     ignores: [
       'src/db/**',
+      // The pure-domain block above sets this rule for src/domain, with
+      // DIRECT_TABLE_IMPORT among its patterns. Matching it here too would
+      // replace that block's allowlist, not add to it.
+      'src/domain/**',
       'src/export/reports.ts',
       // Raw queries still to move into repositories:
       'src/lib/session.ts', // reads users, and joins tenants and sites, for the persona switcher
@@ -234,14 +254,7 @@ const config = [
       '@typescript-eslint/no-restricted-imports': [
         'error',
         {
-          patterns: [
-            {
-              regex: '(^@/|/)db/(schema|client)$',
-              allowTypeImports: true,
-              message:
-                'Reach tables through a repository in src/db/repositories, which takes a TenantScope and guards its rows (ADR-0001). Type-only imports are fine.',
-            },
-          ],
+          patterns: [DIRECT_TABLE_IMPORT],
         },
       ],
     },
