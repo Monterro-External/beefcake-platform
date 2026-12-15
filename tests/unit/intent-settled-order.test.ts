@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { withSettled } from '@/app/(tenant)/app/_intent/settled';
+import { answersTheText, withSettled } from '@/app/(tenant)/app/_intent/settled';
 
 // AC4 keeps the intent cards most probable first. A confirmed intent card stays
 // on screen with its result until the text changes, where it was: it never
@@ -30,5 +30,26 @@ describe('a confirmed intent card among the next answer', () => {
 
   it('is the next answer alone when nothing was confirmed', () => {
     expect(withSettled([card('find'), card('show')], {})).toEqual([card('find'), card('show')]);
+  });
+});
+
+// AC13: deleting text closes the intent card. A Confirm still on its way when
+// the text is deleted or changed saves, but its card does not come back.
+
+describe('a Confirm answered after the text changed', () => {
+  it('belongs to the text when the text is as it was at Confirm', () => {
+    expect(answersTheText('freeze sara lind 2 months', 'freeze sara lind 2 months')).toBe(true);
+  });
+
+  it('belongs to the text when only spaces around it changed', () => {
+    expect(answersTheText('freeze sara lind 2 months', ' freeze sara lind 2 months ')).toBe(true);
+  });
+
+  it('does not belong to the text once the text was deleted', () => {
+    expect(answersTheText('freeze sara lind 2 months', '')).toBe(false);
+  });
+
+  it('does not belong to the text once other text was typed', () => {
+    expect(answersTheText('freeze sara lind 2 months', 'find sara lind')).toBe(false);
   });
 });
