@@ -42,6 +42,7 @@ test('staff search "In dunning now", carry it to Payments, and the front desk ca
     await expect(dunningCard(page).getByText('No one matching "zz-not-a-member" is in dunning now.')).toBeVisible();
     await dunningCard(page).getByRole('link', { name: 'Clear search and filters', exact: true }).click();
     await expect(page).toHaveURL(/\/app$/);
+    await expect(dunningCountLine(page)).toHaveCount(0);
     await expect.poll(() => dunningCardMemberIds(page)).toEqual(before);
     await expect(dunningCard(page).getByRole('searchbox', { name: 'Search members in dunning' })).toHaveValue('');
     await shot('3-card-cleared');
