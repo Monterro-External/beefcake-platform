@@ -10,7 +10,7 @@ The loop, and the Langfuse feature each step uses:
 | Step | What happens | Langfuse |
 |---|---|---|
 | 1. Use | Staff type into the intent box; every ask is a trace, masked | Tracing |
-| 2. Verdict | Confirm, Wrong?, a page opened by hand become scores on the trace | Scores |
+| 2. Verdict | Confirm, Wrong?, a page opened by hand become scores on the trace; a judge model scores it too | Scores, LLM-as-a-judge evaluator |
 | 3. Review | Someone who knows the gyms labels the week's mistakes | Annotation queue, score configs |
 | 4. Keep | Labelled asks become phrases of the phrase set | (traces read back) |
 | 5. Measure | The phrase set runs through the ask; each phrase is scored | Dataset, dataset runs |
@@ -63,6 +63,70 @@ Show in Langfuse, Tracing, filter name `intent.ask`:
 The masking is deliberately broad: every typed word that found a member is
 masked, so "book a table for the party" is stored as "book a table [member] the
 party" when a member's name starts with "For". Reviewers read around it.
+
+## 2b. A judge's verdict, beside the staff's
+
+An LLM-as-a-judge evaluator in Langfuse scores every `intent.ask` trace with
+`judge_right_card`: 1 when the top card fits the typed text, or when no card
+was shown and no intent fits; 0 otherwise. It needs a model key, so it is set
+up by hand, once per Langfuse:
+
+1. Settings, LLM Connections: an OpenAI-compatible connection. Here Grunden,
+   base URL `https://api.grunden.ai/v1`, custom model
+   `deepseek-v4.1-flash-1214` (it supports tool calling, which the judge needs).
+   Make it the default evaluation model. v3 also takes it as
+   `PUT /api/public/llm-connections`; it has no public API for evaluators.
+2. Evaluators, Set up evaluator, LLM as a judge: name `judge_right_card`,
+   numeric score, the prompt below, reasoning "Explain in one sentence which
+   intent the text asks for and whether the top card matches it", output
+   "Return 1 if the decision is right and 0 if it is wrong".
+3. Run on Traces (Langfuse calls it legacy: the intent box logs an ask as a
+   trace, not as an observation), filter name `intent.ask`, new and existing
+   traces. Map `{{input}}` to the trace's Input and `{{output}}` to its Output.
+
+```text
+You judge the intent box of a gym management product. Staff type what they want to do, and the box shows intent cards. Each card opens one action. Member names in the text are masked as [member], and some ordinary words may be masked too.
+
+The intents:
+- freeze-subscription: pause a member's subscription for a number of months.
+- end-freeze: end a member's freeze early, or remove a booked one.
+- change-setting: the owner changes one of the gym's numeric settings, such as the notice period or the number of payment retries.
+- register-member: sign up a new member joining today.
+- find-member: look up a member, or the text is only a name, email, phone number or card id.
+- show-subscription: see a member's subscription, its plan, price and status.
+
+When the text asks to look at something that is none of these actions (a list, a report, a payment run, the class schedule) or is off topic, no card is the right answer.
+
+Staff typed:
+{{input}}
+
+The cards shown, top card first. An empty list means no card was shown:
+{{output}}
+
+Score 1 when the top card is the right action for the text, or when no card was shown and no intent fits. Score 0 when the top card is the wrong action, or when no card was shown although one intent clearly fits.
+```
+
+Show in Langfuse: a trace with both `outcome` and `judge_right_card`, and the
+judge's reason in the score's comment. Then the two side by side; on the local
+data (861 traces):
+
+| Staff | Judge 1 | Judge 0 |
+|---|---|---|
+| confirmed or corrected | 19 | 0 |
+| missed | 19 | 44 |
+| reported (Wrong?) | 24 | 5 |
+| dismissed | 130 | 15 |
+
+They agree on confirmed, and mostly on missed: the 19 are asks such as
+"settings", where staff wanted a view and no card was the right answer. They
+disagree on Wrong?: the cards opened for "show [member]'s subscription" and
+"register new member …" were right, so a judge finds noise in the staff's
+verdicts, and the staff find what the judge cannot see, such as a missing
+view. The judge decides cards only, never the view link. Dismissed says
+nothing about right or wrong.
+
+The judge sends the masked text to the model's vendor. Grunden is already a
+sub-processor of the intent box; another vendor needs approving first.
 
 ## 3. Review
 
@@ -146,9 +210,9 @@ decide; the weekly scheduled measurement opens an issue when it drops
 
 ## Not in this demo
 
-- An LLM-as-judge evaluator in Langfuse: it needs a model key in Langfuse's
-  LLM connections. The intent box is scored against expected answers instead,
-  which needs no judge.
+- The judge on the phrase set: the measurement scores against expected
+  answers, which needs no judge. The judge is for real use, where there is no
+  expected answer.
 - Langfuse prompt management: the descriptions live in code
   (`src/domain/intent-catalogue/`), reviewed in pull requests (ADR-0011).
 - A Langfuse dashboard: build one by hand in the UI if wanted, from the
