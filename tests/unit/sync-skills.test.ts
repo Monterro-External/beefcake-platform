@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 
 // scripts/sync-skills.mjs is plain Node with no types; the test names what it uses.
@@ -127,9 +128,52 @@ describe('syncSkills', () => {
     expect(read('.claude/skills/tdd/refs')).toBe('now a file\n');
   });
 
+  // Windows has no executable bit to set or read (docs/agents/skills.md).
+  it.skipIf(process.platform === 'win32')('restores an executable bit the copy lost', () => {
+    repo({ '.agents/skills/tdd/run.sh': 'run\n', '.claude/skills/tdd/run.sh': 'run\n' });
+    chmodSync(join(root, '.agents/skills/tdd/run.sh'), 0o755);
+    syncSkills(root);
+    expect(statSync(join(root, '.claude/skills/tdd/run.sh')).mode & 0o777).toBe(0o755);
+  });
+
   it('rebuilds the mirror when a source folder has become a file before the old copy was committed', () => {
     repo({ '.agents/skills/tdd/refs': 'now a file\n' }, { '.claude/skills/tdd/refs/old.md': 'old\n' });
     expect(syncSkills(root)).toEqual({ untracked: [] });
     expect(read('.claude/skills/tdd/refs')).toBe('now a file\n');
+  });
+});
+
+describe('node scripts/sync-skills.mjs', () => {
+  let root = '';
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  // The script mirrors the repository it sits in, so each run gets its own copy.
+  const run = (files: Record<string, string>, ...args: string[]) => {
+    root = mkdtempSync(join(tmpdir(), 'sync-skills-cli-'));
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), text);
+    }
+    mkdirSync(join(root, 'scripts'));
+    copyFileSync(fileURLToPath(new URL('../../scripts/sync-skills.mjs', import.meta.url)), join(root, 'scripts/sync-skills.mjs'));
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    try {
+      execFileSync(process.execPath, ['scripts/sync-skills.mjs', ...args], { cwd: root, stdio: 'pipe' });
+      return { status: 0, stderr: '' };
+    } catch (error) {
+      const { status, stderr } = error as { status: number; stderr: Buffer };
+      return { status, stderr: stderr.toString() };
+    }
+  };
+
+  it('--check exits 1, lists the difference and writes nothing when the mirror differs', () => {
+    const result = run({ '.agents/skills/tdd/SKILL.md': '# TDD\n', '.claude/skills/tdd/SKILL.md': '# Old\n' }, '--check');
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('content .claude/skills/tdd/SKILL.md');
+    expect(readFileSync(join(root, '.claude/skills/tdd/SKILL.md'), 'utf8')).toBe('# Old\n');
+  });
+
+  it('--check exits 0 when the mirror matches', () => {
+    expect(run({ '.agents/skills/tdd/SKILL.md': '# TDD\n', '.claude/skills/tdd/SKILL.md': '# TDD\n' }, '--check').status).toBe(0);
   });
 });
