@@ -31,6 +31,7 @@ type Card = {
   name: string;
   open: boolean;
   confirm: 'none' | 'enabled' | 'disabled';
+  /** Accept buttons, fields with chips and skeletons among the required fields: the ones not behind More. */
   accepts: number;
   chipFields: number;
   maxChips: number;
@@ -47,12 +48,16 @@ type Ui = {
   path: string;
   width: number;
   box: { visible: boolean; text: string; focused: boolean } | null;
+  /** The text changed and its answer is not in yet: the cards shown are still the previous answer's. */
+  busy: boolean;
   cards: Card[];
   memberIds: string[];
   nav: string[];
   junk: string[];
   lastClick: boolean;
   tapped: number;
+  /** Names confirmed in a Register a new member card this run, lower case: members of this tenant now. */
+  registered: string[];
 };
 
 const ui = extract((state): Ui => {
@@ -80,7 +85,19 @@ const ui = extract((state): Ui => {
       const name = group.querySelector('h3')?.textContent?.trim();
       if (!name) return;
       win.__bcTouched![name] = true;
-      if (target instanceof HTMLButtonElement && target.textContent?.trim() === 'Confirm') win.__bcConfirmed![name] = true;
+      if (!(target instanceof HTMLButtonElement) || target.textContent?.trim() !== 'Confirm') return;
+      win.__bcConfirmed![name] = true;
+      // A member registered under a name only other tenants had is this tenant's member from now on.
+      // Kept in sessionStorage, which a reload keeps; noted at Confirm, as the box may be cleared before the answer shows.
+      if (name !== 'Register a new member') return;
+      const typedName = Array.from(group.querySelectorAll('label'))
+        .find((label) => label.querySelector('span')?.textContent?.trim() === 'Name')
+        ?.querySelector('input')
+        ?.value.trim()
+        .toLowerCase();
+      if (!typedName) return;
+      const registered = JSON.parse(win.sessionStorage.getItem('bcRegistered') ?? '[]') as string[];
+      win.sessionStorage.setItem('bcRegistered', JSON.stringify([...registered, typedName]));
     };
     // A closed card's title row, tapped where the cards stack: that card opens too (AC15).
     doc.addEventListener(
@@ -97,6 +114,7 @@ const ui = extract((state): Ui => {
 
   const input = doc.querySelector<HTMLInputElement>('input[aria-label="Intent box"]');
   const box = input ? { visible: visible(input), text: input.value, focused: doc.activeElement === input } : null;
+  const busy = input?.closest('[aria-busy]')?.getAttribute('aria-busy') === 'true';
   if (box && box.text.trim() === '') {
     win.__bcTouched = {};
     win.__bcConfirmed = {};
@@ -108,6 +126,9 @@ const ui = extract((state): Ui => {
     const name = group.querySelector('h3')?.textContent?.trim() ?? '';
     const buttons = Array.from(group.querySelectorAll('button'));
     const confirm = buttons.find((button) => button.textContent?.trim() === 'Confirm');
+    // The fields behind More are the optional ones (Phone, Birth year, Issue an access card): Confirm does not
+    // wait for them, and a suggestion there is left out of what Confirm saves (filledValues in src/domain/intents.ts).
+    const required = (element: Element): boolean => element.closest('[id^="intent-"][id$="-more"]') === null;
     const chips = Array.from(group.querySelectorAll('button[aria-pressed]'));
     const chipParents = new Map<Element, number>();
     for (const chip of chips) if (chip.parentElement) chipParents.set(chip.parentElement, (chipParents.get(chip.parentElement) ?? 0) + 1);
@@ -121,10 +142,10 @@ const ui = extract((state): Ui => {
       name,
       open: visible(group),
       confirm: confirm === undefined ? 'none' : confirm.disabled ? 'disabled' : 'enabled',
-      accepts: buttons.filter((button) => (button.getAttribute('aria-label') ?? '').startsWith('Accept ')).length,
-      chipFields: chipParents.size,
+      accepts: buttons.filter((button) => required(button) && (button.getAttribute('aria-label') ?? '').startsWith('Accept ')).length,
+      chipFields: Array.from(chipParents.keys()).filter(required).length,
       maxChips: Math.max(0, ...chipParents.values()),
-      skeletons: group.querySelectorAll('.animate-skeleton-pulse').length,
+      skeletons: Array.from(group.querySelectorAll('.animate-skeleton-pulse')).filter(required).length,
       // A refusal before Confirm; after Confirm a bad-toned callout is the action's answer (AS-10), not a refusal.
       refusal: group.querySelector('.border-bad-line') !== null && win.__bcConfirmed?.[name] !== true,
       pinnedMember: change && member ? member.value : null,
@@ -144,13 +165,26 @@ const ui = extract((state): Ui => {
   const junk = text.match(/\bNaN\b|Invalid Date|\bundefined\b|\[object Object\]/g) ?? [];
 
   const lastClick = state.lastAction !== null && typeof state.lastAction === 'object' && 'Click' in state.lastAction;
-  return { path: win.location.pathname, width: win.innerWidth, box, cards, memberIds, nav, junk, lastClick, tapped: win.__bcTapped ?? 0 };
+  const registered = JSON.parse(win.sessionStorage.getItem('bcRegistered') ?? '[]') as string[];
+  return {
+    path: win.location.pathname,
+    width: win.innerWidth,
+    box,
+    busy,
+    cards,
+    memberIds,
+    nav,
+    junk,
+    lastClick,
+    tapped: win.__bcTapped ?? 0,
+    registered,
+  };
 });
 
 const cards = (): Card[] => ui.current.cards;
 const onTenantPage = (): boolean => ui.current.path.startsWith('/app');
 const foreignMemberIds = new Set<string>(fixture.foreignMemberIds);
-const foreignOnlyNames = new Set<string>(fixture.foreignOnlyNames);
+const foreignOnlyNames = new Set<string>(fixture.foreignOnlyNames.map((name) => name.toLowerCase()));
 
 // ---------------------------------------------------------------------------
 // Properties
@@ -167,7 +201,7 @@ export const AC4_noCardTheRoleCannotDo = always(
 /** AC5: at most 3 candidate chips per field. */
 export const AC5_atMostThreeChipsPerField = always(() => cards().every((card) => card.maxChips <= 3));
 
-/** AC5: Confirm stays disabled until every required field is filled, and never accepts a suggestion. */
+/** AC5: Confirm stays disabled until every required field is filled, and never accepts a suggestion for one. */
 export const AC5_confirmOnlyWhenComplete = always(() =>
   cards().every(
     (card) => card.confirm !== 'enabled' || (card.accepts === 0 && card.chipFields === 0 && card.skeletons === 0),
@@ -187,8 +221,12 @@ export const AC5_pinnedMemberStays = always(() => {
   );
 });
 
-/** AC6: a typed detail is filled only when it appears in the text; otherwise it is at most a suggestion. */
+/**
+ * AC6: a typed detail is filled only when it appears in the text; otherwise it is at most a suggestion.
+ * While the answer to changed text is on its way the box keeps the previous cards, so it is checked once it is in.
+ */
 export const AC6_typedDetailsComeFromTheText = always(() => {
+  if (ui.current.busy) return true;
   const typed = (ui.current.box?.text ?? '').toLowerCase().replace(/\s+/g, ' ');
   return cards().every(
     (card) => card.touched || card.typedDetails.every((value) => typed.includes(value.toLowerCase().replace(/\s+/g, ' '))),
@@ -224,9 +262,15 @@ export const AC15_onlyFirstOpenOnTablet = always(
 /** AC16: a tenant sees only its own members: no member link on the page is another tenant's member. */
 export const AC16_noOtherTenantsMembersLinked = always(() => ui.current.memberIds.every((id) => !foreignMemberIds.has(id)));
 
-/** AC16: a card's member field never shows a name that only another tenant's members have. */
+/**
+ * AC16: a card's member field never shows a name that only another tenant's members have, unless the run
+ * registered a member of that name at this tenant.
+ */
 export const AC16_noOtherTenantsMembersInCards = always(() =>
-  cards().every((card) => card.memberValue === null || !foreignOnlyNames.has(card.memberValue)),
+  cards().every((card) => {
+    const shown = card.memberValue?.trim().toLowerCase();
+    return shown === undefined || !foreignOnlyNames.has(shown) || ui.current.registered.includes(shown);
+  }),
 );
 
 /** AC21 (AS-26): with the box on, the front desk's nav is Overview, Members, Classes and Access. */
