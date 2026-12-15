@@ -36,3 +36,5 @@ data/phrase-drafts/
 
 # Local Claude Code settings
 .claude/settings.local.json
+# Verification runs (.agents/skills/verify-beefcake): evidence, state and the database backup
+data/verify/
