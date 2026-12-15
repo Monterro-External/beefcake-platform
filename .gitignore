@@ -36,3 +36,7 @@ data/phrase-drafts/
 
 # Local Claude Code settings
 .claude/settings.local.json
+
+# Bombadil: the fixture setup writes, traces and the e2e build folder
+bombadil/.generated/
+bombadil/out/

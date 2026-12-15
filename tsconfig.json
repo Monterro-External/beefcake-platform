@@ -47,6 +47,7 @@
     "node_modules",
     ".next",
     ".next-e2e",
-    "tests/e2e"
+    "tests/e2e",
+    "bombadil"
   ]
 }
