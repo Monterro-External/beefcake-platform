@@ -2,7 +2,7 @@
 // seed: tests/e2e/seed.spec.ts
 
 import { expect } from '../evidence';
-import { expectAnswered, freezesOf, intentBox, intentCard, intentCards, openAs, test, typeInIntentBox } from './intent-box';
+import { expectAnswered, freezesOf, holdServerAction, intentBox, intentCard, intentCards, openAs, test, typeInIntentBox } from './intent-box';
 
 // How the box behaves while staff type (BCPLA-90), beside the acceptance
 // scenarios AS-7 and AS-19: stages run backwards from the box's memory, and an
@@ -133,20 +133,11 @@ test.describe('Typing in the intent box', { tag: ['@intent-box'] }, () => {
     const card = intentCard(page, 'Freeze a subscription');
 
     // Hold Confirm's server action until the text has been cleared and typed again.
-    let release: () => void = () => undefined;
-    const held = new Promise<void>((resolve) => (release = resolve));
-    let confirmSent = false;
-    await page.route('**/app**', async (route) => {
-      if (route.request().method() === 'POST' && route.request().headers()['next-action'] !== undefined) {
-        confirmSent = true;
-        await held;
-      }
-      await route.continue();
-    });
+    const confirmation = await holdServerAction(page);
 
     await typeInIntentBox(page, phrase);
     await card.getByRole('button', { name: 'Confirm', exact: true }).click();
-    await expect.poll(() => confirmSent).toBe(true);
+    await confirmation.arrived;
 
     // Cleared while Confirm is on its way: every card closes.
     await intentBox(page).fill('');
@@ -155,11 +146,12 @@ test.describe('Typing in the intent box', { tag: ['@intent-box'] }, () => {
     await typeInIntentBox(page, phrase);
     await expect(card.getByRole('button', { name: 'Confirm', exact: true })).toBeVisible();
 
-    release();
+    await confirmation.release();
     // The late answer is saved, as Confirm was pressed, but never shown as this
     // card's result: the box asks again and the fresh answer sees the freeze.
     await expect.poll(() => freezesOf(sara.subscriptionId).length).toBe(1);
     await expect(card.getByText('The member already has a freeze covering those dates.')).toBeVisible();
     await expect(card.getByText(/^Frozen from /)).toHaveCount(0);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 });

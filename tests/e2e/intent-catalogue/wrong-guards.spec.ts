@@ -1,9 +1,8 @@
 // spec: specs/BCPLA-101-intent-catalogue.md
 // seed: tests/e2e/intent-catalogue/seed.spec.ts
 
-import type { Route } from '@playwright/test';
 import { expect } from '../evidence';
-import { intentBox, intentCard, openAs, test, typeInIntentBox } from '../intent-box/intent-box';
+import { holdServerAction, intentBox, intentCard, openAs, test, typeInIntentBox } from '../intent-box/intent-box';
 
 // What "Wrong?" must not leave open, beside AS-9 and AS-10 (AC6: "Pressing it
 // closes the card or link"): Enter follows no reported view link, the reported
@@ -113,24 +112,13 @@ test.describe('What Wrong? closes stays closed', { tag: ['@intent-box'] }, () =>
     await expect(wrong).toBeEnabled();
 
     // Hold the Confirm's server action until Wrong? has been looked at.
-    let held: Route | undefined;
-    const arrived = new Promise<void>((resolve) => {
-      void page.route('**/app**', async (route) => {
-        const request = route.request();
-        if (request.method() !== 'POST' || request.headers()['next-action'] === undefined) {
-          await route.fallback();
-          return;
-        }
-        held = route;
-        resolve();
-      });
-    });
+    const confirmation = await holdServerAction(page);
 
     await confirm.click();
-    await arrived;
+    await confirmation.arrived;
     await expect(wrong).toBeDisabled();
 
-    await held?.continue();
+    await confirmation.release();
     await expect(card.getByText(/^Frozen from /)).toBeVisible();
     await expect(wrong).toHaveCount(0);
     await page.unrouteAll({ behavior: 'ignoreErrors' });
