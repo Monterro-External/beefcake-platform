@@ -1,6 +1,6 @@
 ---
 name: start-site
-description: Use when asked to start, run or open the site locally. Starts it through the Aspire AppHost and lists every link (Aspire dashboard, web, tenant, member and admin surfaces).
+description: Use when asked to start, run or open the site locally. Starts it through the Aspire AppHost and lists every link (Aspire dashboard, web, tenant, member and admin surfaces, local Langfuse and its login).
 ---
 
 # Start site

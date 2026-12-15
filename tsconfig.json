@@ -49,6 +49,8 @@
     ".next-e2e",
     "tests/e2e",
     "bombadil",
-    ".agents/skills/verify-beefcake"
+    ".agents/skills/verify-beefcake",
+    // Generated from .agents/skills (docs/agents/skills.md): checked at the source.
+    ".claude/skills"
   ]
 }

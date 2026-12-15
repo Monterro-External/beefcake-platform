@@ -39,6 +39,19 @@ const DOMAIN_NO_DATE_NOW_MESSAGE =
 const SEED_NO_MATH_RANDOM_MESSAGE =
   'The seed must stay deterministic. Use createRng from src/lib/rng.ts instead of Math.random, so the same --seed and --today give an identical database.';
 
+// Tenant isolation (ADR-0001): a table or the db handle imported directly,
+// by alias or relative path. Shared by the tenant-isolation block and the
+// pure-domain block: both set @typescript-eslint/no-restricted-imports, and a
+// later block's setting replaces an earlier one's for files both match, so
+// the domain block carries this pattern itself and the tenant-isolation block
+// skips src/domain (BCPLA-124).
+const DIRECT_TABLE_IMPORT = {
+  regex: '(^@/|/)db/(schema|client)$',
+  allowTypeImports: true,
+  message:
+    'Reach tables through a repository in src/db/repositories, which takes a TenantScope and guards its rows (ADR-0001). Type-only imports are fine.',
+};
+
 // The selectors every block below starts from. Each no-restricted-syntax
 // array spreads this instead of listing UTC_DAY and NO_ENUM again, so a
 // selector added here reaches every block without having to be copied into
@@ -117,6 +130,9 @@ const config = [
               regex: '^@/(?!domain/|lib/rng$)',
               message: DOMAIN_NO_CLOCK_IMPORT_MESSAGE,
             },
+            // Also catches a relative import of a table or the db handle,
+            // which the @/ regex above does not see.
+            DIRECT_TABLE_IMPORT,
           ],
           paths: [
             { name: 'drizzle-orm', message: DOMAIN_NO_CLOCK_IMPORT_MESSAGE },
@@ -190,6 +206,57 @@ const config = [
       ],
       '@typescript-eslint/consistent-type-imports': 'off',
       'import/no-anonymous-default-export': 'off',
+    },
+  },
+  {
+    // Tenant isolation (ADR-0001, docs/agents/rules.md): tables and the db
+    // handle are reached through src/db/repositories, never directly. The one
+    // standing exception is src/export/reports.ts (ADR-0009). Type-only imports
+    // are fine.
+    //
+    // The allowlist below is the only list of exceptions. Each entry says why it
+    // is there. Add a file only with a reviewer's agreement, and take it off when
+    // its queries move into a repository (BCPLA-127, BCPLA-128, BCPLA-129).
+    // Brackets in a path are escaped: unescaped, [tenantId] is a glob class.
+    files: ['src/**/*.ts', 'src/**/*.tsx'],
+    ignores: [
+      'src/db/**',
+      // The pure-domain block above sets this rule for src/domain, with
+      // DIRECT_TABLE_IMPORT among its patterns. Matching it here too would
+      // replace that block's allowlist, not add to it.
+      'src/domain/**',
+      'src/export/reports.ts',
+      // Raw queries still to move into repositories:
+      'src/lib/session.ts', // reads users, and joins tenants and sites, for the persona switcher
+      'src/lib/clock.ts', // reads seed_meta for the pinned today
+      'src/app/page.tsx', // reads seed_meta and counts tenants for the landing page
+      'src/app/actions/session.ts', // reads users to switch persona
+      'src/app/actions/bookings.ts', // raw bookings queries
+      'src/app/actions/subscriptions.ts', // raw freezes, members, sites, subscriptions
+      'src/app/(admin)/admin/\\[tenantId\\]/page.tsx', // reads tenant_settings rows for the override list
+      'src/app/(member)/me/page.tsx', // raw bookings query
+      'src/app/(tenant)/app/settings/page.tsx', // raw tenant_settings and users
+      'src/app/(tenant)/app/payments/\\[runId\\]/page.tsx', // raw charges, members, payment runs
+      'src/app/(tenant)/app/classes/\\[classId\\]/page.tsx', // raw bookings, members, users
+      'src/app/(tenant)/app/members/\\[memberId\\]/page.tsx', // raw bookings, classes, payment runs
+      'src/jobs/runner.ts', // inserts job_runs, reads seed_meta and tenants
+      'src/jobs/payment-run.ts', // raw charges, payment runs, receipts, subscriptions
+      'src/jobs/access-sync.ts', // raw members, plans, sites, subscriptions
+      'src/jobs/waitlist-promote.ts', // raw bookings
+      'src/export/signals.ts', // raw errors, events, payment runs, seed_meta, tenants
+      // Command lines own the process's connection: they open it and close it.
+      'src/jobs/cli.ts',
+      'src/export/cli.ts',
+      'src/export/intent-outcomes-cli.ts',
+      'src/intent-measure/cli.ts',
+    ],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [DIRECT_TABLE_IMPORT],
+        },
+      ],
     },
   },
   {

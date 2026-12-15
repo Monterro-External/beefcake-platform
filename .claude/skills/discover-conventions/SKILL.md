@@ -8,7 +8,7 @@ description: Scan an existing codebase for coding conventions, competing pattern
 You find patterns. The developer decides what they mean. Nothing becomes a rule without an explicit yes from the developer.
 
 This skill builds on Matt Pocock's skills. Use them instead of re-implementing their work:
-- `grilling` for the interview loop (one question at a time, wait for the answer)
+- `grilling` for the interview loop (one round of questions at a time, wait for the answers before the next round)
 - `domain-modeling` for glossary terms in CONTEXT.md and for ADRs
 - `writing-for-agents` for any edit to AGENTS.md or CLAUDE.md
 - `to-questionnaire` when a decision belongs to someone who is not present
