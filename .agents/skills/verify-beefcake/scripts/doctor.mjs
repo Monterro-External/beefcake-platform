@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Read-only: is the site on :3000 worth driving?
+// Read-only: is the site under Aspire worth driving?
 //   node .agents/skills/verify-beefcake/scripts/doctor.mjs
 // Exit 0 when every check passes, 1 otherwise. Changes nothing.
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import Database from 'better-sqlite3';
-import { appAnswersAsOwner, dbPath, read, readState, resource, root, runningAppHost } from './lib.mjs';
+import { appAnswersAsOwner, dbPath, listener, port, read, readState, resource, root, runningAppHost } from './lib.mjs';
 
 const results = [];
 const check = async (name, fn) => {
@@ -37,9 +37,9 @@ await check('web resource is Running and Healthy', () => {
   return `INTENT_ENGINE=${web.environment?.INTENT_ENGINE ?? '?'}`;
 });
 
-await check("port 3000 is served by Aspire's web process", () => {
-  const pid = execFileSync('lsof', ['-nP', '-tiTCP:3000', '-sTCP:LISTEN'], { encoding: 'utf8' }).trim().split('\n')[0];
-  if (!pid) fail('nothing listens on :3000');
+await check(`port ${port} is served by Aspire's web process`, () => {
+  const pid = listener();
+  if (!pid) fail(`nothing listens on :${port}`);
   const cwd = execFileSync('lsof', ['-a', '-p', pid, '-d', 'cwd', '-Fn'], { encoding: 'utf8' })
     .split('\n')
     .find((l) => l.startsWith('n'))
@@ -81,6 +81,7 @@ await check('checkout', () => {
 await check('verification run', () => {
   const s = readState();
   if (!s) return 'none open (launch.mjs opens one)';
+  if (!s.ready) fail(`${s.runId} did not finish launching; run cleanup.mjs`);
   return `${s.runId}, instance ${s.startedAppHost ? 'started by the run' : 'reused'}, evidence ${s.evidenceDir}`;
 });
 

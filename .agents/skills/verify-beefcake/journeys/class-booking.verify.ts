@@ -25,7 +25,8 @@ test('a member books a class, cancels it, and joins the waitlist of a full one',
   await test.step('book-room', async () => {
     const row = page.locator(`tr[data-class-id="${room.classId}"]`);
     await expect(row).toBeVisible();
-    expect(booking(room.classId)).toBeUndefined();
+    // A rerun on the same data finds the row an earlier run cancelled; booking reuses it.
+    expect([undefined, 'cancelled']).toContain(booking(room.classId)?.status);
     await shot('1-before-booking');
     await row.getByRole('button', { name: 'Book' }).click();
     await expect(row.getByText('Booked')).toBeVisible({ timeout: 15_000 });

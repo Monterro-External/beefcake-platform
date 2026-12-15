@@ -4,25 +4,35 @@
 // --reset reseeds data/beefcake.db (small scale) before starting; only allowed
 // when this run starts the AppHost, since a running site holds the file open.
 // Idempotent: with a run already open it prints that run and exits.
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+//
+// The run's state is written before the first side effect and updated after
+// each, so cleanup.mjs can undo a launch that failed half-way.
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import Database from 'better-sqlite3';
 import {
   appAnswersAsOwner,
   appHost,
   backupPath,
   dbPath,
+  listener,
+  port,
   read,
   readState,
   root,
   run,
   runningAppHost,
-  statePath,
   verifyDir,
+  writeState,
 } from './lib.mjs';
 
 const reset = process.argv.includes('--reset');
 const open = readState();
 if (open) {
+  if (!open.ready) {
+    console.error(`Run ${open.runId} did not finish launching. Run cleanup.mjs, then launch again.`);
+    process.exit(1);
+  }
   console.log(`Run ${open.runId} is already open. Evidence: ${open.evidenceDir}`);
   process.exit(0);
 }
@@ -35,30 +45,50 @@ if (alreadyRunning && reset) {
   process.exit(1);
 }
 
-let backup = null;
-if (!alreadyRunning && existsSync(dbPath)) {
-  // Restored by cleanup, so the run leaves the database as it found it.
-  mkdirSync(dirname(backupPath), { recursive: true });
-  copyFileSync(dbPath, backupPath);
-  backup = backupPath;
+const runId = new Date().toISOString().replace(/[:.]/g, '-');
+const state = {
+  runId,
+  evidenceDir: resolve(verifyDir, runId),
+  startedAppHost: false,
+  backup: null,
+  reset,
+  ready: false,
+  head: read('git', ['rev-parse', '--short', 'HEAD']).trim(),
+  branch: read('git', ['branch', '--show-current']).trim(),
+  startedAt: new Date().toISOString(),
+};
+mkdirSync(state.evidenceDir, { recursive: true });
+writeState(state);
+
+const fail = (message) => {
+  console.error(`${message}\nRun cleanup.mjs to undo this launch.`);
+  process.exit(1);
+};
+
+if (!alreadyRunning) {
+  if (existsSync(dbPath)) {
+    // SQLite's online backup: consistent even while another process still
+    // has the file open in WAL mode, unlike copying the main file.
+    mkdirSync(dirname(backupPath), { recursive: true });
+    const db = new Database(dbPath, { readonly: true });
+    try {
+      await db.backup(backupPath);
+    } finally {
+      db.close();
+    }
+    state.backup = backupPath;
+    writeState(state);
+  }
 }
 if (reset || !existsSync(dbPath)) run('npm', ['run', 'db:reset', '--', '--scale', 'small']);
 
 if (!alreadyRunning) {
-  // A dev server from a just-stopped AppHost can hold :3000 for a few seconds;
-  // starting over it would leave Aspire healthy while the old server answers.
-  const listener = () => {
-    try {
-      return read('lsof', ['-nP', '-tiTCP:3000', '-sTCP:LISTEN']).trim();
-    } catch {
-      return '';
-    }
-  };
+  // A dev server from a just-stopped AppHost can hold the port for a few
+  // seconds; starting over it would leave Aspire healthy while the old server answers.
   for (let i = 0; i < 15 && listener(); i++) await new Promise((r) => setTimeout(r, 2000));
-  if (listener()) {
-    console.error(`Port 3000 is held by pid ${listener()}, not by an AppHost of this checkout. Find out what it is before killing it.`);
-    process.exit(1);
-  }
+  if (listener()) fail(`Port ${port} is held by pid ${listener()}, not by an AppHost of this checkout. Find out what it is before killing it.`);
+  state.startedAppHost = true;
+  writeState(state);
   run('aspire', ['start', '--non-interactive', '--nologo']);
 }
 // The site waits for Langfuse; a first start pulls six images and migrates.
@@ -77,27 +107,12 @@ while (Date.now() < deadline) {
   }
   await new Promise((r) => setTimeout(r, 3000));
 }
-if (!last.usable) {
-  console.error(`The site is up in Aspire but /app is not usable (last status ${last.status}). Run doctor.mjs.`);
-  process.exit(1);
-}
+if (!last.usable) fail(`The site is up in Aspire but /app is not usable (last status ${last.status}). Run doctor.mjs.`);
 
-const runId = new Date().toISOString().replace(/[:.]/g, '-');
-const evidenceDir = resolve(verifyDir, runId);
-mkdirSync(evidenceDir, { recursive: true });
-const state = {
-  runId,
-  evidenceDir,
-  startedAppHost: !alreadyRunning,
-  backup,
-  reset,
-  head: read('git', ['rev-parse', '--short', 'HEAD']).trim(),
-  branch: read('git', ['branch', '--show-current']).trim(),
-  startedAt: new Date().toISOString(),
-};
-writeFileSync(statePath, JSON.stringify(state, null, 2));
-writeFileSync(resolve(evidenceDir, 'run.json'), JSON.stringify(state, null, 2));
+state.ready = true;
+writeState(state);
+writeFileSync(resolve(state.evidenceDir, 'run.json'), JSON.stringify(state, null, 2));
 
 console.log(`\nReady. Run ${runId} on ${state.branch} (${state.head}).`);
 console.log(`Instance: ${alreadyRunning ? 'reused, not started by this run' : 'started by this run'}`);
-console.log(`Evidence: ${evidenceDir}`);
+console.log(`Evidence: ${state.evidenceDir}`);

@@ -32,8 +32,8 @@ node .agents/skills/verify-beefcake/scripts/launch.mjs --reset  # reseed (small)
 
 What launch does:
 - **Dependencies.** It runs `npm ci` if they are missing.
-- **The AppHost.** If none is running, launch copies `data/beefcake.db` to
-  `data/verify/.backup/`, seeds the database if it is missing (or if you passed
+- **The AppHost.** If none is running, launch backs up `data/beefcake.db` to
+  `data/verify/.backup/` with SQLite's backup API (consistent in WAL mode), seeds the database if it is missing (or if you passed
   `--reset`), waits for :3000 to be free and runs `aspire start`. If one is
   already running, launch reuses it and does not stop it later. `--reset` is
   then refused.
@@ -44,8 +44,13 @@ What launch does:
 - **The run.** It opens a verification run in `data/verify/.state.json` and
   creates the evidence directory `data/verify/<run-id>/`.
 
-Launch prints `Ready. Run <id>` and the evidence path. A second launch while a
-run is open prints that run and changes nothing.
+Launch writes the run's state before its first side effect, so a launch that
+fails half-way is undone by cleanup. Launch prints `Ready. Run <id>` and the
+evidence path. A second launch while a run is open prints that run and changes
+nothing. After a failed launch it refuses until cleanup has run.
+
+The port lives in `site.json`, the one source for the scripts and the
+Playwright config. It must match the `web` endpoint in the AppHost.
 
 If an instance is already running and this session did not start it, it may
 be the user's. The journeys write freezes, bookings and settings into its
@@ -146,7 +151,8 @@ Proof standards:
 node .agents/skills/verify-beefcake/scripts/cleanup.mjs
 ```
 
-If the run started the AppHost, cleanup:
+Cleanup also undoes a launch that failed half-way. If the run started the
+AppHost, cleanup:
 1. runs `aspire stop`
 2. waits until nothing holds `data/beefcake.db` (the dev server outlives the
    stop by a few seconds)

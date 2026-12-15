@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
+import site from './site.json';
 
-// Drives the site under Aspire on :3000; starts no server of its own (unlike
+// Drives the site under Aspire (port in site.json); starts no server of its own (unlike
 // playwright.config.ts, whose e2e server is :3100). Artifacts go to the open
 // run's evidence directory, which launch.mjs creates and cleanup.mjs keeps.
 const statePath = resolve(__dirname, '../../../data/verify/.state.json');
@@ -21,7 +22,7 @@ export default defineConfig({
   reporter: [['list'], ['json', { outputFile: resolve(evidenceDir, 'report.json') }]],
   use: {
     // 127.0.0.1, not localhost: signIn() sets the persona cookie for that host.
-    baseURL: 'http://127.0.0.1:3000',
+    baseURL: `http://127.0.0.1:${site.port}`,
     trace: 'on',
     screenshot: 'on',
   },
