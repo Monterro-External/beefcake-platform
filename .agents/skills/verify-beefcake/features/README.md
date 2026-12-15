@@ -47,14 +47,20 @@ state required and the observable proof.
 
 ## Features
 
+Each feature has a journey in `journeys/`, and all five have passed end to end
+on a fresh launch.
+
 - [Freeze a membership](./membership-freeze.md) covers freezing from the member
-  page and removing the freeze. It has been driven end to end:
-  `journeys/freeze-membership.verify.ts`.
+  page and removing the freeze. Journey: `freeze-membership.verify.ts`.
 - [Personas and surfaces](./personas.md) covers the "Acting as" switcher, the
-  persona per surface and the default persona.
-- [Intent box](./intent-box.md) covers asking, cards, Confirm, turning it on in
-  Settings and the first-use notice.
+  persona per surface and the default persona. Journey: `personas.verify.ts`.
+- [Intent box](./intent-box.md) covers turning it on in Settings, the
+  first-use notice, asking, Confirm and closing. Journey:
+  `intent-box.verify.ts`.
 - [Book a class](./class-booking.md) covers a member booking and cancelling,
-  and the waitlist.
-- [Dunning search](./dunning-search.md) covers "In dunning now" search and
-  filters on the overview and on Payments.
+  and the waitlist. Journey: `class-booking.verify.ts`. Promotion and the
+  calendar file have no journey yet.
+- [Dunning search](./dunning-search.md) covers search, clear, carrying on to
+  Payments and the front desk being refused. Journey:
+  `dunning-search.verify.ts`. The filter chips and pasted links have no journey
+  yet.

@@ -93,8 +93,8 @@ Import the helpers from `../../../../tests/e2e/helpers`:
   `classFor(memberId, 'room' | 'full')` look up seed data
 - `expectMessage(page, /…/)` waits for a message on the page
 
-`journeys/freeze-membership.verify.ts` is a worked example that has been run
-end to end. Copy its shape. The surface helpers for each feature (the intent
+`journeys/` holds one journey per mapped feature, each run end to end. Run
+them all as a baseline, or name one. Copy their shape for a new one. The surface helpers for each feature (the intent
 box, dunning) live in `tests/e2e/<feature>/<feature>.ts`. Reuse them rather
 than writing new selectors.
 

@@ -27,13 +27,15 @@ turns the box on in Settings, and each user acknowledges a first-use notice.
 Preconditions:
 
 - Doctor exits 0 and reports `INTENT_ENGINE=fake`.
-- The box is on for Puls Träning and the persona has acknowledged the notice.
-  Otherwise drive `intent-enable` and `intent-notice` first.
+- The seed turns the box on at Puls Träning. The journey drives
+  `intent-enable` at Träningsverket Lund (or Kraft Trening), where it is off,
+  and `intent-notice` whenever the notice shows.
 - A member with a known name and no freeze. `cleanMember()` gives one.
 
 Steps:
 
-- **Turn it on.** As the owner on `/app/settings`, run
+- **Turn it on.** As the owner of a tenant where the box is off, on
+  `/app/settings`, run
   `getByRole('button', { name: 'Turn on the intent box', exact: true }).click()`.
   The `Sub-processors` list names TypeSafe and Grunden. Then run
   `getByRole('button', { name: 'Accept and turn on', exact: true }).click()`.
@@ -48,11 +50,13 @@ Steps:
   `getByRole('button', { name: 'Confirm', exact: true }).click()`. The card
   reads `Frozen from <from> to <to>. Back on <day>.` and has no Confirm left.
   `freezes` has the row.
-- **Close.** Type a phrase, then clear the box. Every card closes within 2 s
-  and nothing is written.
+- **Close.** Type a phrase, then clear the box. Every card closes within 2 s,
+  no freeze is written, and `intent.dismissed` is recorded.
 - **Proof.** Take a screenshot of the card before and after Confirm, attach the
-  `freezes` row and the `intent.confirmed` event from `events`, and take a
-  screenshot of the member page.
+  `freezes` row and the events (`intent.dismissed`, then `intent.confirmed`),
+  and take a screenshot of the member page. All of this is in
+  `journeys/intent-box.verify.ts`. It lists any step it skipped in
+  `skipped.json`.
 
 ## Gotchas
 
@@ -63,6 +67,11 @@ Steps:
 - The fake engine is deterministic about the phrases in
   `tests/intent-phrases/phrases.json`. Free text outside them may produce no
   card. That is "something else", not a failure.
+- `intent-enable` leaves the box on at the tenant it used. Cleanup restores
+  that only when the run started the AppHost. On a reused instance, say so in
+  the report.
+- Closing a card records `intent.dismissed`. Take the event mark before the
+  close step, or the count is off by one.
 - The front desk never gets a `Change a setting` card. Only the owner does.
 - The box asks Langfuse to log every ask. With Langfuse down, asks still work,
   but `aspire logs web` shows the failed export.
