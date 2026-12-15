@@ -29,6 +29,7 @@
     "intent:reading": "tsx src/intent-reading/cli.ts",
     "langfuse": "LANGFUSE_BASE_URL=http://localhost:3300 LANGFUSE_HOST=http://localhost:3300 LANGFUSE_PUBLIC_KEY=pk-lf-beefcake-local LANGFUSE_SECRET_KEY=sk-lf-beefcake-local npx --yes @langfuse/cli@1.4.0 --api-version auto",
     "spec:check": "node .github/scripts/spec-check.cjs",
+    "migration:check": "node .github/scripts/migration-check.cjs",
     "aspire:start": "npm --prefix aspire-apphost run aspire:start",
     "aspire:build": "npm --prefix aspire-apphost run aspire:build",
     "aspire:dev": "npm --prefix aspire-apphost run aspire:dev"
