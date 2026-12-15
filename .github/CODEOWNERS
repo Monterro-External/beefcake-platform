@@ -1,0 +1,11 @@
+# Code owners for the protected files (ADR: docs/agents/rules.md "What not to
+# touch without talking to someone"). Migrations are not owned here; a CI
+# check covers them instead.
+#
+# GitHub reads this file from the base branch, so it only guards a PR once
+# require_code_owner_review is on for that branch's ruleset.
+
+/src/db/repositories/scope.ts @phassle @nilshulthmonterro
+/src/domain/money.ts @phassle @nilshulthmonterro
+/src/domain/tenant-settings.ts @phassle @nilshulthmonterro
+/.github/CODEOWNERS @phassle @nilshulthmonterro
