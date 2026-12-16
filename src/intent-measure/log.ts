@@ -6,14 +6,17 @@
  * authenticated request (`createLangfuseRequest()`), so the measurement shares
  * the keys, the timeout and the never-throws rule with the log of an ask.
  *
- * An experiment item is one trace sent as OpenTelemetry spans, the way
- * Langfuse v4 links a trace to a dataset run: the experiment on every span,
- * the dataset item on the root span. Its name is `EXPERIMENT_TRACE`, not the
- * name of an ask's trace, so the retention job never deletes a measurement.
- * The phrases are invented, so nothing here is masked.
+ * An experiment item is one trace sent as OpenTelemetry spans, with the
+ * experiment on every span and the dataset item on the root span, the way
+ * Langfuse v4 links a trace to a dataset run. Langfuse v3, the one the AppHost
+ * runs, ignores those attributes, so the trace is also linked to its run as a
+ * dataset run item (`/api/public/dataset-run-items`), which both versions take.
+ * Its name is `EXPERIMENT_TRACE`, not the name of an ask's trace, so the
+ * retention job never deletes a measurement. The phrases are invented, so
+ * nothing here is masked.
  *
- * UNVERIFIED against a real Langfuse: the paths and shapes are those of the
- * proof of concept, tested with an injected request only.
+ * Checked against the AppHost's Langfuse v3.227: the dataset, the traces, the
+ * runs and their scores show under Datasets. Not yet against a v4.
  */
 
 import { randomBytes } from 'node:crypto';
@@ -70,7 +73,16 @@ export function createMeasureLog(request: LangfuseRequest, ids: Ids = randomHex)
     async logExperimentItem(item) {
       const traceId = ids(16);
       const sent = await request('POST', '/api/public/otel/v1/traces', experimentSpans(item, traceId, ids));
-      return sent.ok ? { ok: true, traceId } : failed(sent.message);
+      if (!sent.ok) return failed(sent.message);
+      // The run is the experiment's name: every item of a run carries the same one.
+      const linked = await request('POST', '/api/public/dataset-run-items', {
+        runName: item.experiment.name,
+        runDescription: item.experiment.description,
+        metadata: item.experiment.metadata,
+        datasetItemId: item.itemId,
+        traceId,
+      });
+      return linked.ok ? { ok: true, traceId } : failed(linked.message);
     },
 
     async score(score) {

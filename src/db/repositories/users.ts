@@ -31,3 +31,18 @@ export function acknowledgeIntentNotice(scope: TenantScope, at: string): void {
     )
     .run();
 }
+
+/** The id of the tenant's first staff user with `role`, by id: a persona for a script that acts as staff. Null when it has none. */
+export function firstStaffWithRole(scope: TenantScope, role: 'owner' | 'site_manager' | 'front_desk'): string | null {
+  const row = guardOne(
+    scope,
+    'users',
+    scope.db
+      .select({ tenantId: users.tenantId, id: users.id })
+      .from(users)
+      .where(and(eq(users.tenantId, scope.tenantId), eq(users.role, role)))
+      .orderBy(users.id)
+      .get(),
+  );
+  return row?.id ?? null;
+}

@@ -69,6 +69,8 @@ npm run tailnet                            # publish the site, Langfuse and the 
 INTENT_ENGINE=live npm run aspire:start    # live intent engine; asks for the two keys as secret parameters (ADR-0010)
 INTENT_ENGINE=live npm run intent:measure  # the phrase set against the live models, your own keys; in CI only the weekly scheduled run (`.github/workflows/intent-measurement.yml`, ADR-0010)
 npm run intent:measure -- --fake           # the same runner against the deterministic fake: no keys, nothing sent; writes to data/intent-measure-fake/
+npm run intent:measure -- --fake --langfuse   # the fake's run logged to Langfuse as a dataset run (the evals demo)
+npm run intent:traffic                     # simulated staff ask through the local site, so Langfuse gets traces and outcome scores
 INTENT_ENGINE=live npm run intent:measure -- --candidate decide=jev-1.15.0   # a candidate version (or read=) for this run only, beside the last pinned measurement; the intent box never uses it
 npm run intent:reading -- queue            # the weekly reading of intent box traces (setup, queue, note, drafts, add); needs the LANGFUSE_* settings, see its runbook
 npm run langfuse -- api traces list --limit 10   # the local Langfuse (:3300) from the AppHost; also the `langfuse` MCP server and skill
@@ -174,6 +176,7 @@ Implementing a screen from a Figma URL follows `docs/agents/design-system.md`.
 - `docs/runbooks/tenant-onboarding.md`: signed contract to a gym that charges and opens its door.
 - `docs/runbooks/intent-measurement-alert.md`: the weekly intent measurement opened or updated its issue.
 - `docs/runbooks/intent-box-weekly-reading.md`: the CSM's weekly reading of intent box traces, and real use into the phrase set within 30 days.
+- `docs/runbooks/intent-evals-demo.md`: the eval loop end to end on one machine, with the fake engine and the local Langfuse.
 - `docs/agents/domain.md`: how skills consume the glossary and ADRs.
 - `docs/agents/skills.md`: skills live in `.agents/skills/`; `.claude/skills/` is a generated mirror.
 - `docs/agents/issue-tracker.md`: Linear via MCP; team `BCPLA`, product tickets in `BCPRO` read-only.
