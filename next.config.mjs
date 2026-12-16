@@ -17,7 +17,7 @@ const config = {
   // tailnet`). DEV_ORIGINS adds more, comma-separated.
   allowedDevOrigins: [
     '127.0.0.1',
-    '*.ts.net',
+    '**.ts.net', // every label in front: a MagicDNS name is <machine>.<tailnet>.ts.net
     hostname().split('.')[0].toLowerCase(),
     ...(process.env.DEV_ORIGINS ?? '').split(',').map((origin) => origin.trim()).filter(Boolean),
   ],

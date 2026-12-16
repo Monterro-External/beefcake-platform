@@ -33,11 +33,22 @@ const origin = (host, port) => (port === 443 ? `https://${host}` : `https://${ho
 const tailscale = (args, timeout = 15_000) =>
   execFileSync('tailscale', args, { encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'pipe'] });
 
+/** The MagicDNS name in `tailscale status --json`, or null while this machine is offline. */
+export const hostFromStatus = (json) => {
+  const self = JSON.parse(json).Self;
+  return self?.Online && self.DNSName ? self.DNSName.replace(/\.$/, '') : null;
+};
+
+/** The ports published over HTTPS in `tailscale serve status --json`, which prints nothing when none are. */
+export const portsFromServeStatus = (json) => {
+  const tcp = JSON.parse(json.trim() || '{}').TCP ?? {};
+  return new Set(Object.entries(tcp).filter(([, v]) => v.HTTPS).map(([port]) => Number(port)));
+};
+
 /** This machine's MagicDNS name, such as `ai-server-01.tail9d099e.ts.net`, or null without Tailscale. */
 export const tailnetHost = () => {
   try {
-    const self = JSON.parse(tailscale(['status', '--json'])).Self;
-    return self?.Online && self.DNSName ? self.DNSName.replace(/\.$/, '') : null;
+    return hostFromStatus(tailscale(['status', '--json']));
   } catch {
     return null;
   }
@@ -46,8 +57,7 @@ export const tailnetHost = () => {
 /** The tailnet ports `tailscale serve` publishes over HTTPS. */
 export const servedPorts = () => {
   try {
-    const tcp = JSON.parse(tailscale(['serve', 'status', '--json']) || '{}').TCP ?? {};
-    return new Set(Object.entries(tcp).filter(([, v]) => v.HTTPS).map(([port]) => Number(port)));
+    return portsFromServeStatus(tailscale(['serve', 'status', '--json']));
   } catch {
     return new Set();
   }
@@ -93,8 +103,14 @@ const on = async (host) => {
 };
 
 const off = async () => {
-  // A port that is not published fails, and there is nothing to stop.
-  for (const { port } of SERVED) await serve([`--https=${port}`, 'off']);
+  const outs = [];
+  for (const { port } of SERVED) outs.push((await serve([`--https=${port}`, 'off'])).out);
+  // Stopping a port that is not published fails too, so the status decides.
+  const left = SERVED.filter(({ port }) => servedPorts().has(port));
+  if (left.length) {
+    console.error(`Still published: ${left.map(({ name }) => name).join(', ')}.\n${outs.join('').trim()}`);
+    process.exit(1);
+  }
   console.log('Stopped publishing the site, Langfuse and the dashboard on the tailnet.');
 };
 
