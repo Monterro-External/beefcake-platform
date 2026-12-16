@@ -32,7 +32,7 @@ takes the changes still in `beefcake.db-wal` as well (the database runs in WAL
 mode, so a plain file copy can miss them):
 
 ```bash
-sqlite3 data/beefcake.db ".backup data/backups/beefcake-$(date +%F).db"
+mkdir -p data/backups && sqlite3 data/beefcake.db ".backup data/backups/beefcake-$(date +%F).db"
 ```
 
 Reseed, then start the AppHost again. After the demo, stop it and copy the

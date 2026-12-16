@@ -343,7 +343,7 @@ describe('a measurement in Langfuse', () => {
     expect(log.items[4]).toMatchObject({
       experiment: {
         id: 'exp-2',
-        name: '2026-12-02 jev-1.14.0 + deepseek-v4.1-flash-1017 (Show wording) run 2',
+        name: '2026-12-02 jev-1.14.0 + deepseek-v4.1-flash-1017 (Show wording) run 2 · exp-2',
         datasetId: 'ds-1',
         metadata: { decideModel: 'jev-1.14.0', readModel: 'deepseek-v4.1-flash-1017', run: '2' },
       },
@@ -357,9 +357,9 @@ describe('a measurement in Langfuse', () => {
     expect(measurement.langfuse).toEqual({
       dataset: 'intent-phrases',
       experiments: [
-        '2026-12-02 jev-1.14.0 + deepseek-v4.1-flash-1017 (Show wording) run 1',
-        '2026-12-02 jev-1.14.0 + deepseek-v4.1-flash-1017 (Show wording) run 2',
-        '2026-12-02 jev-1.14.0 + deepseek-v4.1-flash-1017 (Show wording) run 3',
+        '2026-12-02 jev-1.14.0 + deepseek-v4.1-flash-1017 (Show wording) run 1 · exp-1',
+        '2026-12-02 jev-1.14.0 + deepseek-v4.1-flash-1017 (Show wording) run 2 · exp-2',
+        '2026-12-02 jev-1.14.0 + deepseek-v4.1-flash-1017 (Show wording) run 3 · exp-3',
       ],
     });
     expect(measurement.results[4]?.traceId).toBe('trace-5');
@@ -696,7 +696,7 @@ describe('npm run intent:measure', () => {
     await main(['--fake', '--langfuse', '--out', dir, '--runs', '1'], run);
     expect(run.reached).toEqual(['log', 'fake', 'ask']);
     expect(log.datasets).toHaveLength(1);
-    expect(log.items[0]?.experiment.name).toBe('2026-12-02 fake + fake run 1');
+    expect(log.items[0]?.experiment.name).toMatch(/^2026-12-02 fake \+ fake run 1 · [0-9a-f]{8}$/);
     expect(log.scores.length).toBeGreaterThan(0);
     rmSync(dir, { recursive: true, force: true });
   });
@@ -852,7 +852,7 @@ describe('the Langfuse log of a measurement, on the client the log of an ask use
     await log.logExperimentItem(item);
     expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual(['POST /api/public/otel/v1/traces', 'POST /api/public/dataset-run-items']);
     expect(sent[1]?.body).toEqual({
-      runName: 'intent 2026-12-02 run 1 · exp-1',
+      runName: 'intent 2026-12-02 run 1',
       runDescription: 'Run 1 of 3',
       metadata: { decide: VERSIONS.decide },
       datasetItemId: phraseId(register),
@@ -865,13 +865,6 @@ describe('the Langfuse log of a measurement, on the client the log of an ask use
     });
   });
 
-  it('keeps two runs with the same name apart by their experiment ids', async () => {
-    const { sent, log } = langfuse();
-    await log.logExperimentItem({ ...item, experiment: { ...item.experiment, id: '0123456789abcdef' } });
-    await log.logExperimentItem({ ...item, experiment: { ...item.experiment, id: 'fedcba9876543210' } });
-    const runNames = sent.filter(({ path }) => path === '/api/public/dataset-run-items').map(({ body }) => (body as { runName: string }).runName);
-    expect(runNames).toEqual(['intent 2026-12-02 run 1 · 01234567', 'intent 2026-12-02 run 1 · fedcba98']);
-  });
 
   it('sends a score as a number on the trace', async () => {
     const { sent, log } = langfuse();

@@ -74,10 +74,9 @@ export function createMeasureLog(request: LangfuseRequest, ids: Ids = randomHex)
       const traceId = ids(16);
       const sent = await request('POST', '/api/public/otel/v1/traces', experimentSpans(item, traceId, ids));
       if (!sent.ok) return failed(sent.message);
-      // The run is the experiment's name plus the start of its id: every item of
-      // a run carries the same one, and two runs with one name on one day stay apart.
+      // The run is the experiment's name: every item of a run carries the same one.
       const linked = await request('POST', '/api/public/dataset-run-items', {
-        runName: `${item.experiment.name} · ${item.experiment.id.slice(0, 8)}`,
+        runName: item.experiment.name,
         runDescription: item.experiment.description,
         metadata: item.experiment.metadata,
         datasetItemId: item.itemId,

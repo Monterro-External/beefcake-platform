@@ -24,16 +24,7 @@ import * as membersRepo from '@/db/repositories/members';
 import { adminScope, tenantScope } from '@/db/repositories/scope';
 import * as tenantsRepo from '@/db/repositories/tenants';
 import * as usersRepo from '@/db/repositories/users';
-import { INTENT_CATALOGUE, listViewOf, viewById } from '@/domain/intent-catalogue';
-
-type Wanted = { readonly intent: string } | { readonly view: string } | { readonly nothing: true };
-
-interface StaffPhrase {
-  readonly role: 'front_desk' | 'owner';
-  /** `{member}` is a member of the tenant, `{other}` another. */
-  readonly text: string;
-  readonly wanted: Wanted;
-}
+import { type Answer, type StaffPhrase, type Verdict, reaction } from './reaction';
 
 /** What staff type in a working week, in all five languages; worded apart from the phrase set. */
 const PHRASES: readonly StaffPhrase[] = [
@@ -103,13 +94,6 @@ function parseArgs(argv: readonly string[]): Args {
   return { tenant, times, site };
 }
 
-interface Answer {
-  readonly available: boolean;
-  readonly traceId?: string;
-  readonly cards?: readonly { readonly intentId: string }[];
-  readonly view?: { readonly viewId: string };
-  readonly onTopic?: boolean;
-}
 
 /** The last answer of an ask: one JSON body, or the last of its lines. */
 async function ask(site: string, userId: string, text: string): Promise<Answer | { readonly error: string }> {
@@ -133,62 +117,13 @@ async function usage(site: string, userId: string, event: Record<string, unknown
   if (!response.ok) throw new Error(`usage ${String(event.event)}: ${response.status} ${await response.text()}`);
 }
 
-/** The view staff open by hand when the box did not take them there: the view itself, or the intent's own page. */
-function viewWanted(wanted: Wanted): string | null {
-  if ('view' in wanted) return wanted.view;
-  if ('intent' in wanted) {
-    const entry = INTENT_CATALOGUE.find((each) => each.id === wanted.intent);
-    return entry !== undefined && 'view' in entry ? entry.view : null;
-  }
-  return null;
-}
 
-type Verdict =
-  | 'confirmed'
-  | 'reported'
-  | 'dismissed'
-  | 'missed'
-  | 'view followed'
-  | 'other view shown'
-  | 'nothing, as wanted'
-  | 'nothing, off topic'
-  | 'unanswered';
 
-/** The view a link can open for the wanted view: itself, or the list a view with an id sits under (`listViewOf()`). */
-function linkFor(viewId: string): string {
-  const view = viewById(viewId);
-  return (view === undefined ? undefined : listViewOf(view))?.id ?? viewId;
-}
-
-/** What staff do with the answer, sent as the box would send it. */
+/** What staff do with the answer (`reaction()`), its usage event sent as the box would send it. */
 async function respond(site: string, userId: string, phrase: StaffPhrase, answer: Answer, index: number): Promise<Verdict> {
-  if (!answer.available || answer.traceId === undefined) return 'unanswered';
-  const traceId = answer.traceId;
-  const first = answer.cards?.[0]?.intentId;
-  if (first !== undefined) {
-    if ('intent' in phrase.wanted && first === phrase.wanted.intent) {
-      // Every third one corrected a field by hand before Confirm.
-      await usage(site, userId, { event: 'confirmed', intentId: first, msToConfirm: 3000 + 700 * (index % 7), pauses: index % 2, fieldsCorrected: index % 3 === 0 ? 1 : 0, traceId });
-      return 'confirmed';
-    }
-    // A card nobody wanted: Wrong? when it was plainly wrong, closed when staff wanted only a page.
-    if ('view' in phrase.wanted && index % 2 === 0) {
-      await usage(site, userId, { event: 'dismissed', intentId: first, msShown: 2500, traceId });
-      return 'dismissed';
-    }
-    await usage(site, userId, { event: 'dismissed', intentId: first, msShown: 1800, reported: true, traceId });
-    return 'reported';
-  }
-  // The browser's own rule (`missedAsk()`): an answer with a view link, or one
-  // judged off topic, is never a missed ask, whatever page staff open next.
-  if (answer.view !== undefined) {
-    return 'view' in phrase.wanted && answer.view.viewId === linkFor(phrase.wanted.view) ? 'view followed' : 'other view shown';
-  }
-  const opened = viewWanted(phrase.wanted);
-  if (opened === null) return 'nothing, as wanted';
-  if (answer.onTopic !== true) return 'nothing, off topic';
-  await usage(site, userId, { event: 'missed', viewId: opened, traceId });
-  return 'missed';
+  const { verdict, event } = reaction(phrase, answer, index);
+  if (event !== undefined) await usage(site, userId, event);
+  return verdict;
 }
 
 async function main(argv: readonly string[]): Promise<number> {

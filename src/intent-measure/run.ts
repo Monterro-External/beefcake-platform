@@ -300,12 +300,15 @@ export async function runMeasurement(options: MeasureOptions): Promise<Measureme
   const experiments: string[] = [];
   const total = runs * phrases.length;
   for (let run = 1; run <= runs; run += 1) {
+    const id = newId();
+    // The start of the id keeps two runs with one name on one day apart: in
+    // Langfuse's dataset runs, the summary and the result file alike.
     const experiment: Experiment | null =
       datasetId === null
         ? null
         : {
-            id: newId(),
-            name: `${day} ${versions.decide} + ${versions.read}${label === '' ? '' : ` (${label})`} run ${run}`,
+            id,
+            name: `${day} ${versions.decide} + ${versions.read}${label === '' ? '' : ` (${label})`} run ${run} · ${id.slice(0, 8)}`,
             description: `Phrase set, run ${run} of ${runs}.${label === '' ? '' : ` Change measured: ${label}.`}`,
             datasetId,
             metadata: { decideModel: versions.decide, readModel: versions.read, run: String(run) },
