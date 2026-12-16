@@ -36,6 +36,14 @@ describe('what simulated staff do with an intent box answer', () => {
     });
   });
 
+  it("scores a missed ask for a wanted intent with the intent's own page, the one staff open by hand", () => {
+    expect(reaction(phrase({ intent: 'change-setting' }), { available: true, traceId: trace, cards: [], onTopic: true }, 0)).toEqual({
+      verdict: 'missed',
+      event: { event: 'missed', viewId: 'settings', traceId: trace },
+    });
+    expect(reaction(phrase({ intent: 'no-such-intent' }), { available: true, traceId: trace, cards: [], onTopic: true }, 0)).toEqual({ verdict: 'nothing, as wanted' });
+  });
+
   it('leaves alone an answer with nothing when nothing was wanted, and counts a refused ask as unanswered', () => {
     expect(reaction(phrase({ nothing: true }), { available: true, traceId: trace, cards: [], onTopic: true }, 0)).toEqual({ verdict: 'nothing, as wanted' });
     expect(reaction(phrase({ intent: 'end-freeze' }), { available: false }, 0)).toEqual({ verdict: 'unanswered' });
