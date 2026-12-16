@@ -2,7 +2,9 @@
 // Reaches the local site from another machine in the same tailnet.
 // `tailscale serve` publishes the site, Langfuse and the Aspire dashboard over
 // HTTPS on this machine's MagicDNS name, proxying to the local ports, so the
-// services that listen on localhost only are reachable too.
+// services that listen on localhost only are reachable too. Nothing restarts:
+// the services still reach each other on localhost, and Langfuse redirects
+// relative to the address the browser used, so it signs in on either.
 //
 //   npm run tailnet          publish the three ports and print the links
 //   npm run tailnet -- off   stop publishing them
@@ -13,12 +15,20 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-/** Local port, and where `tailscale serve` sends it. The dashboard has a self-signed certificate. */
+/**
+ * The tailnet port, the local port and where `tailscale serve` sends it.
+ * The site goes on 443: Next listens on every address, the tailnet one too, so
+ * serve cannot share its port. Langfuse and the dashboard listen on localhost
+ * only and keep theirs. The dashboard has a self-signed certificate.
+ */
 export const SERVED = [
-  { name: 'Site', port: 3000, target: 'http://127.0.0.1:3000' },
-  { name: 'Langfuse', port: 3300, target: 'http://127.0.0.1:3300' },
-  { name: 'Aspire dashboard', port: 17200, target: 'https+insecure://localhost:17200' },
+  { name: 'Site', port: 443, local: 3000, target: 'http://127.0.0.1:3000' },
+  { name: 'Langfuse', port: 3300, local: 3300, target: 'http://127.0.0.1:3300' },
+  { name: 'Aspire dashboard', port: 17200, local: 17200, target: 'https+insecure://localhost:17200' },
 ];
+
+/** The tailnet address of a published port, without `:443`. */
+const origin = (host, port) => (port === 443 ? `https://${host}` : `https://${host}:${port}`);
 
 const tailscale = (args, timeout = 15_000) =>
   execFileSync('tailscale', args, { encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -33,7 +43,7 @@ export const tailnetHost = () => {
   }
 };
 
-/** The local ports `tailscale serve` publishes over HTTPS. */
+/** The tailnet ports `tailscale serve` publishes over HTTPS. */
 export const servedPorts = () => {
   try {
     const tcp = JSON.parse(tailscale(['serve', 'status', '--json']) || '{}').TCP ?? {};
@@ -47,10 +57,9 @@ export const servedPorts = () => {
 export const tailnetUrl = (localUrl, host = tailnetHost(), ports = servedPorts()) => {
   if (!host || !localUrl) return null;
   const url = new URL(localUrl);
-  if (!ports.has(Number(url.port))) return null;
-  url.protocol = 'https:';
-  url.hostname = host;
-  return url.toString();
+  const served = SERVED.find((s) => s.local === Number(url.port));
+  if (!served || !ports.has(served.port)) return null;
+  return new URL(`${url.pathname}${url.search}${url.hash}`, origin(host, served.port)).toString();
 };
 
 /**
@@ -81,11 +90,6 @@ const on = async (host) => {
     }
   }
   status(host);
-  console.log(
-    `\nLangfuse signs in on one address only. For the tailnet one, start the AppHost with\n` +
-      `  LANGFUSE_PUBLIC_URL=https://${host}:3300 npm run aspire:start\n` +
-      `/start-site does that by itself while port 3300 is published.`,
-  );
 };
 
 const off = async () => {
@@ -97,7 +101,7 @@ const off = async () => {
 const status = (host) => {
   const ports = servedPorts();
   for (const { name, port } of SERVED) {
-    console.log(`  ${name.padEnd(17)} ${ports.has(port) ? `https://${host}:${port}` : 'not published'}`);
+    console.log(`  ${name.padEnd(17)} ${ports.has(port) ? origin(host, port) : 'not published'}`);
   }
 };
 
