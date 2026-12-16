@@ -4,6 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { servedPorts, tailnetHost, tailnetUrl } from '../../../../scripts/tailnet.mjs';
 
 const root = resolve(import.meta.dirname, '../../../..');
 // Aspire spawns `npm run dev`; keep it on the node running this script.
@@ -47,4 +48,13 @@ for (const r of json(['describe', '--apphost', appHost]).resources) {
 const width = Math.max(...links.map(([label]) => label.length));
 console.log('\nSite is up:\n');
 for (const [label, url] of links) if (url) console.log(`  ${label.padEnd(width)}  ${url}`);
+
+// The same links from another machine in the tailnet (`npm run tailnet`), for the ports it publishes.
+const host = tailnetHost();
+const ports = host ? servedPorts() : new Set();
+const remote = links.map(([label, url]) => [label, url?.startsWith('http') ? tailnetUrl(url, host, ports) : null]);
+if (remote.some(([, url]) => url)) {
+  console.log('\nFrom another machine in the tailnet:\n');
+  for (const [label, url] of remote) if (url) console.log(`  ${label.padEnd(width)}  ${url}`);
+}
 console.log('\nStop with `aspire stop`.');

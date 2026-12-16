@@ -65,6 +65,7 @@ npm run dev                                # http://localhost:3000, persona swit
 npm run lint && npm run typecheck && npm test                 # what CI runs, with TZ=UTC
 npm run test:e2e                           # needs a seeded db; starts the dev server itself
 npm run aspire:start                       # the site under Aspire on :3000, local Langfuse on :3300; /start-site also lists every link
+npm run tailnet                            # publish the site, Langfuse and the dashboard over HTTPS on this machine's Tailscale name (`-- off` stops)
 INTENT_ENGINE=live npm run aspire:start    # live intent engine; asks for the two keys as secret parameters (ADR-0010)
 INTENT_ENGINE=live npm run intent:measure  # the phrase set against the live models, your own keys; in CI only the weekly scheduled run (`.github/workflows/intent-measurement.yml`, ADR-0010)
 npm run intent:measure -- --fake           # the same runner against the deterministic fake: no keys, nothing sent; writes to data/intent-measure-fake/
