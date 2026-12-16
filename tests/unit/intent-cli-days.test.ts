@@ -55,7 +55,12 @@ describe('the weekly reading run as if it were another day', () => {
 
   it('takes an instant, and refuses anything that is neither', () => {
     expect(readingNow(['note', '--now', '2026-12-21T09:00:00Z'], clock)).toEqual(new Date('2026-12-21T09:00:00.000Z'));
-    expect(readingNow(['note', '--now', 'monday'], clock)).toEqual({ error: '--now takes a day (2026-12-21) or an instant (2026-12-21T09:00:00Z), not "monday".' });
+    expect(readingNow(['note', '--now', 'monday'], clock)).toEqual({ error: '--now takes a day (2026-12-21) or an instant with its zone (2026-12-21T09:00:00Z), not "monday".' });
     expect(readingNow(['note', '--now'], clock)).toHaveProperty('error');
+  });
+
+  it('refuses an instant without its zone, which would read another week on a host in another zone', () => {
+    expect(readingNow(['note', '--now', '2026-12-20T23:30:00'], clock)).toHaveProperty('error');
+    expect(readingNow(['note', '--now', '2026-12-21T00:30:00+01:00'], clock)).toEqual(new Date('2026-12-20T23:30:00.000Z'));
   });
 });

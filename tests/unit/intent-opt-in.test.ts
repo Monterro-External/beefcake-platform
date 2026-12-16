@@ -260,3 +260,23 @@ describe('the first-use notice', () => {
     expect(usersRepo.intentNoticeAcknowledgedAt(scopeAs(puls, 'site_manager'))).toBeNull();
   });
 });
+
+describe('a staff persona for a script', () => {
+  it("is the tenant's own first user with the role, by id", () => {
+    const scope = tenantScope(puls, { db: connection.db });
+    expect(usersRepo.firstStaffWithRole(scope, 'front_desk')).toBe(userOf(puls, 'front_desk'));
+    expect(usersRepo.firstStaffWithRole(scope, 'owner')).toBe(userOf(puls, 'owner'));
+    expect(usersRepo.firstStaffWithRole(tenantScope(nordic, { db: connection.db }), 'owner')).toBe(userOf(nordic, 'owner'));
+  });
+
+  it('is null when the tenant has nobody with the role', () => {
+    const scope = tenantScope(puls, { db: connection.db });
+    const frontDesk = connection.sqlite.prepare("select id from users where tenant_id = ? and role = 'front_desk'").all(puls) as { id: string }[];
+    connection.sqlite.prepare("update users set role = 'site_manager' where tenant_id = ? and role = 'front_desk'").run(puls);
+    try {
+      expect(usersRepo.firstStaffWithRole(scope, 'front_desk')).toBeNull();
+    } finally {
+      for (const { id } of frontDesk) connection.sqlite.prepare("update users set role = 'front_desk' where id = ?").run(id);
+    }
+  });
+});

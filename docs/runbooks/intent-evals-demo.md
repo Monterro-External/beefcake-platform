@@ -26,9 +26,18 @@ npm run db:reset -- --scale small --today $(date +%F)    # stop the AppHost firs
 
 Asks are logged at the site's day, the seeded `today`, so seed around the real
 day or Langfuse's "Past 7 days" shows nothing. `db:reset` replaces the
-database: copy `data/beefcake.db` to `data/backups/` first, stop the AppHost
-(`aspire stop`), reseed, then start it again. Restore the copy after the demo
-the same way.
+database, so back it up first. Stop the AppHost (`aspire stop`) and wait until
+`lsof data/beefcake.db` shows nothing, then copy it with SQLite's backup, which
+takes the changes still in `beefcake.db-wal` as well (the database runs in WAL
+mode, so a plain file copy can miss them):
+
+```bash
+sqlite3 data/beefcake.db ".backup data/backups/beefcake-$(date +%F).db"
+```
+
+Reseed, then start the AppHost again. After the demo, stop it and copy the
+backup back over `data/beefcake.db`, deleting any `beefcake.db-wal` and
+`beefcake.db-shm` beside it.
 
 Every command below that talks to Langfuse needs its settings in the shell:
 
@@ -170,7 +179,8 @@ The phrase set (600 phrases) through the intent box's own ask, scored per
 phrase, about 45 seconds against the fake. It writes the result and its summary
 to `data/intent-measure-fake/` and logs to Langfuse: the dataset
 `intent-phrases` (one item per phrase, with the expected answer) and a dataset
-run named after the day, the model versions and the label.
+run named after the day, the model versions and the label, followed by the
+start of the run's id, so two runs on one day stay apart.
 
 Show the summary: right intent first per language with its margin of error,
 wrong cards, the must-pass phrases that are wrong (`open the payment runs`

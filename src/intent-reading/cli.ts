@@ -57,8 +57,9 @@ The weekly reading of intent box traces (docs/runbooks/intent-box-weekly-reading
       Every trace labelled add-to-phrase-set in the last 30 days as a phrase
       draft, masks replaced by seed values. Default out: ${DRAFTS_DIR}/<today>.json
 
-  --now DAY        With setup, queue, note or drafts: as if it were DAY (2026-12-21)
-                   or that instant, so "last week" is the week before it.
+  --now DAY        With queue, note or drafts: as if it were DAY (2026-12-21)
+                   or that instant with its zone (2026-12-21T09:00:00Z or
+                   +01:00), so "last week" is the week before it.
 
   npm run intent:reading -- add FILE
       Appends the completed drafts in FILE to ${PHRASES_FILE}, held out or
@@ -118,16 +119,20 @@ export const DEFAULT_DEPS: CliDeps = {
   langfuse: (env) => (langfuseKeys(env) === null ? null : createIntegrations({ env }).reading),
 };
 
+const INSTANT_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
+
 /** The day or instant `--now` names, or the clock's now without it. A day is its midnight in Stockholm, where the reading's weeks run. */
 export function readingNow(argv: readonly string[], clockNow: () => Date): Date | { readonly error: string } {
   const at = argv.indexOf('--now');
   if (at === -1) return clockNow();
   const value = argv[at + 1] ?? '';
   if (isPlainDate(value)) return startOfDay(value, READING_TIMEZONE);
+  // An instant names its zone: a bare time would be read in the host's zone, and
+  // the same command would pick another week on another machine.
   const now = new Date(value);
-  return /^\d{4}-\d{2}-\d{2}T/.test(value) && !Number.isNaN(now.getTime())
+  return INSTANT_WITH_ZONE.test(value) && !Number.isNaN(now.getTime())
     ? now
-    : { error: `--now takes a day (2026-12-21) or an instant (2026-12-21T09:00:00Z), not "${value}".` };
+    : { error: `--now takes a day (2026-12-21) or an instant with its zone (2026-12-21T09:00:00Z), not "${value}".` };
 }
 
 function option(argv: readonly string[], name: string): string | undefined {

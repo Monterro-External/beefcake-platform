@@ -24,7 +24,7 @@ import * as membersRepo from '@/db/repositories/members';
 import { adminScope, tenantScope } from '@/db/repositories/scope';
 import * as tenantsRepo from '@/db/repositories/tenants';
 import * as usersRepo from '@/db/repositories/users';
-import { INTENT_CATALOGUE } from '@/domain/intent-catalogue';
+import { INTENT_CATALOGUE, listViewOf, viewById } from '@/domain/intent-catalogue';
 
 type Wanted = { readonly intent: string } | { readonly view: string } | { readonly nothing: true };
 
@@ -108,6 +108,7 @@ interface Answer {
   readonly traceId?: string;
   readonly cards?: readonly { readonly intentId: string }[];
   readonly view?: { readonly viewId: string };
+  readonly onTopic?: boolean;
 }
 
 /** The last answer of an ask: one JSON body, or the last of its lines. */
@@ -142,7 +143,22 @@ function viewWanted(wanted: Wanted): string | null {
   return null;
 }
 
-type Verdict = 'confirmed' | 'reported' | 'dismissed' | 'missed' | 'view followed' | 'nothing, as wanted' | 'unanswered';
+type Verdict =
+  | 'confirmed'
+  | 'reported'
+  | 'dismissed'
+  | 'missed'
+  | 'view followed'
+  | 'other view shown'
+  | 'nothing, as wanted'
+  | 'nothing, off topic'
+  | 'unanswered';
+
+/** The view a link can open for the wanted view: itself, or the list a view with an id sits under (`listViewOf()`). */
+function linkFor(viewId: string): string {
+  const view = viewById(viewId);
+  return (view === undefined ? undefined : listViewOf(view))?.id ?? viewId;
+}
 
 /** What staff do with the answer, sent as the box would send it. */
 async function respond(site: string, userId: string, phrase: StaffPhrase, answer: Answer, index: number): Promise<Verdict> {
@@ -163,9 +179,14 @@ async function respond(site: string, userId: string, phrase: StaffPhrase, answer
     await usage(site, userId, { event: 'dismissed', intentId: first, msShown: 1800, reported: true, traceId });
     return 'reported';
   }
-  if ('view' in phrase.wanted && answer.view?.viewId === phrase.wanted.view) return 'view followed';
+  // The browser's own rule (`missedAsk()`): an answer with a view link, or one
+  // judged off topic, is never a missed ask, whatever page staff open next.
+  if (answer.view !== undefined) {
+    return 'view' in phrase.wanted && answer.view.viewId === linkFor(phrase.wanted.view) ? 'view followed' : 'other view shown';
+  }
   const opened = viewWanted(phrase.wanted);
   if (opened === null) return 'nothing, as wanted';
+  if (answer.onTopic !== true) return 'nothing, off topic';
   await usage(site, userId, { event: 'missed', viewId: opened, traceId });
   return 'missed';
 }
@@ -202,6 +223,11 @@ async function main(argv: readonly string[]): Promise<number> {
   }
   process.stdout.write(`\n${index} asks at ${args.tenant}: ${[...tally].map(([verdict, n]) => `${n} ${verdict}`).join(', ')}.\n`);
   process.stdout.write('Traces and outcome scores reach Langfuse within a minute: Tracing, filter name = intent.ask.\n');
+  const unanswered = tally.get('unanswered') ?? 0;
+  if (unanswered > 0) {
+    process.stderr.write(`${unanswered} of ${index} asks got no answer: is the intent box on for ${args.tenant}, and the site up?\n`);
+    return 1;
+  }
   return 0;
 }
 

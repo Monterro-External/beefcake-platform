@@ -852,7 +852,7 @@ describe('the Langfuse log of a measurement, on the client the log of an ask use
     await log.logExperimentItem(item);
     expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual(['POST /api/public/otel/v1/traces', 'POST /api/public/dataset-run-items']);
     expect(sent[1]?.body).toEqual({
-      runName: 'intent 2026-12-02 run 1',
+      runName: 'intent 2026-12-02 run 1 · exp-1',
       runDescription: 'Run 1 of 3',
       metadata: { decide: VERSIONS.decide },
       datasetItemId: phraseId(register),
@@ -863,6 +863,14 @@ describe('the Langfuse log of a measurement, on the client the log of an ask use
       ok: false,
       message: 'Langfuse answered 404.',
     });
+  });
+
+  it('keeps two runs with the same name apart by their experiment ids', async () => {
+    const { sent, log } = langfuse();
+    await log.logExperimentItem({ ...item, experiment: { ...item.experiment, id: '0123456789abcdef' } });
+    await log.logExperimentItem({ ...item, experiment: { ...item.experiment, id: 'fedcba9876543210' } });
+    const runNames = sent.filter(({ path }) => path === '/api/public/dataset-run-items').map(({ body }) => (body as { runName: string }).runName);
+    expect(runNames).toEqual(['intent 2026-12-02 run 1 · 01234567', 'intent 2026-12-02 run 1 · fedcba98']);
   });
 
   it('sends a score as a number on the trace', async () => {
