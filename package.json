@@ -33,6 +33,7 @@
     "skills:check": "node scripts/sync-skills.mjs --check",
     "migration:check": "node .github/scripts/migration-check.cjs",
     "aspire:start": "npm --prefix aspire-apphost run aspire:start",
+    "tailnet": "node scripts/tailnet.mjs",
     "aspire:build": "npm --prefix aspire-apphost run aspire:build",
     "aspire:dev": "npm --prefix aspire-apphost run aspire:dev"
   },

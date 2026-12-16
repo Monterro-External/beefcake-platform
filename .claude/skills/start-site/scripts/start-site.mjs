@@ -4,6 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { servedPorts, tailnetHost, tailnetUrl } from '../../../../scripts/tailnet.mjs';
 
 const root = resolve(import.meta.dirname, '../../../..');
 // Aspire spawns `npm run dev`; keep it on the node running this script.
@@ -23,6 +24,11 @@ if (!existsSync(db)) run('npm', ['run', 'db:reset', '--', '--scale', 'small']);
 
 const appHost = resolve(root, 'aspire-apphost/apphost.mts');
 const running = () => json(['ps']).find((a) => a.appHostPath === appHost && a.status === 'running');
+
+// Published on the tailnet (`npm run tailnet`): Langfuse signs in on the tailnet address.
+const host = tailnetHost();
+const ports = host ? servedPorts() : new Set();
+if (host && ports.has(3300)) env.LANGFUSE_PUBLIC_URL ??= `https://${host}:3300`;
 
 if (!running()) run('aspire', ['start', '--non-interactive', '--nologo']);
 // The site waits for Langfuse; its first start pulls the images and migrates.
@@ -47,4 +53,11 @@ for (const r of json(['describe', '--apphost', appHost]).resources) {
 const width = Math.max(...links.map(([label]) => label.length));
 console.log('\nSite is up:\n');
 for (const [label, url] of links) if (url) console.log(`  ${label.padEnd(width)}  ${url}`);
+
+// The same links from another machine in the tailnet, for the ports it publishes.
+const remote = links.map(([label, url]) => [label, url?.startsWith('http') ? tailnetUrl(url, host, ports) : null]);
+if (remote.some(([, url]) => url)) {
+  console.log('\nFrom another machine in the tailnet:\n');
+  for (const [label, url] of remote) if (url) console.log(`  ${label.padEnd(width)}  ${url}`);
+}
 console.log('\nStop with `aspire stop`.');

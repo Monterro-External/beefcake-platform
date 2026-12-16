@@ -29,6 +29,10 @@ const builder = await createBuilder();
 // dev@beefcake.local / beefcake-local.
 const LANGFUSE_PORT = 3300; // 3000 is the site's own
 const LANGFUSE_URL = `http://localhost:${LANGFUSE_PORT}`;
+// Where the browser signs in: Langfuse redirects there after the login, so it
+// accepts one address. LANGFUSE_PUBLIC_URL moves it, for a browser on another
+// machine in the tailnet (`npm run tailnet`); the site still logs to LANGFUSE_URL.
+const LANGFUSE_PUBLIC_URL = process.env.LANGFUSE_PUBLIC_URL ?? LANGFUSE_URL;
 // v3, not v4: v4's events-only mode drops `GET /api/public/traces`, which the
 // retention and erase jobs list traces with.
 const LANGFUSE_TAG = '3.227.1';
@@ -105,7 +109,7 @@ const withLangfuseStores = (container: ContainerResourcePromise): ContainerResou
         [`LANGFUSE_S3_${use}_UPLOAD_PREFIX`]: prefix,
     });
     const env: Record<string, string> = {
-        NEXTAUTH_URL: LANGFUSE_URL,
+        NEXTAUTH_URL: LANGFUSE_PUBLIC_URL,
         DATABASE_URL: `postgresql://${LANGFUSE_POSTGRES_USER}:${LANGFUSE_POSTGRES_PASSWORD}@langfuse-postgres:5432/postgres`,
         SALT: 'beefcake-local-salt',
         ENCRYPTION_KEY: 'beefcafe'.repeat(8), // 64 hex characters

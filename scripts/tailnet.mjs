@@ -1,0 +1,118 @@
+#!/usr/bin/env node
+// Reaches the local site from another machine in the same tailnet.
+// `tailscale serve` publishes the site, Langfuse and the Aspire dashboard over
+// HTTPS on this machine's MagicDNS name, proxying to the local ports, so the
+// services that listen on localhost only are reachable too.
+//
+//   npm run tailnet          publish the three ports and print the links
+//   npm run tailnet -- off   stop publishing them
+//   npm run tailnet -- status
+//
+// The serve config survives a restart of Tailscale and of the machine.
+// It is visible to every device in the tailnet, never to the internet.
+import { execFileSync, spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+/** Local port, and where `tailscale serve` sends it. The dashboard has a self-signed certificate. */
+export const SERVED = [
+  { name: 'Site', port: 3000, target: 'http://127.0.0.1:3000' },
+  { name: 'Langfuse', port: 3300, target: 'http://127.0.0.1:3300' },
+  { name: 'Aspire dashboard', port: 17200, target: 'https+insecure://localhost:17200' },
+];
+
+const tailscale = (args, timeout = 15_000) =>
+  execFileSync('tailscale', args, { encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'pipe'] });
+
+/** This machine's MagicDNS name, such as `ai-server-01.tail9d099e.ts.net`, or null without Tailscale. */
+export const tailnetHost = () => {
+  try {
+    const self = JSON.parse(tailscale(['status', '--json'])).Self;
+    return self?.Online && self.DNSName ? self.DNSName.replace(/\.$/, '') : null;
+  } catch {
+    return null;
+  }
+};
+
+/** The local ports `tailscale serve` publishes over HTTPS. */
+export const servedPorts = () => {
+  try {
+    const tcp = JSON.parse(tailscale(['serve', 'status', '--json']) || '{}').TCP ?? {};
+    return new Set(Object.entries(tcp).filter(([, v]) => v.HTTPS).map(([port]) => Number(port)));
+  } catch {
+    return new Set();
+  }
+};
+
+/** The tailnet address of a local URL, or null when its port is not published. */
+export const tailnetUrl = (localUrl, host = tailnetHost(), ports = servedPorts()) => {
+  if (!host || !localUrl) return null;
+  const url = new URL(localUrl);
+  if (!ports.has(Number(url.port))) return null;
+  url.protocol = 'https:';
+  url.hostname = host;
+  return url.toString();
+};
+
+/**
+ * Runs `tailscale serve`, which waits forever while Serve is not enabled for
+ * the tailnet. On macOS `tailscale` is a shell wrapper around the app, so the
+ * timeout stops the whole process group, not just the wrapper.
+ */
+const serve = (args, timeout = 15_000) =>
+  new Promise((done) => {
+    const child = spawn('tailscale', ['serve', ...args], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    child.stdout.on('data', (chunk) => (out += chunk));
+    child.stderr.on('data', (chunk) => (out += chunk));
+    const timer = setTimeout(() => process.kill(-child.pid, 'SIGTERM'), timeout);
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      done({ ok: code === 0, out });
+    });
+  });
+
+const on = async (host) => {
+  for (const { port, target } of SERVED) {
+    const { ok, out } = await serve(['--bg', '--yes', `--https=${port}`, target]);
+    if (!ok) {
+      const link = out.match(/https:\/\/login\.tailscale\.com\/\S+/)?.[0];
+      console.error(link ? `Serve is not enabled on this tailnet. Enable it once at\n  ${link}\nthen run this again.` : out);
+      process.exit(1);
+    }
+  }
+  status(host);
+  console.log(
+    `\nLangfuse signs in on one address only. For the tailnet one, start the AppHost with\n` +
+      `  LANGFUSE_PUBLIC_URL=https://${host}:3300 npm run aspire:start\n` +
+      `/start-site does that by itself while port 3300 is published.`,
+  );
+};
+
+const off = async () => {
+  // A port that is not published fails, and there is nothing to stop.
+  for (const { port } of SERVED) await serve([`--https=${port}`, 'off']);
+  console.log('Stopped publishing the site, Langfuse and the dashboard on the tailnet.');
+};
+
+const status = (host) => {
+  const ports = servedPorts();
+  for (const { name, port } of SERVED) {
+    console.log(`  ${name.padEnd(17)} ${ports.has(port) ? `https://${host}:${port}` : 'not published'}`);
+  }
+};
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const host = tailnetHost();
+  if (!host) {
+    console.error('Tailscale is not installed, not running or not signed in on this machine.');
+    process.exit(1);
+  }
+  const command = process.argv[2] ?? 'on';
+  if (command === 'on') await on(host);
+  else if (command === 'off') await off();
+  else if (command === 'status') status(host);
+  else {
+    console.error(`Unknown command ${command}: use on, off or status.`);
+    process.exit(1);
+  }
+}
